@@ -241,13 +241,15 @@ app.run()
             (&launcher, contents.join("MacOS/PalbooLauncher")),
             (&source, executable.clone()),
         ] {
-            let result = Command::new("xcrun")
-                .arg("swiftc")
-                .arg(source)
-                .arg("-o")
-                .arg(output)
-                .output()
-                .unwrap();
+            let mut compile = Command::new("xcrun");
+            compile.arg("swiftc");
+            if source == &launcher {
+                compile.args([
+                    "scripts/lifecycle-notice.swift",
+                    "scripts/workbench-menu.swift",
+                ]);
+            }
+            let result = compile.arg(source).arg("-o").arg(output).output().unwrap();
             assert!(
                 result.status.success(),
                 "{}",

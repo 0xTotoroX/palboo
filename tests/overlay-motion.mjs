@@ -1,7 +1,8 @@
 /* [INPUT]: 已挂载真实功能视图的合成浮层与 Playwright 页面。
- * [OUTPUT]: 默认 transform/opacity 中间帧、反向、草稿、减少动态效果和销毁回归；可选位移滤镜门控。
+ * [OUTPUT]: 悬浮台开合时长、transform/opacity 中间帧、反向、草稿、减少动态效果和销毁回归；可选位移滤镜门控。
  * [POS]: independent-features 的浮层动效验收；不读取真实聊天。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
+import { workspaceAction } from './workbench-actions.mjs';
 import assert from 'node:assert/strict';
 
 function sampleFrame(page, target, fraction) {
@@ -34,7 +35,7 @@ function sampleFrame(page, target, fraction) {
         warp: Number(
           document
             .querySelector('[id^="csw-overlay-warp-"] feDisplacementMap')
-            ?.getAttribute('scale'),
+            ?.getAttribute('scale') ?? 0,
         ),
         transform: getComputedStyle(state.popover).transform,
         duration: Number(animation.effect.getTiming().duration),
@@ -49,7 +50,7 @@ export async function checkOverlayDestinations(page, mode) {
   await mode(page, false);
   await page.evaluate(() => window.__companionFloatingPanel.setOpen(true));
   const panel = page.locator('.csw-popover');
-  const button = page.getByRole('button', { name: 'Palboo', exact: true });
+  assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   for (const [x, y] of [
     [0, 0],
@@ -63,7 +64,12 @@ export async function checkOverlayDestinations(page, mode) {
       [x, y],
     );
     const start = await panel.boundingBox();
-    const rail = await button.boundingBox();
+    const collapsed = {
+      x: start.x + start.width * 0.03,
+      y: start.y + start.height * 0.03,
+      width: start.width * 0.94,
+      height: start.height * 0.94,
+    };
     for (const fraction of [0.25, 0.5, 0.99]) {
       const closing = await sampleFrame(page, false, fraction);
       assert.equal(closing.inert, true);
@@ -78,13 +84,13 @@ export async function checkOverlayDestinations(page, mode) {
         ['height', 'height'],
       ]) {
         const origin = start[rectKey],
-          end = rail[rectKey];
+          end = collapsed[rectKey];
         const coordinate = closing[frameKey];
         assert.ok(
           coordinate >= Math.min(origin, end) - 1 && coordinate <= Math.max(origin, end) + 1,
         );
         if (fraction === 0.99)
-          assert.ok(Math.abs(coordinate - end) < 1, `closing ${frameKey} at launcher`);
+          assert.ok(Math.abs(coordinate - end) < 1, `closing ${frameKey} around center`);
         assert.ok(Math.abs(reverse[frameKey] - coordinate) < 1, `reverse preserves ${frameKey}`);
       }
       await page.evaluate(() => window.__companionFloatingPanel.state.morphAnimation.finish());
@@ -110,7 +116,10 @@ export async function checkOverlayMotion(page, configureFeature) {
   assert.equal(halfway.glassWidth, halfway.fullWidth, 'surface never becomes capsule geometry');
   assert.equal(halfway.glassHeight, halfway.fullHeight);
   assert.ok(halfway.width < start.width && halfway.width > 36);
-  assert.ok(halfway.left < start.x, 'whole panel travels toward the left launcher');
+  assert.ok(
+    Math.abs(halfway.left + halfway.width / 2 - start.x - start.width / 2) < 1,
+    'no horizontal drift without a launcher',
+  );
   // Default: transform/opacity only — no SVG displacement filter.
   assert.equal(halfway.filter, 'none', 'default overlay motion uses no displacement filter');
   assert.equal(await page.locator('[id^="csw-overlay-warp-"]').count(), 0);
@@ -118,7 +127,7 @@ export async function checkOverlayMotion(page, configureFeature) {
     halfway.transform !== 'none' && halfway.transform.includes('matrix'),
     'default path still scales/translates via transform',
   );
-  assert.ok(halfway.duration > 0, 'transform-only path keeps a real duration');
+  assert.equal(halfway.duration, 220, 'closing is shorter than opening');
   await page.screenshot({ path: 'target/reports/workbench/overlay-genie-midpoint.png' });
   await page.evaluate(() => {
     document.querySelector('nav').style.transform = 'translateY(-80px)';
@@ -132,10 +141,13 @@ export async function checkOverlayMotion(page, configureFeature) {
   );
   assert.ok(
     Math.abs(reverse.top - halfway.top) < 2,
-    'moving launcher does not jump a reversed flight',
+    'changing host navigation does not jump a reversed flight',
   );
   assert.equal(reverse.filter, 'none', 'interruptible reverse also stays filter-free by default');
-  assert.ok(reverse.duration > 0, 'interrupted flight keeps its duration without filter');
+  assert.ok(
+    reverse.duration > 0 && reverse.duration < 240,
+    'a reversal travels only the remaining distance',
+  );
   await page.evaluate(() => document.querySelector('nav').style.removeProperty('transform'));
   await page.evaluate(() => window.__companionFloatingPanel.state.morphAnimation.finish());
   await page.waitForFunction(
@@ -148,15 +160,13 @@ export async function checkOverlayMotion(page, configureFeature) {
     '尚未保存的标题',
   );
 
-  // Opt-in warp path: filter mounts while gated, then clears on finish.
+  // Even the legacy warp opt-in cannot create a destination after the launcher is removed.
   await page.evaluate(() => {
     document.documentElement.dataset.overlayWarp = 'true';
   });
   const gated = await sample(false, 0.2);
-  assert.ok(
-    gated.filter.includes('csw-overlay-warp-') && gated.warp > 0,
-    'performance gate can re-enable displacement',
-  );
+  assert.equal(gated.filter, 'none');
+  assert.equal(gated.warp, 0);
   await page.evaluate(() => window.__companionFloatingPanel.state.morphAnimation.finish());
   await page.waitForFunction(
     () => window.__companionFloatingPanel.state.popover.dataset.morphing === 'false',
@@ -230,6 +240,6 @@ export async function checkOverlayMotion(page, configureFeature) {
     document.body.append(window.workbenchFixture.hiddenRail);
   });
   await page.waitForFunction(() => !window.__companionFloatingPanel.state.morphAnimation);
-  await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+  await workspaceAction(page);
   await page.waitForFunction(() => !window.__companionFloatingPanel.state.morphAnimation);
 }

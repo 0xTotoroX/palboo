@@ -1,5 +1,5 @@
 /* [INPUT]: Real settings preview, host styles, isolated revisioned API and Chromium.
- * [OUTPUT]: Persistence, no-popup modes, centered placement, language, geometry and playback acceptance.
+ * [OUTPUT]: Persistence, no-popup modes, startup-only bands, centered placement, language, geometry and playback acceptance.
  * [POS]: Synthetic preview only; never connects to the user's apps or takes screenshots. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -41,6 +41,7 @@ test(
     import {LifecyclePreviewSettings} from './ui/settings/lifecycle-preview';
     import {setLocale} from './ui/shared/i18n.js';
     const lang = new URLSearchParams(location.search).get('lang') || 'zh-CN'; setLocale(lang);
+    document.documentElement.dataset.settingsTheme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     fetch('/api/appearance').then(r=>r.json()).then(value => createRoot(document.getElementById('app')).render(<div data-settings-page="lifecycle"><LifecyclePreviewSettings value={value} live={true}/></div>));
   `,
         resolveDir: process.cwd(),
@@ -160,6 +161,44 @@ test(
       assert(Math.abs(dx) <= 1 && Math.abs(dy) <= 1, `center offset: ${dx}, ${dy}`);
     };
     await assertCentered();
+    const checkCompletionColors = async (starting) => {
+      const colors = await page.locator('.lifecycle-notification').evaluate((notice) => {
+        const color = (selector) => getComputedStyle(notice.querySelector(selector)).color;
+        return {
+          marks: [...notice.querySelectorAll('li[data-done="true"] .lifecycle-mark')].map(
+            (mark) => getComputedStyle(mark).color,
+          ),
+          label: color('li[data-done="true"] .lifecycle-step-label'),
+          duration: color('li[data-done="true"] time'),
+          accent: color('.lifecycle-bar'),
+        };
+      });
+      assert(colors.marks.length > 0);
+      assert.equal(colors.label, colors.duration);
+      assert.notEqual(colors.label, colors.accent);
+      for (const mark of colors.marks) assert.equal(mark, starting ? colors.accent : colors.label);
+    };
+    await checkCompletionColors(true);
+    const bands = page.locator('.lifecycle-bands');
+    const sampleBands = () =>
+      bands.evaluate((canvas) => {
+        const context = canvas.getContext('2d');
+        return Array.from({ length: 7 }, (_, i) => {
+          const x = Math.floor(((canvas.width - 1) * (i + 1)) / 8);
+          const y = Math.floor(((canvas.height - 1) * (i + 1)) / 8);
+          return [...context.getImageData(x, y, 1, 1).data].slice(0, 3);
+        });
+      });
+    await bands.waitFor();
+    const first = await sampleBands();
+    await page.clock.runFor(500);
+    assert.notDeepEqual(await sampleBands(), first);
+    await page.evaluate(() => (document.documentElement.dataset.settingsReducedMotion = 'true'));
+    const still = await sampleBands();
+    await page.clock.runFor(500);
+    assert.deepEqual(await sampleBands(), still);
+    await page.evaluate(() => delete document.documentElement.dataset.settingsReducedMotion);
+    assert.equal(writes.length, 0);
     assert.equal(
       await page.locator('.lifecycle-notification .lifecycle-bar').getAttribute('data-style'),
       'energy',
@@ -225,10 +264,12 @@ test(
     try {
       await page.getByRole('button', { name: '播放退出', exact: true }).click();
       await page.getByText('正在退出 Palboo', { exact: true }).waitFor();
+      assert.equal(await bands.count(), 0);
       const finished = () =>
         document.querySelector('.lifecycle-notification strong').textContent ===
         'Palboo 已完全退出';
       await drivePlayback(page, page.waitForFunction(finished), () => page.evaluate(finished));
+      await checkCompletionColors(false);
       assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '4');
       const notice = page.locator('.lifecycle-notification');
       await drivePlayback(page, notice.waitFor({ state: 'hidden' }), () => notice.isHidden());
@@ -246,6 +287,7 @@ test(
     assert.equal(await page.locator('.lifecycle-menubar button').count(), 0);
     await choose('#lifecycle-display', 'popup');
     await page.getByRole('button', { name: '模拟卡住', exact: true }).click();
+    assert.equal(await bands.count(), 0);
     assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '2');
     await assertCentered();
     await page.getByRole('button', { name: '收起提示', exact: true }).press('Escape');
@@ -267,6 +309,22 @@ test(
             .locator('button[aria-controls="lifecycle-demo"][aria-expanded="true"]')
             .waitFor();
           await header.waitFor();
+          const pixels = await sampleBands();
+          await checkCompletionColors(true);
+          if (colorScheme === 'dark') {
+            // 与原生 checkStartupBands 核对同一条对角线。
+            assert.deepEqual(pixels, [
+              [105, 31, 33],
+              [125, 56, 28],
+              [109, 80, 26],
+              [53, 80, 33],
+              [26, 70, 63],
+              [29, 53, 84],
+              [56, 35, 71],
+            ]);
+          } else assert(pixels.every((rgb) => rgb.every((value) => value > 120)));
+          await page.clock.runFor(200);
+          assert.deepEqual(await sampleBands(), pixels);
           const geometry = await page.evaluate(() => {
             const n = document.querySelector('.lifecycle-notification').getBoundingClientRect(),
               s = document.querySelector('.lifecycle-scene').getBoundingClientRect();

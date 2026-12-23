@@ -1,8 +1,33 @@
-/* [INPUT]: A task settings action and its source. [OUTPUT]: One feedback in the shared settings region. */
+/* [INPUT]: Task reads and actions in the feature switch and task settings.
+ * [OUTPUT]: Inline read recovery and one operation notice.
+ * [POS]: Task settings feedback. [PROTOCOL]: Keep settings/AGENTS.md in sync. */
+import type { useTasks } from '../features/board/api';
 import { tr } from '../shared/i18n.js';
 import { type TaskNotice } from '../features/board/feedback';
 import { Button } from './components/ui/button';
 import { NearbyFeedback } from './settings-feedback';
+
+export function TaskReadFeedback({
+  tasks,
+}: {
+  tasks: Pick<ReturnType<typeof useTasks>, 'readError' | 'busy' | 'reload'>;
+}) {
+  if (!tasks.readError) return null;
+  return (
+    <p className="settings-description" role="alert">
+      {tr(tasks.readError)}
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        disabled={tasks.busy}
+        onClick={() => void tasks.reload()}
+      >
+        {tr('重新读取')}
+      </Button>
+    </p>
+  );
+}
 
 export function TaskSettingsFeedback({
   notice,

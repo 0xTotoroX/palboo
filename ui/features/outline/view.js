@@ -1,6 +1,6 @@
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Outline projection and guarded navigation callback.
- * [OUTPUT]: Borderless dotted outline rows and navigation; source availability updates controls in place without replacing cached rows.
+ * [OUTPUT]: Outline rows, navigation and a resume action for pinned replies. Availability updates keep cached rows.
  * [POS]: Content only; Codex parsing and scrolling stay in the adapter.
  * [PROTOCOL]: Keep features/outline/AGENTS.md in sync. */
 import { escapeAttr, escapeHtml } from '../../shared/text.js';
@@ -23,23 +23,25 @@ export function alignOutlineNestedText(root) {
       const prefix = row.querySelector('.csw-outline-prefix');
       numberedAncestors.push({
         level,
-        width: Math.max(
-          0,
-          (prefix ? parseFloat(getComputedStyle(prefix).width) || 0 : 0) +
-            (parseFloat(getComputedStyle(row).columnGap) || 0) -
-            OUTLINE_INDENT_STEP,
-        ),
+        width: parseFloat(getComputedStyle(prefix).width) || 0,
       });
       return;
     }
 
-    row.style.setProperty('--csw-outline-hanging-indent', ancestor ? `${ancestor.width}px` : '0px');
+    // 编号与圆点共用首列，子项只需补齐两者的宽度差。
+    if (ancestor)
+      row.style.setProperty(
+        '--csw-outline-hanging-indent',
+        `calc(${ancestor.width - OUTLINE_INDENT_STEP}px - var(--csw-outline-marker-width))`,
+      );
+    else row.style.removeProperty('--csw-outline-hanging-indent');
   });
 }
 
 export function outlineHtml(snapshot) {
-  const source = snapshot.outlineHistorical
-    ? `<div class="csw-outline-source"><button type="button" data-outline-latest>${tr('跟随最新回答')}</button></div>`
+  const manual = snapshot.outlinePinnedTurnKey ?? snapshot.outlineHistorical;
+  const source = manual
+    ? `<div class="csw-outline-source"><button type="button" data-outline-latest>${tr('恢复自动跟随')}</button></div>`
     : '';
   if (snapshot.outlineStatus === 'pending' && !snapshot.outlineItems.length) {
     return `${source}<div class="csw-progress" data-kind="outline" role="status" aria-label="${tr('正在刷新大纲…')}">
@@ -67,8 +69,11 @@ export function outlineHtml(snapshot) {
           const labelText = item.labelText || item.text;
           return `
         <div role="listitem"><button class="csw-outline-row" type="button" data-outline-id="${escapeAttr(item.id)}" data-level="${displayLevel}" data-numbered="${numberPrefix ? 'true' : 'false'}" aria-label="${escapeAttr(item.text)}" style="--csw-outline-indent:${Math.min(3, Math.max(0, displayLevel)) * OUTLINE_INDENT_STEP}px">
-          <span class="csw-outline-heading-marker" aria-hidden="true"></span>
-          <span class="csw-outline-prefix" aria-hidden="true">${escapeHtml(numberPrefix)}</span>
+          ${
+            numberPrefix
+              ? `<span class="csw-outline-prefix" aria-hidden="true">${escapeHtml(numberPrefix)}</span>`
+              : '<span class="csw-outline-heading-marker" aria-hidden="true"></span>'
+          }
           <span class="csw-outline-label">${escapeHtml(labelText)}</span>
         </button></div>
       `;

@@ -1,5 +1,5 @@
 /* [INPUT]: Real FeatureView/ModelView with synthetic owner handoff and model preferences.
- * [OUTPUT]: Catalog pins stay in the matrix until the user explicitly bookmarks a configuration; saved reasoning/Fast remain visible and apply together; immediate preset creation and legacy creation/rename drafts survive remount, failed saves and current-model changes; clearing is synchronous.
+ * [OUTPUT]: Presets inherit surface colors, show custom names or automatic names with details, apply saved configurations, and preserve drafts across remounts, failures and model changes.
  * [POS]: Isolated browser regression; no native windows, real host or model requests.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import test from 'node:test';
@@ -17,6 +17,8 @@ const bundle = (
       loader: 'tsx',
       contents: `
 import React from 'react';
+import {surfaceStyle} from './ui/surfaces/theme/appearance';
+window.surfaceStyle=surfaceStyle;
 import {createRoot} from 'react-dom/client';
 import {FeatureView} from './ui/surfaces/workspace/feature-session';
 import {modelNotice} from './ui/features/model/feedback';
@@ -58,6 +60,11 @@ const request=async(input)=>{
       return structuredClone(window.model);
     }
     if(input.action==='apply') {
+      if(window.holdApply) {
+        window.holdApply=false;
+        await new Promise(resolve=>window.releaseApply=resolve);
+      }
+      if(input.data.expectedRevision!==window.model.snapshot.revision) throw Error('stale model revision');
       if(window.failApply) {
         window.model.snapshot.message=window.failApply;
         if(!window.keepList) window.model.snapshot.models=[];
@@ -465,6 +472,50 @@ for (const fails of [false, true]) {
   });
 }
 
+test('rapid matrix and preset clicks retain only the latest pending choice and use confirmed revisions', async (t) => {
+  const context = await (await getBrowser()).newContext();
+  t.after(() => context.close());
+  const page = await fixture(context);
+  const burst = (changeTarget = false) =>
+    page.evaluate(async (changeTarget) => {
+      window.holdApply = true;
+      document.querySelector('[data-model=beta][data-reasoning=low]').click();
+      await new Promise(requestAnimationFrame);
+      for (let i = 0; i < 49; i++) {
+        document
+          .querySelector(i % 2 ? '[data-model=alpha][data-reasoning=high]' : '.model-preset-choice')
+          .click();
+      }
+      if (changeTarget) window.model.snapshot.target = { id: 'other' };
+      window.releaseApply();
+    }, changeTarget);
+  const writes = () =>
+    page.evaluate(() =>
+      window.calls
+        .filter((c) => c.action === 'apply')
+        .map((c) => [c.data.expectedRevision, c.data.selection.model]),
+    );
+  await burst();
+  await page.locator('.feature-model[aria-busy=false]').waitFor();
+  assert.deepEqual(await writes(), [
+    ['r1', 'beta'],
+    ['r1-applied', 'alpha'],
+  ]);
+  await page.evaluate(() => {
+    window.failApply = '目标或修订号已过期，请刷新后重试';
+    window.keepList = true;
+  });
+  await burst();
+  await page.getByText('请刷新列表后重新选择。').waitFor();
+  assert.equal((await writes()).length, 3, 'never replay after an unconfirmed change');
+  await page.evaluate(() => {
+    window.failApply = '';
+  });
+  await burst(true);
+  await page.locator('.feature-model[aria-busy=false]').waitFor();
+  assert.equal((await writes()).length, 4, 'never replay on a different input target');
+});
+
 test('busy model operations use busy state and initial loading stays a single neutral notice', async () => {
   const context = await (await getBrowser()).newContext();
   try {
@@ -586,6 +637,54 @@ test('rename draft retains identity and captured selection; cancel and Escape cl
   }
 });
 
+test('replacing a favorite stages the current configuration until saved, retaining identity', async () => {
+  const context = await (await getBrowser()).newContext();
+  try {
+    const page = await fixture(context);
+    await page.evaluate(() => {
+      window.model.snapshot.current = window.beta;
+    });
+    await move(page);
+    await page.getByRole('button', { name: '编辑预设', exact: true }).click();
+    for (const save of [false, true]) {
+      await page.locator('.model-preset-choice').click();
+      await page.getByRole('button', { name: /使用当前配置/ }).click();
+      assert.equal(await page.locator('.model-preset-target').innerText(), 'Beta');
+      assert.equal(
+        await page.evaluate(() => model.preferences.presets[0].selection.model),
+        'alpha',
+      );
+      await page.getByRole('button', { name: save ? '保存' : '取消', exact: true }).click();
+      await page.locator('.model-preset-choice').waitFor();
+    }
+    assert.deepEqual(await page.evaluate(() => model.preferences.presets), [
+      {
+        id: 'existing',
+        name: '原名称',
+        agent: 'codex',
+        selection: { model: 'beta', reasoning: 'low', speed: 'standard' },
+      },
+    ]);
+  } finally {
+    await context.close();
+  }
+});
+
+test('deleting the last saved model preset leaves editing mode', async () => {
+  const context = await (await getBrowser()).newContext();
+  try {
+    const page = await fixture(context);
+    const edit = page.locator('.model-preset-edit');
+    await edit.click();
+    await page.locator('.model-preset-delete').click();
+    await page.locator('.model-preset-choice').waitFor({ state: 'detached' });
+    assert.equal(await edit.getAttribute('aria-pressed'), 'false');
+    assert.equal((await move(page)).modelTools, false);
+  } finally {
+    await context.close();
+  }
+});
+
 test('add preset captures the current selection immediately and failed saves do not add a tag', async () => {
   const context = await (await getBrowser()).newContext();
   try {
@@ -635,22 +734,32 @@ test('preset rename and add distinguish the Fast marker from a standard preset',
     );
     await page.getByRole('button', { name: '编辑预设', exact: true }).click();
     await page.getByRole('button', { name: '添加预设', exact: true }).click();
-    await page.getByRole('button', { name: 'Alpha 2 · High · Fast', exact: true }).waitFor();
+    const numbered = page.getByRole('button', { name: 'Alpha 2 · High · Fast', exact: true });
+    assert.equal(await numbered.innerText(), 'Alpha 2 · High');
+    assert.equal(await numbered.locator('[data-icon="bolt-filled"]').count(), 1);
     assert.equal(
       await page.evaluate(() => window.model.preferences.presets.at(-1).selection.speed),
       'fast',
     );
+    await page.getByRole('button', { name: '编辑预设', exact: true }).click();
+    await numbered.click();
+    await page.getByRole('textbox', { name: '预设名称' }).fill('工程');
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    const renamed = page.getByRole('button', { name: '工程 · High · Fast', exact: true });
+    assert.equal(await renamed.innerText(), '工程');
+    assert.equal(await renamed.locator('svg').count(), 0);
+    assert.equal(await renamed.getAttribute('title'), 'Alpha · High · Fast');
   } finally {
     await context.close();
   }
 });
 
-test('presets show and apply saved reasoning independently of the current model and keep unavailable choices readable', async () => {
+test('custom presets apply their saved effort and speed with a name-only label', async () => {
   const context = await (await getBrowser()).newContext();
   try {
     const page = await fixture(context);
     const initial = await page.evaluate(() => {
-      window.model.snapshot.models[0].reasoning.push('low', 'none');
+      window.model.snapshot.models[0].reasoning.push('low', 'none', 'persistent');
       window.model.snapshot.models.push({
         id: 'basic',
         agent: 'codex',
@@ -684,6 +793,12 @@ test('presets show and apply saved reasoning independently of the current model 
           selection: { model: 'basic', reasoning: '', speed: 'standard' },
         },
         {
+          id: 'persistent',
+          agent: 'codex',
+          name: '持续',
+          selection: { ...window.alpha, reasoning: 'persistent' },
+        },
+        {
           id: 'missing',
           agent: 'codex',
           name: '旧模型',
@@ -701,8 +816,17 @@ test('presets show and apply saved reasoning independently of the current model 
     await low.waitFor();
     assert.equal(await low.innerText(), 'Alpha · Low');
     assert.equal(await high.innerText(), 'Alpha · High');
-    assert.equal(await fast.innerText(), '原名称 · High');
+    assert.equal(await fast.innerText(), '原名称');
+    assert.equal(await fast.locator('svg').count(), 0);
     assert.equal(await fast.getAttribute('title'), 'Alpha · High · Fast');
+    const persistent = presets.getByRole('button', {
+      name: '持续 · Persistent · Fast',
+      exact: true,
+    });
+    assert.equal(await persistent.innerText(), '持续');
+    assert.equal(await persistent.locator('svg').count(), 0);
+    assert.equal(await persistent.getAttribute('title'), 'Alpha · Persistent · Fast');
+    assert.equal(await unavailable.innerText(), '旧模型');
     assert.equal(
       await presets.getByRole('button', { name: 'Alpha · None', exact: true }).innerText(),
       'Alpha · None',
@@ -750,9 +874,184 @@ test('presets show and apply saved reasoning independently of the current model 
     );
     assert.equal(await fast.getAttribute('aria-pressed'), 'true');
     assert.equal(await low.getAttribute('aria-pressed'), 'false');
+    await persistent.click();
+    await page.waitForFunction(() => window.model.snapshot.current.reasoning === 'persistent');
+    assert.deepEqual(await page.evaluate(() => window.model.snapshot.current), {
+      model: 'alpha',
+      reasoning: 'persistent',
+      speed: 'fast',
+    });
     assert.deepEqual(await page.evaluate(() => window.model.preferences.presets), initial);
   } finally {
     await context.close();
+  }
+});
+
+test('Persistent follows Ultra in aligned columns at narrow and wide sizes without changing presets', async (t) => {
+  const context = await (await getBrowser()).newContext({ reducedMotion: 'reduce' });
+  t.after(() => context.close());
+  const page = await fixture(context);
+  for (const path of ['ui/surfaces/workspace/content.css', 'ui/features/model/styles.css'])
+    await page.addStyleTag({ path });
+  await page.evaluate(() => {
+    window.root.unmount();
+    const { snapshot, preferences } = window.model;
+    snapshot.models[0].label = 'DeepSeek V4.1 Flash · WorkBuddy';
+    snapshot.models[0].reasoning.push('persistent', 'ultra');
+    snapshot.models.push({
+      id: 'gamma',
+      label: 'GPT-6.3-Astra',
+      reasoning: ['high', 'persistent'],
+      fast: true,
+    });
+    preferences.pinned.push('gamma');
+    preferences.hiddenReasoningLevels = ['persistent'];
+    snapshot.current = { ...window.alpha, reasoning: 'persistent' };
+    preferences.presets[0].name = snapshot.models[0].label;
+    preferences.presets[0].selection = { ...snapshot.current };
+    window.mount();
+  });
+  const view = page.locator('.feature-model');
+  const toggle = view.locator('.model-choices [data-model=alpha][data-reasoning=persistent]');
+  await toggle.waitFor();
+  assert.equal(await toggle.getAttribute('title'), '持续模式');
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+  assert.equal(await view.locator('.model-name button').count(), 0);
+  assert.equal(await view.locator('.model-choices [data-reasoning=persistent]').count(), 3);
+  assert.equal(await view.locator('.model-choices [aria-pressed=true]').count(), 1);
+  assert.equal(await toggle.innerText(), '●');
+  assert.equal(await view.locator('[data-model=beta][data-reasoning=persistent]').innerText(), '—');
+  assert.ok(await view.locator('[data-model=beta][data-reasoning=persistent]').isDisabled());
+  assert.equal(await view.locator('.model-persistent-heading svg').count(), 1);
+  assert.equal(
+    await view.locator('[data-reasoning=ultra] + [data-reasoning=persistent]:last-child').count(),
+    3,
+  );
+  assert.doesNotMatch(await view.innerText(), /Persistent/i);
+  const preset = view.locator('.model-preset-choice');
+  assert.equal(await preset.locator('svg').count(), 2);
+  assert.match(await preset.getAttribute('aria-label'), /Persistent · Fast/);
+  for (const [width, paper, ink] of [
+    [240, '#000', '#fff'],
+    [480, '#fafafa', '#222'],
+  ]) {
+    await view.evaluate(
+      async (node, { width, paper, ink }) => {
+        document.getElementById('root').style.width = width + 'px';
+        node.style.setProperty('--paper', paper);
+        node.style.setProperty('--ink', ink);
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      },
+      { width, paper, ink },
+    );
+    const centers = await view.evaluate((node) => {
+      const center = (item) => {
+        const rect = item.getBoundingClientRect();
+        return rect.x + rect.width / 2;
+      };
+      return {
+        heading: center(node.querySelector('.model-persistent-heading')),
+        rows: [...node.querySelectorAll('.model-row')].map((row) => {
+          const choice = row.querySelector('[data-reasoning=persistent]');
+          const rect = choice.getBoundingClientRect();
+          const ultra = row.querySelector('[data-reasoning=ultra]').getBoundingClientRect();
+          return {
+            x: center(choice),
+            width: rect.width,
+            height: rect.height,
+            gap: rect.left - ultra.right,
+          };
+        }),
+      };
+    });
+    for (const row of centers.rows) {
+      assert.ok(row.width >= 28 && row.height >= 28 && row.gap >= 0, JSON.stringify(row));
+      assert.ok(Math.abs(row.x - centers.heading) < 1, JSON.stringify(centers));
+    }
+  }
+  await page.evaluate(() => window.setModelLocale('en'));
+  await view.locator('[title="Persistent mode"]').first().waitFor();
+  await preset.click();
+  const lastApply = () =>
+    page.evaluate(() => window.calls.findLast((c) => c.action === 'apply').data);
+  assert.equal((await lastApply()).exitPersistent, undefined);
+  await toggle.press('Space');
+  assert.equal((await lastApply()).exitPersistent, true);
+  await view.locator('.model-choices [data-model=gamma][data-reasoning=persistent]').click();
+  const change = await lastApply();
+  assert.equal(change.preserveSpeed, true);
+  assert.equal(change.selection.model, 'gamma');
+  assert.equal(change.selection.reasoning, 'persistent');
+  assert.equal(change.exitPersistent, undefined);
+  const writes = await page.evaluate(() => {
+    window.root.unmount();
+    window.model.preferences.showPersistent = false;
+    window.mount();
+    return window.calls.filter((c) => c.action === 'apply').length;
+  });
+  await view.locator('.model-current-level').waitFor();
+  assert.equal(
+    await view.locator('[data-reasoning=persistent], .model-persistent-heading').count(),
+    0,
+  );
+  assert.equal(await view.locator('.model-choices [aria-pressed=true]').count(), 0);
+  assert.equal(await preset.locator('svg').count(), 2);
+  assert.equal(
+    await page.evaluate(() => window.calls.filter((c) => c.action === 'apply').length),
+    writes,
+  );
+});
+
+test('workbench preset labels keep composer spacing under large panel type and wrap in a narrow slot', async (t) => {
+  const context = await (await getBrowser()).newContext();
+  t.after(() => context.close());
+  const page = await fixture(context);
+  await page.addStyleTag({
+    content:
+      readFileSync('ui/surfaces/workspace/content.css', 'utf8') +
+      readFileSync('ui/features/model/styles.css', 'utf8'),
+  });
+  await page.evaluate(() => {
+    window.root.unmount();
+    window.model.preferences.presets[0].name = '工程';
+    window.model.preferences.presets.unshift({
+      id: 'ongoing',
+      name: '持续',
+      agent: 'codex',
+      selection: window.beta,
+    });
+    window.mount();
+  });
+  const presets = page.locator('.model-presets');
+  await presets.locator('button').nth(1).waitFor();
+  const measure = (width) =>
+    presets.evaluate((row, width) => {
+      row.style.cssText = 'width:' + width + 'px;font:600 16px/1.5 sans-serif;letter-spacing:1px';
+      return [...row.querySelectorAll('button')].map((button) => {
+        const style = getComputedStyle(button),
+          rect = button.getBoundingClientRect();
+        const name = button.querySelector('.model-preset-name').getBoundingClientRect();
+        return {
+          left: rect.left,
+          top: rect.top,
+          right: rect.right,
+          bottom: rect.bottom,
+          height: rect.height,
+          space: [name.left - rect.left, rect.right - name.right],
+          size: style.fontSize,
+          weight: style.fontWeight,
+        };
+      });
+    }, width);
+  for (const width of [160, 80]) {
+    const pair = await measure(width);
+    for (const chip of pair) {
+      assert.equal(chip.size, '12px');
+      assert.equal(chip.weight, '400');
+      assert.equal(chip.height, 28);
+      assert.deepEqual(chip.space, [12, 12]);
+    }
+    assert.equal(width === 160 ? pair[1].left - pair[0].right : pair[1].top - pair[0].bottom, 6);
   }
 });
 
@@ -797,6 +1096,7 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
     const contrast = (a, b) => {
       const luminance = (rgb) =>
         rgb
+          .slice(0, 3)
           .map((v) => v / 255)
           .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
           .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
@@ -812,7 +1112,7 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
           context.clearRect(0, 0, 1, 1);
           context.fillStyle = value;
           context.fillRect(0, 0, 1, 1);
-          return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+          return [...context.getImageData(0, 0, 1, 1).data];
         };
         return ['true', 'false'].map((pressed) => {
           const button = node.querySelector(kind + '[aria-pressed="' + pressed + '"]');
@@ -820,17 +1120,15 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
           return {
             bg: rgb(style.backgroundColor),
             fg: rgb(style.color),
+            outline: rgb(style.outlineColor),
+            shadow: style.boxShadow,
             reason: button.querySelector('.model-preset-reasoning')
               ? rgb(getComputedStyle(button.querySelector('.model-preset-reasoning')).color)
               : null,
           };
         });
       }, kind);
-    const assertDistinct = (pair) => {
-      assert.ok(
-        contrast(pair[0].bg, pair[1].bg) >= 3,
-        'selected and unselected backgrounds differ: ' + JSON.stringify(pair),
-      );
+    const assertReadable = (pair) => {
       assert.ok(contrast(pair[0].fg, pair[0].bg) >= 4.5, 'selected text remains readable');
       if (pair[0].reason)
         assert.ok(
@@ -838,22 +1136,64 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
           'selected reasoning remains readable',
         );
     };
-    for (const palette of [
-      { paper: '#fafafa', ink: '#222222', muted: '#666666', hover: '#eeeeee' },
-      { paper: '#181818', ink: '#eeeeee', muted: '#aaaaaa', hover: '#333333' },
-      { paper: '#000000', ink: '#ffffff', muted: '#999999', hover: '#222222' },
+    const assertDistinct = (pair) => {
+      assert.ok(contrast(pair[0].bg, pair[1].bg) >= 3, 'fixed models use contrasting fills');
+      assertReadable(pair);
+    };
+    for (const [theme, scheme, fill, native, liquidVariant = 'clear'] of [
+      ['matte', 'light', [250, 250, 250], false],
+      ['frosted', 'dark', [45, 45, 45], false],
+      ['native-glass', 'light', [185, 174, 162], true],
+      ['native-glass', 'dark', [50, 50, 50], false],
+      ['native-glass', 'light', [185, 174, 162], false, 'regular'],
+      ['black', 'light', [0, 0, 0], true],
     ]) {
-      await view.evaluate((node, palette) => {
-        for (const [name, value] of Object.entries(palette))
-          node.style.setProperty('--' + name, value);
-      }, palette);
+      const muted = await view.evaluate(
+        (node, { theme, scheme, native, liquidVariant }) => {
+          window.__buddyNativeGlass = native;
+          const style = window.surfaceStyle(
+            { theme: scheme, surface: { theme, liquidVariant } },
+            native,
+          );
+          for (const [key, value] of Object.entries(style)) {
+            if (key.startsWith('--')) node.style.setProperty(key, value);
+            else node.style[key] = value;
+          }
+          const swatch = document.createElement('span');
+          swatch.style.color = 'var(--muted)';
+          node.appendChild(swatch);
+          const color = getComputedStyle(swatch).color;
+          swatch.remove();
+          return color;
+        },
+        { theme, scheme, native, liquidVariant },
+      );
+      const assertSurfacePresets = async () => {
+        const pair = await colors('.model-preset-choice');
+        const over = (fg, bg) =>
+          fg.slice(0, 3).map((channel, i) => Math.round(bg[i] + ((channel - bg[i]) * fg[3]) / 255));
+        for (const chip of pair) {
+          assert.ok(
+            chip.bg[3] > 0 && chip.bg[3] < 100,
+            'preset lets the workbench material show through',
+          );
+          if (theme === 'frosted' || (theme === 'native-glass' && liquidVariant === 'regular'))
+            assert.ok(chip.bg[3] > 60, 'frosted and regular retain a translucent wash');
+          if (theme === 'native-glass' && liquidVariant === 'clear')
+            assert.ok(chip.bg[3] < 36, 'Clear keeps the surface visible');
+          assert.equal(chip.shadow, 'none');
+          chip.bg = over(chip.bg, fill);
+          chip.outline = over(chip.outline, chip.bg);
+        }
+        assert.ok(contrast(pair[0].outline, pair[0].bg) >= 3, 'selection outline is legible');
+        assert.notDeepEqual(pair[0].outline, pair[1].outline);
+        assertReadable(pair);
+      };
       const unselected = view.locator('.model-preset-choice[aria-pressed="false"]');
-      const tag = await unselected.evaluate((node) => {
-        const style = getComputedStyle(node);
-        return { decoration: style.textDecorationLine, shadow: style.boxShadow };
-      });
-      assert.equal(tag.decoration, 'none');
-      assert.match(tag.shadow, /inset/);
+      assert.equal(
+        await unselected.evaluate((node) => getComputedStyle(node).textDecorationLine),
+        'none',
+      );
       const edit = view.getByRole('button', { name: '编辑预设', exact: true });
       for (const editing of [true, false]) {
         await edit.press('Space');
@@ -866,11 +1206,10 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
           }),
         );
         assert.equal(tones.length, 3);
-        const rgb = [1, 3, 5].map((i) => parseInt(palette.muted.slice(i, i + 2), 16));
-        assert.deepEqual(tones, Array(3).fill([`rgb(${rgb.join(', ')})`, '1']));
+        assert.deepEqual(tones, Array(3).fill([muted, '1']));
       }
       const current = view.locator('.model-preset-choice[aria-pressed="true"]');
-      assertDistinct(await colors('.model-preset-choice'));
+      await assertSurfacePresets();
       await current.evaluate((node) => {
         node.disabled = true;
         node.setAttribute('aria-disabled', 'true');
@@ -881,7 +1220,9 @@ test('selected presets and pins have clear contrast in each theme and reasoning 
         node.setAttribute('aria-disabled', 'false');
       });
       await current.hover();
-      assertDistinct(await colors('.model-preset-choice'));
+      await assertSurfacePresets();
+      await unselected.hover();
+      await assertSurfacePresets();
       assert.equal(
         await view.locator('.model-choices button[aria-pressed="true"]').innerText(),
         '●',

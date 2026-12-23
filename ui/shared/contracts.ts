@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 本机设置/受限字形 API（含独立常用语开关/点击模式/默认关闭的仅名称显示及默认关闭的新聊天/Dots 侧栏开关）、宿主上下文和弹出窗口协议。
- * [OUTPUT]: 无正文 HostSettingsAppearance（含导航、页标题、分组、行标签与说明的排版角色）与旧主题字段兼容、三种方向来源、方向库/位置与只读内置目录、Jev 同意及凭据状态、常用提示词配置与 quick-fill 命令、完整上下文哨兵 maxInputChars=0、启动策略 ask/force、独立胶囊/工作台偏好、停靠与浮窗各自的排列/顺序/双轴比例、独立功能字号、含分栏阅读位置的投影、呈现确认及操作身份、工作台聊天关联投影及模式命令的共享类型。
+ * [OUTPUT]: 无正文 HostSettingsAppearance（含导航、页标题、分组、行标签与说明的排版角色）与旧主题字段兼容、两种方向来源、方向库/位置与只读内置目录、三项辅助功能独立的 Codex 模型选择、常用提示词配置与 quick-fill 命令、启动策略 ask/force、独立胶囊/工作台偏好、停靠与浮窗各自的排列/顺序/双轴比例、独立功能字号、含分栏阅读位置的投影、呈现确认及操作身份、工作台聊天关联投影及模式命令的共享类型。
  * [POS]: 界面边界契约；侧聊保留无输入框入口的完整操作命令及临时恢复，AppearanceSettings.hiddenSettingsPreviews 记录手动隐藏预览的页面，startup 保存下次启动显示与内外位置，lifecyclePreview 保存启停提示与设置预览共用的显示偏好。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -145,6 +145,9 @@ export interface Direction {
   enabled: boolean;
 }
 export interface EditableSettings {
+  nextCodexModel: string | null;
+  promptCodexModel: string | null;
+  terminologyCodexModel: string | null;
   hostRestartPolicy: 'ask' | 'force';
   quickPromptsEnabled: boolean;
   quickPromptClickMode: 'fill' | 'direct' | 'hybrid' | null;
@@ -156,27 +159,18 @@ export interface EditableSettings {
   sideChatIndependentEnabled?: boolean;
   chatArchiveEnabled: boolean;
   gitHistoryEnabled: boolean;
-  taskProgressEnabled: boolean;
   grokbotEnabled: boolean;
   grokbotAutoSync: boolean;
   generationMode: 'auto' | 'manual';
-  provider: 'codex' | 'api';
-  protocol: 'responses' | 'chat_completions' | 'anthropic_messages' | 'auto';
-  model: string;
-  baseUrl: string;
-  apiKeyEnv: string;
   maxItems: number;
-  directionSource: 'auto' | 'manual' | 'smart';
+  directionSource: 'auto' | 'manual';
   directionLibrary: Direction[];
   selectedDirections: string[];
-  jev: { consent: boolean; endpoint: string; model: string };
   quickPrompts: { label: string; prompt: string }[];
-  /** 0 preserves the complete latest question and answer; positive values limit input. */
-  maxInputChars: number;
-  maxOutputTokens: number;
-  timeoutMs: number;
 }
 export interface Settings extends EditableSettings {
+  /** Stepwise selection for legacy host clients. */
+  codexModel: string | null;
   /** Read-only host projection of the independent local delegation policy. */
   agentDelegationEnabled?: boolean;
   /** Read-only master switch covering both local Agents and Grok Bot. */
@@ -190,16 +184,10 @@ export interface Settings extends EditableSettings {
   modelControlEnabled?: boolean;
   webLibraryEnabled?: boolean;
   popoutSupported: boolean;
-  apiKeyConfigured: boolean;
-  storedApiKey: boolean;
-  jevKeyConfigured: boolean;
-  storedJevApiKey: boolean;
-  baseUrlConfigured: boolean;
   available: boolean;
   reason: string;
   configurationRevision: number;
   generationRevision: number;
-  environmentOverrides: string[];
 }
 export interface ContextSnapshot {
   runtimeGeneration: number;
@@ -254,6 +242,8 @@ export interface PanelSnapshot {
   outlineItems: OutlineItem[];
   outlineStatus: string;
   outlineHistorical?: boolean;
+  /** 显式固定的轮次，空串表示跟随阅读。旧快照可省略。 */
+  outlinePinnedTurnKey?: string;
   outlineSourceAvailable?: boolean;
   outlineError: string;
   bridgeStatus: string;

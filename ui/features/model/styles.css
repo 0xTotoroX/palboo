@@ -1,5 +1,5 @@
 /* [INPUT]: Model matrix, all-model picker, wrapping presets and surface semantic colors.
- * [OUTPUT]: Compact scrollable matrix, wrapping presets, standalone actions, speed controls and a separate catalog.
+ * [OUTPUT]: Compact scrollable matrix, trailing Persistent column, wrapping presets, speed controls and a separate catalog.
  * [POS]: Shared model content styling; no outer window or material.
  * [PROTOCOL]: Keep model/AGENTS.md in sync. */
 .feature-model {
@@ -22,7 +22,7 @@
   border-radius: 6px;
   background: transparent;
 }
-.feature-model button:hover:not(:disabled) {
+.feature-model button:hover:not(:disabled, .model-preset-surface) {
   background: var(--hover);
 }
 .feature-model svg {
@@ -357,7 +357,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   margin-left: -6px;
-  padding: 2px 0 2px 6px;
+  padding: 3px 4px 4px 6px;
 }
 .model-collections:has(.model-presets:empty) {
   display: none;
@@ -366,7 +366,6 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 4px;
   min-width: 0;
   font-size: max(11px, 0.83em);
   line-height: 1.3;
@@ -382,29 +381,11 @@
   align-items: center;
   gap: 4px;
   max-width: 100%;
-  min-height: var(--model-preset-height);
-  padding: 3px 5px;
-  border-radius: 14px;
-  font: inherit;
-  color: var(--ink);
-  background: color-mix(in srgb, var(--paper) 92%, var(--ink));
-  box-shadow:
-    inset 2px 2px 5px color-mix(in srgb, var(--paper) 60%, black),
-    inset -1px -1px 2px color-mix(in srgb, var(--paper) 80%, white);
-}
-.feature-model .model-preset-choice[aria-pressed='true'] {
-  background: var(--model-tile-on);
-  color: var(--paper);
-  box-shadow: none;
-  opacity: 1;
-}
-.feature-model .model-preset-choice[aria-pressed='true']:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ink) 88%, var(--paper));
 }
 .model-preset-choice[aria-pressed='true'] .model-preset-reasoning {
   color: inherit;
 }
-.model-preset-choice > span:last-child {
+.model-preset-name {
   min-width: 0;
   overflow-wrap: anywhere;
   text-align: left;
@@ -417,9 +398,6 @@
   color: var(--muted);
   font-size: 0.78em;
   white-space: nowrap;
-}
-.feature-model .model-preset-choice[aria-disabled='true']:not([aria-pressed='true']) {
-  opacity: 0.45;
 }
 .model-presets[data-editing='true'] .model-preset-tag {
   padding-top: 8px;
@@ -438,7 +416,6 @@
   height: 28px;
   padding: 5px;
   border-radius: 50%;
-  background: var(--paper);
   color: var(--muted);
 }
 .model-preset-actions {
@@ -463,10 +440,31 @@
   background: var(--hover);
 }
 .model-preset-editor {
-  width: 280px;
+  width: 300px;
+  min-height: var(--model-preset-height);
+  border-radius: 14px;
   min-width: 0;
+  flex-wrap: wrap;
   gap: 2px;
   padding: 3px 8px;
+}
+.model-preset-editor .model-preset-target {
+  flex: 1 0 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.model-preset-editor .model-preset-replace {
+  flex-basis: 100%;
+  justify-content: flex-start;
+  font-size: 0.92em;
+  color: var(--muted);
+  min-width: 0;
+}
+.model-preset-replace span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .model-preset-editor input {
   flex: 1 1 80px;

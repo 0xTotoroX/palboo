@@ -1,4 +1,4 @@
-/* [INPUT]: Native local turn pages or cloud rendered turns and an optional stable cutoff key.
+/* [INPUT]: Disposable native local turn pages or cloud rendered turns and an optional stable cutoff key.
  * [OUTPUT]: Visible question and answer text through the selected reply; excludes raw model history.
  * [POS]: Read-only history normalization, independent of virtualized DOM and chat navigation.
  * [PROTOCOL]: Keep ui/codex/AGENTS.md in sync. */
@@ -31,16 +31,7 @@ export async function localSideHistory(rpc, id, check, cutoff = null) {
     if (size > 2_000_000) throw Error(tr('侧边聊天内容过长，未截断或关闭原聊天。'));
     history.push(entry);
   };
-  do {
-    check();
-    const { response } = await rpc.listThreadTurns(id, {
-      cursor,
-      limit: 100,
-      sortDirection: 'asc',
-      itemsView: 'full',
-      itemLimit: null,
-      requestOptions: { timeoutMs: 15000 },
-    });
+  const readPage = (response) => {
     check();
     if (!Array.isArray(response?.data)) throw invalid();
     for (const turn of response.data) {
@@ -76,7 +67,23 @@ export async function localSideHistory(rpc, id, check, cutoff = null) {
         found = true;
       }
     }
-    cursor = response.nextCursor;
+    return response.nextCursor;
+  };
+  do {
+    check();
+    const page = await rpc.listThreadTurns(id, {
+      cursor,
+      limit: 100,
+      sortDirection: 'asc',
+      itemsView: 'full',
+      itemLimit: null,
+      requestOptions: { timeoutMs: 15000 },
+    });
+    try {
+      cursor = readPage(page.response);
+    } finally {
+      page?.[Symbol.dispose]?.();
+    }
     if (cursor != null) {
       if (typeof cursor !== 'string' || cursors.has(cursor)) throw invalid();
       cursors.add(cursor);

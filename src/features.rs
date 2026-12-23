@@ -1,5 +1,5 @@
 // [INPUT]: Fixed feature identities, authenticated UI requests and existing business services.
-// [OUTPUT]: Lightweight ownership change tokens, shared window preferences, edge model column preferences, owner-checked batched embedded projections, persisted layout and navigation, checked window handoff, settings edits and manual term analysis.
+// [OUTPUT]: Ownership change tokens independent of desktop geometry, display-only agent handoff and bounded rollback diagnostics, shared window preferences, edge model column preferences, owner-checked batched embedded projections, persisted layout and navigation, event-driven desktop startup and checked window handoff with a transient landing timestamp, settings edits and manual term analysis.
 // [POS]: Presentation lifecycle and optional Git pin; Git data stays bound to the host chat in chat_git.
 // [PROTOCOL]: Keep src/AGENTS.md in sync.
 use crate::{
@@ -33,14 +33,14 @@ mod git_history_tests;
 mod layout_presets;
 #[path = "features/main_surface.rs"]
 mod main_surface;
-use main_surface::{FeatureLayout, MainSurface, SavedFeatures};
+pub(crate) mod workbench;
+use main_surface::{FeatureLayout, MainPreference, MainSurface, SavedFeatures};
 
 pub(crate) const GIT_HISTORY: &str = "git-history";
-pub(crate) const TASK_PROGRESS: &str = "task-progress";
-pub const IDS: [&str; 10] = [
+pub(crate) const RETIRED_TASK_PROGRESS: &str = "task-progress";
+pub const IDS: [&str; 9] = [
     "outline",
     "board",
-    TASK_PROGRESS,
     "next",
     "prompts",
     "model",
@@ -50,6 +50,15 @@ pub const IDS: [&str; 10] = [
     GIT_HISTORY,
 ];
 
+fn strip_retired_preferences(main: &mut MainPreference, prefs: &mut BTreeMap<String, Preference>) {
+    prefs.remove(RETIRED_TASK_PROGRESS);
+    main.layouts.retain(|_, layout| layout.strip_retired(RETIRED_TASK_PROGRESS));
+    for preset in &mut main.layout_presets {
+        preset.layout.strip_retired(RETIRED_TASK_PROGRESS);
+    }
+    layout_presets::sanitize(&mut main.layout_presets);
+}
+
 /// Compare an explicit CLI guard with the same typed snapshot used by layout writers.
 pub(crate) fn same_layout_snapshot(expected: &Value, stored: &Value) -> Result<bool> {
     Ok(Option::<FeatureLayout>::deserialize(expected)?
@@ -57,16 +66,20 @@ pub(crate) fn same_layout_snapshot(expected: &Value, stored: &Value) -> Result<b
 }
 
 pub(crate) fn backup_preferences(value: &Value) -> Result<Value> {
-    let (main, features) = serde_json::from_value::<SavedFeatures>(value.clone())?.parts();
+    let (mut main, mut features) = serde_json::from_value::<SavedFeatures>(value.clone())?.parts();
+    strip_retired_preferences(&mut main, &mut features);
     Ok(json!({"main":main,"features":features}))
 }
 
-pub(crate) fn validate_backup(value: &Value) -> Result<()> {
-    let (main, prefs) = serde_json::from_value::<SavedFeatures>(value.clone())?.parts();
+pub(crate) fn validate_backup_with_retired(value: &Value, allow_retired: bool) -> Result<()> {
+    let (mut main, mut prefs) = serde_json::from_value::<SavedFeatures>(value.clone())?.parts();
     ensure!(
         ["sidebar", "overlay", "desktop"].contains(&main.placement.as_str()),
         "主界面位置无效"
     );
+    if allow_retired {
+        strip_retired_preferences(&mut main, &mut prefs);
+    }
     ensure!(
         main.layouts.values().all(FeatureLayout::valid),
         "布局格式无效"
@@ -78,6 +91,10 @@ pub(crate) fn validate_backup(value: &Value) -> Result<()> {
         );
     }
     Ok(())
+}
+
+pub(crate) fn validate_backup(value: &Value) -> Result<()> {
+    validate_backup_with_retired(value, true)
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -102,6 +119,8 @@ struct Pending {
     owner: String,
     started: Instant,
     source_ready: bool,
+    // 只用于失败诊断，不参与归属提交、持久化或菜单版本计算。
+    preview_read: bool,
     target_ready: bool,
     grouped: bool,
     // 首次固定在目标 ready 后才成为持久登记；取消或超时须恢复未固定。
@@ -151,10 +170,10 @@ impl Features {
         if !["sidebar", "overlay", "desktop"].contains(&main.placement.as_str()) {
             main.placement = "sidebar".into();
         }
+        strip_retired_preferences(&mut main, &mut prefs);
         main.layouts.retain(|placement, layout| {
             ["sidebar", "overlay", "desktop"].contains(&placement.as_str()) && layout.valid()
         });
-        layout_presets::sanitize(&mut main.layout_presets);
         // Old mixed placements become one main surface; task data and open state stay intact.
         for pref in prefs.values_mut() {
             if pref.placement != "edge" {
@@ -215,11 +234,6 @@ impl Features {
         {
             bots.pref.open = false;
         }
-        if !options.task_progress_enabled
-            && let Some(progress) = self.entries.get_mut(TASK_PROGRESS)
-        {
-            progress.pref.open = false;
-        }
         if !options.git_history_enabled
             && let Some(git) = self.entries.get_mut(GIT_HISTORY)
         {
@@ -231,6 +245,11 @@ impl Features {
     }
 
     fn save(&mut self, paths: &Paths) -> Result<()> {
+        self.persist(paths)?;
+        self.saved_revision = self.saved_revision.wrapping_add(1);
+        Ok(())
+    }
+    fn persist(&self, paths: &Paths) -> Result<()> {
         let prefs: BTreeMap<_, _> = self
             .entries
             .iter()
@@ -248,9 +267,7 @@ impl Features {
         write_private(
             &paths.root.join("features.json"),
             &serde_json::to_vec_pretty(&json!({"main":self.main.pref,"features":prefs}))?,
-        )?;
-        self.saved_revision = self.saved_revision.wrapping_add(1);
-        Ok(())
+        )
     }
     fn cancel_pending(&mut self, discard: impl Fn(&str, &Pending) -> bool) {
         self.entries.retain(
@@ -311,7 +328,7 @@ impl Features {
         })
     }
     fn snapshot(&self) -> Value {
-        json!({"delegationSetupAvailable":self.local_access.setup().is_some(),"mainManaged":self.main_managed(),"layouts":self.main.pref.layouts,"layoutPresets":self.main.pref.layout_presets,"layoutPresetsRevision":self.main.pref.layout_presets_revision,"activeFeature":self.main.active,"mainPlacement":self.main.pref.placement,"returnPlacement":self.main.pref.return_placement,"pendingPlacement":self.main.target,"mainWindow":{"lease":self.main.lease,"pid":self.main.child.as_ref().map(|c|c.id()),"size":self.main.pref.size},"features":self.entries.iter().map(|(id,e)|json!({"id":id,"desktopSupported":crate::panel::popout_supported(),"placement":e.pref.placement,"returnPlacement":e.pref.return_placement,"open":e.pref.open,"closing":e.closing.is_some(),"size":e.pref.size,"owner":e.owner,"view":e.view,"reveal":e.reveal,"pending":e.pending.as_ref().map(|p|json!({"placement":p.placement,"owner":p.owner,"ready":p.source_ready}))})).collect::<Vec<_>>()})
+        json!({"workbenchRevision":format!("{:x}",self.ownership_token()),"workbenchArrival":self.main.arrival,"delegationSetupAvailable":self.local_access.setup().is_some(),"mainManaged":self.main_managed(),"layouts":self.main.pref.layouts,"layoutPresets":self.main.pref.layout_presets,"layoutPresetsRevision":self.main.pref.layout_presets_revision,"activeFeature":self.main.active,"mainPlacement":self.main.pref.placement,"returnPlacement":self.main.pref.return_placement,"pendingPlacement":self.main.target,"mainWindow":{"visible":self.main.display.visible,"busy":self.main.display.busy(),"lease":self.main.lease,"pid":self.main.child.as_ref().map(|c|c.id()),"size":self.main.pref.size},"features":self.entries.iter().map(|(id,e)|json!({"id":id,"desktopSupported":crate::panel::popout_supported(),"placement":e.pref.placement,"returnPlacement":e.pref.return_placement,"open":e.pref.open,"closing":e.closing.is_some(),"size":e.pref.size,"owner":e.owner,"view":e.view,"reveal":e.reveal,"pending":e.pending.as_ref().map(|p|json!({"placement":p.placement,"owner":p.owner,"ready":p.source_ready}))})).collect::<Vec<_>>()})
     }
     fn validate(&self, id: &str, owner: &str) -> Result<()> {
         let e = self.entries.get(id).context("功能尚未打开")?;
@@ -406,6 +423,9 @@ impl App {
         let view = self.view();
         state["legacyLayouts"] = json!({"sidebar":view.panel_preferences.ui.dock_layout,"overlay":view.panel_preferences.ui.dock_layout,"desktop":view.panel_preferences.ui.popout_layout});
         let prefs = self.appearance().await;
+        if prefs.detached {
+            state["legacyWindowVisible"] = json!(self.panel.lock().await.display.visible);
+        }
         let typography = prefs.typography_for(state["mainPlacement"].as_str().unwrap_or("sidebar"));
         let surfaces = self.surfaces.lock().await;
         state["edgeTabs"] = json!(surfaces.preferences.edge_tabs);
@@ -520,8 +540,7 @@ impl App {
             return Ok(());
         }
         if enabled
-            && (id == TASK_PROGRESS
-                || id == "sites"
+            && (id == "sites"
                 || id == "bots"
                 || id == "prompts"
                 || self.feature_managed(id).await
@@ -560,6 +579,23 @@ impl App {
         self.features.lock().await.entries.contains_key(id)
     }
     pub async fn feature_request(&self, input: Value) -> Result<Value> {
+        if input["op"] == "read" && input["desktopPreview"] == true {
+            let id = input["id"].as_str().unwrap_or_default().to_owned();
+            let owner = input["owner"].as_str().unwrap_or_default().to_owned();
+            let result = self.feature_request_from(input, None).await?;
+            let mut features = self.features.lock().await;
+            if let Some(pending) = features
+                .entries
+                .get_mut(&id)
+                .and_then(|e| e.pending.as_mut())
+                && pending.grouped
+                && pending.placement == "desktop"
+                && pending.owner == owner
+            {
+                pending.preview_read = true;
+            }
+            return Ok(result);
+        }
         self.feature_request_from(input, None).await
     }
     pub(crate) async fn feature_request_from(
@@ -580,6 +616,7 @@ impl App {
                 entry["modelColumns"] = json!({
                     "revision": model.revision,
                     "hiddenReasoningLevels": model.preferences.hidden_reasoning_levels,
+                    "showPersistent": model.preferences.show_persistent,
                 });
             }
             if let Some(reads) = input["projections"].as_array() {
@@ -613,7 +650,25 @@ impl App {
             let _operation = self.feature_operation.lock().await;
             let mut f = self.features.lock().await;
             let placement = input["placement"].as_str().context("缺少主界面位置")?;
-            f.begin_main(&self.paths, placement, None)?;
+            if let Some(expected) = input.get("expectedPlacement") {
+                ensure!(
+                    expected == &f.main.pref.placement,
+                    "主界面位置已变化，请刷新后重试"
+                );
+            }
+            if let Some(lease) = input.get("lease") {
+                ensure!(
+                    f.main.pref.placement == "desktop"
+                        && !f.main.lease.is_empty()
+                        && lease == &f.main.lease,
+                    "主窗口归属已变化"
+                );
+            }
+            let visible = input
+                .get("visible")
+                .map(|v| v.as_bool().context("显隐状态无效"))
+                .transpose()?;
+            f.begin_main(&self.paths, placement, None, visible)?;
             return Ok(f.snapshot());
         }
         if op == "main-layout" {
@@ -742,24 +797,25 @@ impl App {
             result["appearance"] = self.surface_appearance("desktop").await;
             return Ok(result);
         }
-        if matches!(id, GIT_HISTORY | TASK_PROGRESS | "bots") && op == "read" {
+        if matches!(id, GIT_HISTORY | "bots") && op == "read" {
             let data = input.get("data");
-            let placement = self
-                .features
-                .lock()
-                .await
-                .read_placement(id, owner, data.is_some())?
-                .to_owned();
+            let (placement, preview) = {
+                let f = self.features.lock().await;
+                let placement = f.read_placement(id, owner, data.is_some())?.to_owned();
+                let preview = f.entries[id]
+                    .pending
+                    .as_ref()
+                    .filter(|p| p.grouped && p.owner == owner)
+                    .map(|_| f.local_access);
+                (placement, preview)
+            };
             let mut result = if id == "bots" {
                 ensure!(data.is_none(), "该操作不属于此功能");
-                self.bot_view(None).await?
-            } else if id == TASK_PROGRESS {
-                ensure!(data.is_none(), "该操作不属于此功能");
-                ensure!(
-                    self.model.read().await.options.task_progress_enabled,
-                    "请先在设置页开启该功能"
-                );
-                crate::chat_project::progress(self, sender, None).await?
+                if let Some(access) = preview {
+                    self.bot_preview(access).await
+                } else {
+                    self.bot_view(None).await?
+                }
             } else {
                 crate::chat_git::feature_read(self, sender, data).await
             };
@@ -805,7 +861,7 @@ impl App {
         if ["move", "reveal"].contains(&op) {
             ensure!(
                 !self.appearance().await.detached,
-                "请先双击表情收回旧工作台，再选择独立功能位置；阅读状态会保留"
+                "请先在旧工作台按 Alt+Enter 返回聊天，再选择位置。阅读状态会保留。"
             );
             let (saved, primary) = {
                 let f = self.features.lock().await;
@@ -823,15 +879,11 @@ impl App {
             if placement == "desktop" {
                 ensure!(crate::panel::popout_supported(), "当前系统不支持桌面窗口");
             }
-            if matches!(
-                id,
-                "outline" | "next" | "prompts" | TASK_PROGRESS | GIT_HISTORY
-            ) {
+            if matches!(id, "outline" | "next" | "prompts" | GIT_HISTORY) {
                 let model = self.model.read().await;
                 let enabled = match id {
                     "outline" => model.options.answer_outline_enabled,
                     "prompts" => model.options.quick_prompts_enabled,
-                    TASK_PROGRESS => model.options.task_progress_enabled,
                     GIT_HISTORY => model.options.git_history_enabled,
                     _ => model.options.enabled,
                 };
@@ -901,7 +953,7 @@ impl App {
                     e.view = view.clone();
                 }
                 if let Err(error) =
-                    f.begin_main(&self.paths, placement, Some((id, owner, first_pin)))
+                    f.begin_main(&self.paths, placement, Some((id, owner, first_pin)), None)
                 {
                     if first_pin {
                         f.entries.remove(id);
@@ -932,6 +984,7 @@ impl App {
                 owner: lease,
                 started: Instant::now(),
                 source_ready: !e.pref.open || owner == e.owner,
+                preview_read: false,
                 target_ready: false,
                 grouped: false,
                 first_pin,
@@ -979,6 +1032,13 @@ impl App {
             ensure!(view.to_string().len() < 128 * 1024, "阅读状态过大");
             e.view = view.clone();
             p.source_ready = true;
+            let returning = p.grouped && e.pref.placement == "desktop";
+            if p.placement == "desktop" {
+                f.main.display.wake.send_replace(());
+            } else if returning && f.main.landing_at.is_none() {
+                // 各面板共用同一次落位。只接受已通过来源和目标归属校验的收回快照。
+                f.main.landing_at = input["landingAt"].as_u64();
+            }
             let result = f.snapshot();
             drop(f);
             return Ok(result);
@@ -1006,7 +1066,7 @@ impl App {
                 f.validate(id, owner)?;
             }
             let e = f.entries.get_mut(id).unwrap();
-            if matches!(id, TASK_PROGRESS | "bots") && op == "action" {
+            if id == "bots" && op == "action" {
                 ensure!(e.closing.is_none(), "功能正在交接");
             }
             if let Some(view) = input.get("view") {
@@ -1062,14 +1122,6 @@ impl App {
                     crate::terminology::command(self, data).await?;
                 }
                 crate::terminology::command(self, json!({"action":"view"})).await
-            }
-            TASK_PROGRESS => {
-                ensure!(
-                    self.model.read().await.options.task_progress_enabled,
-                    "请先在设置页开启该功能"
-                );
-                ensure!(data["action"] == "set-guidance", "该操作不属于此功能");
-                crate::chat_project::progress(self, sender, Some(data)).await
             }
             "board" => self.tasks.view_command(data).await,
             "bots" => self.bot_view(Some(data)).await,
@@ -1209,14 +1261,13 @@ impl App {
                 panel.legacy_workbench_fixture(),
             )
         };
-        let (outline, next, prompts, bots, progress) = {
+        let (outline, next, prompts, bots) = {
             let model = self.model.read().await;
             (
                 model.options.answer_outline_enabled,
                 model.options.enabled,
                 model.options.quick_prompts_enabled,
                 model.options.grokbot_enabled,
-                model.options.task_progress_enabled,
             )
         };
         let mut f = self.features.lock().await;
@@ -1242,7 +1293,6 @@ impl App {
             ("next", next),
             ("prompts", prompts),
             ("board", board),
-            (TASK_PROGRESS, progress),
             ("terms", terminology),
             ("bots", f.delegation_available(bots)),
             ("sites", self.web_library.enabled()),
@@ -1350,10 +1400,16 @@ impl App {
             tracing::warn!(%error, "无法接续已启用的主界面功能");
         }
         let mut f = self.features.lock().await;
+        // 隐藏的 WebView 也可能完全停止响应。弹出不依赖它的 JS 定时器解锁来源。
+        let group_limit = if f.main.target.as_deref() == Some("desktop") {
+            Duration::from_secs(6)
+        } else {
+            Duration::from_secs(15)
+        };
         if f.entries.values().any(|e| {
             e.pending
                 .as_ref()
-                .is_some_and(|p| p.grouped && p.started.elapsed() > Duration::from_secs(15))
+                .is_some_and(|p| p.grouped && p.started.elapsed() > group_limit)
         }) {
             f.cancel_group();
         }
@@ -1384,7 +1440,7 @@ impl App {
         if f.desktop_active() {
             let _ = f.ensure_desktop(&self.paths);
         } else {
-            f.main.stop();
+            f.main.stop_active();
         }
         let bots_open = f
             .entries
@@ -1465,6 +1521,7 @@ mod tests {
             owner: "target".into(),
             started: Instant::now(),
             source_ready: true,
+            preview_read: false,
             target_ready: false,
             grouped: false,
             first_pin: false,
@@ -1522,83 +1579,40 @@ mod tests {
         owner
     }
     #[tokio::test]
-    async fn progress_panel_only_edits_guidance_with_current_owner_and_revision() {
-        let (_dir, app) = app().await;
-        assert!(!app.tasks.board_enabled().await);
-        assert!(
-            app.feature_request(json!({"op":"move","id":TASK_PROGRESS}))
-                .await
-                .is_err()
-        );
-        let run = uuid::Uuid::new_v4().to_string();
-        let report = json!({"action":"report","report":{
-            "runId":run,"threadId":uuid::Uuid::new_v4().to_string(),"goal":"Inspect samples","module":"check",
-            "title":"Check","step":"Read","next":"Inspect two","status":"running"
-        }});
-        let goal_database = _dir.path().join("goals_1.sqlite");
-        crate::tasks::goal::test_goal(
-            &goal_database,
-            report["report"]["threadId"].as_str().unwrap(),
-            &run,
-            "active",
-        );
-        app.tasks.progress.use_test_goals(goal_database);
-        app.tasks.progress.command(report.clone()).await.unwrap();
-        let settings = app
-            .save_settings(serde_json::from_value(json!({"taskProgressEnabled":true})).unwrap())
-            .await
-            .unwrap();
-        assert!(settings.get("presentationError").is_none(), "{settings}");
-        let state = app.feature_request(json!({"op":"state"})).await.unwrap();
-        let entry = state["features"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|e| e["id"] == TASK_PROGRESS)
-            .unwrap();
-        let owner = &entry["pending"]["owner"];
-        app.feature_request(json!({"op":"ready","id":TASK_PROGRESS,"owner":owner}))
-            .await
-            .unwrap();
-        let read = json!({"op":"read","id":TASK_PROGRESS,"owner":owner});
-        let detached = app.feature_request(read.clone()).await.unwrap();
-        assert_eq!(detached["runs"], json!([]));
-        crate::chat_project::tests::attach(
-            &app,
-            _dir.path(),
-            report["report"]["threadId"].as_str().unwrap(),
-        )
-        .await;
-        let projection = app.feature_request(read.clone()).await.unwrap();
-        assert_eq!(projection["runs"][0]["runId"], run);
-        assert!(projection.get("store").is_none());
-        let action = |data: Value, owner: &Value| json!({"op":"action","id":TASK_PROGRESS,"owner":owner,"data":data});
-        let guide = json!({"action":"set-guidance","scope":projection["scope"],"runId":run,"moduleId":"check","guidance":"Inspect one","deferred":true,"revision":projection["revision"]});
-        assert!(app.feature_request(action(report, owner)).await.is_err());
-        assert!(
-            app.feature_request(action(guide.clone(), &json!("old")))
-                .await
-                .is_err()
-        );
-        let updated = app
-            .feature_request(action(guide.clone(), owner))
-            .await
-            .unwrap();
-        assert_eq!(
-            updated["runs"][0]["modules"][0]["next"],
-            json!({"title":"Inspect one","deferred":true,"edited":true})
-        );
-        assert!(
-            app.feature_request(action(guide.clone(), owner))
-                .await
-                .is_err()
-        );
-        app.save_settings(serde_json::from_value(json!({"taskProgressEnabled":false})).unwrap())
-            .await
-            .unwrap();
-        assert!(app.feature_request(read).await.is_err());
-        assert!(app.feature_request(action(guide, owner)).await.is_err());
-        assert!(!app.tasks.board_enabled().await);
+    async fn legacy_task_progress_entries_and_layouts_are_filtered_on_load_and_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(Some(dir.path().into())).unwrap();
+        let saved = json!({
+            "main": {
+                "placement": "sidebar",
+                "returnPlacement": "sidebar",
+                "size": [840, 620],
+                "layouts": {
+                    "sidebar": {
+                        "axis": "auto",
+                        "groups": [
+                            {"ids": [RETIRED_TASK_PROGRESS], "active": RETIRED_TASK_PROGRESS, "weight": 0.5},
+                            {"ids": ["outline", RETIRED_TASK_PROGRESS], "active": RETIRED_TASK_PROGRESS, "weight": 0.5}
+                        ],
+                        "visible": [RETIRED_TASK_PROGRESS, "outline"]
+                    }
+                }
+            },
+            "features": {
+                RETIRED_TASK_PROGRESS: {"placement": "sidebar", "returnPlacement": "sidebar", "open": true, "size": [360, 420]},
+                "outline": {"placement": "sidebar", "returnPlacement": "sidebar", "open": true, "size": [360, 420]}
+            }
+        });
+        std::fs::write(paths.root.join("features.json"), saved.to_string()).unwrap();
+        let loaded = Features::load(&paths);
+        assert!(!loaded.entries.contains_key(RETIRED_TASK_PROGRESS));
+        assert!(loaded.entries.contains_key("outline"));
+        let layout = loaded.main.pref.layouts.get("sidebar").unwrap();
+        assert!(layout.valid());
+        assert_eq!(layout.visible.as_ref().unwrap(), &vec!["outline".to_owned()]);
+        validate_backup(&saved).unwrap();
+        let projected = backup_preferences(&saved).unwrap();
+        assert!(projected["features"].get(RETIRED_TASK_PROGRESS).is_none());
     }
 
     #[tokio::test]
@@ -2248,7 +2262,7 @@ mod tests {
         let app = App::new(paths, Default::default(), None, false);
         let saved = app
             .model_control_preferences(
-                json!({"revision":1,"patch":{"hiddenReasoningLevels":["low"]}}),
+                json!({"revision":1,"patch":{"hiddenReasoningLevels":["low"],"showPersistent":false}}),
             )
             .await
             .unwrap();
@@ -2261,7 +2275,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             entry["modelColumns"],
-            json!({"revision":saved["revision"],"hiddenReasoningLevels":["low"]})
+            json!({"revision":saved["revision"],"hiddenReasoningLevels":["low"],"showPersistent":false})
         );
     }
     #[tokio::test]

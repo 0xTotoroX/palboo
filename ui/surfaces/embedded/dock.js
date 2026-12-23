@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 /*
- * [INPUT]: Codex 主内容、标签页及最近操作的聊天承载、前景聊天、期望侧栏宽度、开合状态和默认关闭的新聊天/Dots 独立许可。
- * [OUTPUT]: 任意并排标签的共用右栏、临时抽屉、CSS 像素宽度上限、当前承载给宽度手柄共用的上限（自有控件的指针和聚焦不重新量宿主）、正文 Markdown 标记变化后的承载复核、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。收放时暂缓排版屏外自有历史，Dots 和暂缓屏外历史的展开从当前动画帧起算，末帧保持悬停到内容接手。
+ * [INPUT]: Codex 主内容、标签页及最近操作的聊天承载、前景聊天、期望侧栏宽度、开合状态、临时拖动预览和默认关闭的新聊天/Dots 独立许可。
+ * [OUTPUT]: 任意并排标签的共用右栏、临时抽屉、CSS 像素宽度上限、当前承载给宽度手柄共用的上限（自有控件的指针和聚焦不重新量宿主）、正文 Markdown 标记变化后的承载复核、换位时单聊天同步占宽与分屏单次排版、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。收放时暂缓排版屏外自有历史，Dots 和暂缓屏外历史的展开从当前动画帧起算，末帧保持悬停到内容接手。
  * [POS]: 宿主布局适配；共用占位直属分栏行，独立于标签页的挂载周期。不移动聊天节点，不读取正文，不包含功能视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -90,8 +90,7 @@ export function findDockHost() {
   return panes.length === 1 ? panes[0] : null;
 }
 
-export function dockWidthLimit() {
-  const host = findDockHost();
+export function dockWidthLimit(host = findDockHost()) {
   if (!host) return DOCK_MIN_WIDTH;
   if (host.peer) return Math.max(DOCK_MIN_WIDTH, host.row.clientWidth - 2 * CHAT_PREFERRED_WIDTH);
   const slot = host.row.querySelector(`[${SLOT}]`);
@@ -100,6 +99,31 @@ export function dockWidthLimit() {
     host.content.getBoundingClientRect().width + (slot?.getBoundingClientRect().width || 0),
   );
   return Math.max(DOCK_MIN_WIDTH, available / elementScale(host.row).x - CHAT_PREFERRED_WIDTH);
+}
+
+// Predict the same trailing edge without opening a second sidebar or moving the chat.
+export function dockReturnRect(preferred) {
+  const host = findDockHost();
+  if (!host) return null;
+  const bounds = host.row.getBoundingClientRect();
+  const scale = elementScale(host.row).x;
+  const room = host.peer
+    ? host.row.clientWidth
+    : Math.min(bounds.width, host.content.getBoundingClientRect().width) / scale;
+  const drawer = host.peer && room < 2 * CHAT_PREFERRED_WIDTH + DOCK_MIN_WIDTH;
+  const width =
+    Math.min(Math.max(DOCK_MIN_WIDTH, preferred), drawer ? room : dockWidthLimit(host)) * scale;
+  const top = Math.max(48, bounds.top);
+  const right = host.adjacent ? host.content.getBoundingClientRect().right : bounds.right;
+  if (!(width > 0 && width <= room * scale && bounds.bottom - top >= 426)) return null;
+  return {
+    left: right - width,
+    top,
+    width,
+    height: bounds.bottom - top,
+    right,
+    bottom: bounds.bottom,
+  };
 }
 
 // Historical messages restored by Palboo may be many screens above the current turn.
@@ -147,6 +171,7 @@ export function createDock(onChange, beforeMove = () => {}) {
   let drawer = false,
     drawerOpen = false;
   let hostResize = null;
+  let preview = null;
   let restoreHistory = null;
   let hoverHandoffFrame = 0;
   let motion = null,
@@ -321,9 +346,14 @@ export function createDock(onChange, beforeMove = () => {}) {
     preferredWidth = null;
     chatReserve = CHAT_PREFERRED_WIDTH;
     hostResize = null;
+    preview = null;
   }
-  function update(next) {
+  function update(next, entering = false) {
     if (destroyed) return;
+    // A split host reports both chat panes and the spacer on every frame.
+    // Their intermediate sizes are not new dock preferences. The transfer
+    // releases with a fresh measurement, even after a resize or interruption.
+    if (!next && slot?.isConnected && slot.hasAttribute('data-dock-transfer')) return;
     if (
       next &&
       slot?.isConnected &&
@@ -332,10 +362,9 @@ export function createDock(onChange, beforeMove = () => {}) {
     )
       return;
     if (next) options = next;
-    return measureWork('dock-layout', updateLayout);
+    return measureWork('dock-layout', () => updateLayout(entering));
   }
-  function updateLayout() {
-    const next = options;
+  function updateLayout(entering) {
     const found = findDockHost();
     if (!found) {
       unavailable(!!foregroundSurface());
@@ -417,10 +446,15 @@ export function createDock(onChange, beforeMove = () => {}) {
     }
     if (hostResize && options.open)
       allocatedWidth = Math.max(DOCK_MIN_WIDTH, (previousRect.right - hostResize.left) / scale);
-    const reserve = host.peer ? 2 * CHAT_PREFERRED_WIDTH : chatReserve;
+    const reserve = host.peer
+      ? 2 * CHAT_PREFERRED_WIDTH
+      : preview
+        ? CHAT_PREFERRED_WIDTH
+        : chatReserve;
     // Leave a small margin when returning to docking near a window-size boundary.
     const useDrawer = !!host.peer && availableWidth < reserve + DOCK_MIN_WIDTH + (drawer ? 16 : 0);
     if (useDrawer !== drawer) {
+      preview = null;
       stopMotion();
       desiredOpen = null;
       drawer = useDrawer;
@@ -431,16 +465,29 @@ export function createDock(onChange, beforeMove = () => {}) {
     if (options.enabled === false) drawerOpen = false;
     const requestedWidth = drawer
       ? Math.min(allocatedWidth, availableWidth)
-      : Math.min(allocatedWidth, Math.max(DOCK_MIN_WIDTH, availableWidth - reserve));
+      : Math.min(
+          preview?.width ?? allocatedWidth,
+          Math.max(DOCK_MIN_WIDTH, availableWidth - reserve),
+        );
     const enough =
       availableWidth >= requestedWidth && bounds.bottom - Math.max(bounds.top, 48) >= 426;
     // 空间变化只是暂时让位；聊天切换不能覆盖用户的开合意愿。
-    const returnExpanded = (drawer ? drawerOpen : options.open) && enough;
+    const returnExpanded = (drawer ? drawerOpen : (preview?.open ?? options.open)) && enough;
     const expanded = !options.detached && returnExpanded;
     const width = expanded ? requestedWidth : 0;
     const changed = desiredOpen !== null && desiredOpen !== expanded;
     const from = previousRect.width / scale;
-    if (changed || instant || (motion && motionWidth !== requestedWidth)) stopMotion();
+    // Preserve the closing content width when release restores the saved preference.
+    if (changed || instant) stopMotion();
+    else if (motion && expanded && motionWidth !== requestedWidth) {
+      if (preview) {
+        // Keep the opening timeline while the pointer continues past the minimum.
+        const first = motion.effect.getKeyframes()[0].width;
+        motion.effect.setKeyframes([{ width: first }, { width: `${width}px` }]);
+        motionWidth = requestedWidth;
+        slot.style.setProperty('--csw-dock-motion-width', `${motionWidth}px`);
+      } else stopMotion();
+    }
     const animate =
       changed &&
       enough &&
@@ -451,6 +498,10 @@ export function createDock(onChange, beforeMove = () => {}) {
       attachedRoot &&
       Math.abs(from - width) > 1;
     if (animate && !drawer) restoreHistory = deferOffscreenHistory(host.content);
+    // Reserve the final rectangle before the first width write. When two
+    // chats share a row, both should rewrap only once, at the handoff.
+    const stagingSplit = entering && host.peer && expanded && !drawer;
+    if (stagingSplit) slot.dataset.dockTransfer = 'in';
     if (slot.style.width !== `${width}px`) slot.style.width = `${width}px`;
     if (animate) {
       motionWidth = requestedWidth;
@@ -504,7 +555,9 @@ export function createDock(onChange, beforeMove = () => {}) {
     slot.style.setProperty('--csw-dock-inset', `${Math.max(0, 48 - rect.top) / scaleY}px`);
     // 确认宿主真的让出了空间；失败时撤销，不用浮层冒充停靠。
     if (
-      (!drawer && (host.peer || host.content).getBoundingClientRect().right > rect.left + 1) ||
+      (!drawer &&
+        !stagingSplit &&
+        (host.peer || host.content).getBoundingClientRect().right > rect.left + 1) ||
       rect.right > bounds.right + 1
     ) {
       unavailable(!!host.dialog);
@@ -514,9 +567,9 @@ export function createDock(onChange, beforeMove = () => {}) {
       status: presenting ? 'open' : options.detached ? 'detached' : enough ? 'closed' : 'space',
       transient: !!host.dialog,
       rect: {
-        left: motion ? rect.right - requestedWidth * scale : rect.left,
+        left: motion ? rect.right - motionWidth * scale : rect.left,
         top: Math.max(rect.top, 48),
-        width: motion ? requestedWidth * scale : rect.width,
+        width: motion ? motionWidth * scale : rect.width,
         scale,
         maxWidth: Math.max(
           DOCK_MIN_WIDTH,
@@ -552,16 +605,59 @@ export function createDock(onChange, beforeMove = () => {}) {
     if (dockExpanded && slot) attachedRoot.dataset.dockMounted = 'true';
     else delete attachedRoot.dataset.dockMounted;
   }
+  // Keep the slot until the chat has recovered its width, but move the one
+  // live workspace to its destination immediately after the owner commits.
+  function reserve(leaving = false) {
+    if (!dockExpanded || !slot?.isConnected || !attachedRoot) return;
+    const element = slot;
+    const scale = elementScale(host.row).x;
+    const width = element.getBoundingClientRect().width / scale;
+    if (!width || !Number.isFinite(width)) {
+      delete element.dataset.dockTransfer;
+      schedule();
+      return;
+    }
+    const restore = drawer || host.peer ? null : deferOffscreenHistory(host.content);
+    element.dataset.dockTransfer = leaving ? 'out' : 'in';
+    if (leaving) {
+      dockExpanded = false;
+      placeRoot();
+      attachedRoot = null;
+      element.style.width = '0px';
+    } else {
+      element.style.setProperty('--csw-dock-transfer-width', width + 'px');
+    }
+    return {
+      slot: element,
+      width,
+      scale,
+      release() {
+        restore?.();
+        element.style.removeProperty('--csw-dock-transfer-width');
+        delete element.dataset.dockTransfer;
+        if (leaving) removeSlot();
+        else if (!destroyed) schedule();
+      },
+    };
+  }
   return {
     update,
-    setDrawerOpen(open) {
+    reserve,
+    setDrawerOpen(open, immediate = false) {
       if (!drawer) return false;
+      if (immediate) instant = true;
       drawerOpen = open ?? !drawerOpen;
       update();
       return true;
     },
+    previewResize(next) {
+      if (destroyed || drawer || !slot?.isConnected) return;
+      preview = next;
+      update();
+    },
     resize(width) {
-      instant = true;
+      instant = !preview;
+      preview = null;
       allocatedWidth = width;
       preferredWidth = width;
       chatReserve = CHAT_PREFERRED_WIDTH;
@@ -574,7 +670,7 @@ export function createDock(onChange, beforeMove = () => {}) {
     reopen() {
       update({ ...options, open: true });
     },
-    destroy() {
+    destroy(transfer = false) {
       if (destroyed) return;
       destroyed = true;
       mutations.disconnect();
@@ -591,6 +687,11 @@ export function createDock(onChange, beforeMove = () => {}) {
       window.removeEventListener('pointercancel', endHostResize, true);
       window.removeEventListener('lostpointercapture', endHostResize, true);
       cancelAnimationFrame(frame);
+      if (transfer) {
+        stopMotion();
+        const held = reserve(true);
+        if (held) return held;
+      }
       removeSlot();
       attachedRoot = null;
     },

@@ -1,6 +1,7 @@
 /* [INPUT]: Workbench Chromium fixture with the production runtime, mounts and owner-checked test transport.
  * [OUTPUT]: Idle bridge/export counts, prepared-return timing, host zoom, split-pane visibility, change delivery, external owners, close and disconnect recovery.
  * [POS]: Embedded feature refresh browser cases. [PROTOCOL]: Keep tests/AGENTS.md in sync. */
+import { workspaceAction } from './workbench-actions.mjs';
 import assert from 'node:assert/strict';
 import { emulateMedia, pausePageClock } from './browser-motion.mjs';
 
@@ -401,7 +402,7 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
           );
         }
         await emulateMedia(page, { reducedMotion: 'no-preference' });
-        const launcher = page.getByRole('button', { name: 'Palboo', exact: true });
+
         await page.evaluate(() => {
           const f = refreshFixture;
           const root = document.querySelector('[data-companion-stepwise-root]');
@@ -446,7 +447,7 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
             });
           };
         });
-        await launcher.click();
+        await workspaceAction(page);
         await page.waitForFunction(
           () =>
             refreshFixture.closingLocked &&
@@ -472,7 +473,7 @@ export function embeddedRefreshCases({ mode, syncSettings }) {
         assert.equal(await page.evaluate(() => refreshFixture.closingReads), 0);
         const held = delivery !== 'immediate';
         await page.evaluate((held) => refreshFixture.observeReveal(held), held);
-        await launcher.click();
+        await workspaceAction(page);
         await page.waitForFunction(() => refreshFixture.unlockAt != null);
         const times = await page.evaluate(() => {
           const { lockAt, readAt, readLocked, unlockAt, disabledAtUnlock } = refreshFixture;

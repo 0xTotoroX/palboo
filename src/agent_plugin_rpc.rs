@@ -1,5 +1,5 @@
 // [INPUT]: Local Codex app-server on stdio.
-// [OUTPUT]: Scoped settings writes for Palboo plugin registration.
+// [OUTPUT]: Skill discovery and scoped settings writes for Palboo integration.
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{path::Path, process::Stdio};

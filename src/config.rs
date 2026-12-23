@@ -1,5 +1,5 @@
 // [INPUT]: 环境变量、命令参数与独立私有数据目录。
-// [OUTPUT]: Config、旧建议数量/方向目录与常用语独立开关兼容升级、Paths、包内 Codex CLI 发现及生成/Jev 独立私有密钥读写。
+// [OUTPUT]: 旧配置兼容、显式 Codex 模型选择、私有数据路径及包内 Codex CLI 发现。
 // [POS]: Rust 配置基础层，管理独立的应用数据目录。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -28,6 +28,15 @@ pub struct Config {
     pub host_restart_policy: HostRestartPolicy,
     pub cdp_endpoint: Option<String>,
     pub target_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub codex_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_codex_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt_codex_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminology_codex_model: Option<String>,
+    // Legacy fields are inert. Keep them for old configuration and backup compatibility.
     pub model: Option<String>,
     pub provider: Option<String>,
     pub base_url: Option<String>,
@@ -35,6 +44,25 @@ pub struct Config {
     pub stepwise: crate::settings::Options,
     #[serde(flatten)]
     pub extra: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+impl Config {
+    pub fn auxiliary_model(&self) -> Option<&str> {
+        self.codex_model.as_deref().or_else(|| {
+            // An old environment may have selected the separate API without a config file.
+            // Its only effect now is to require a deliberate menu choice.
+            if crate::brand::env_os("PALBOO_PROVIDER").as_deref()
+                == Some(std::ffi::OsStr::new("api"))
+            {
+                return None;
+            }
+            match self.provider.as_deref() {
+                Some("codex") => Some(""),
+                None if self.base_url.as_deref().is_none_or(str::is_empty) => Some(""),
+                _ => None,
+            }
+        })
+    }
 }
 
 #[derive(Clone)]
@@ -86,11 +114,6 @@ impl Paths {
                     .cloned()
                     .unwrap_or(serde_json::json!(true));
                 options.entry("quickPromptsEnabled").or_insert(enabled);
-                if options.get("apiKeyEnv").and_then(serde_json::Value::as_str)
-                    == Some("CODEX_BUDDY_API_KEY")
-                {
-                    options.insert("apiKeyEnv".into(), serde_json::json!("PALBOO_API_KEY"));
-                }
                 options.entry("maxItems").or_insert(serde_json::json!(4));
             }
         }
@@ -100,27 +123,6 @@ impl Paths {
     }
     pub fn save(&self, config: &Config) -> Result<()> {
         write_private(&self.config(), &serde_json::to_vec_pretty(config)?)
-    }
-    pub fn load_key(&self) -> Result<Option<String>> {
-        self.load_named_key("apiKey")
-    }
-    pub fn load_named_key(&self, name: &str) -> Result<Option<String>> {
-        let path = self.root.join("secrets.json");
-        if !path.exists() {
-            return Ok(None);
-        }
-        let value: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(path)?).context("secrets.json 格式错误")?;
-        Ok(value[name]
-            .as_str()
-            .filter(|key| !key.is_empty())
-            .map(str::to_owned))
-    }
-    pub fn save_keys(&self, key: Option<&str>, jev_key: Option<&str>) -> Result<()> {
-        write_private(
-            &self.root.join("secrets.json"),
-            &serde_json::to_vec(&serde_json::json!({"apiKey":key,"jevApiKey":jev_key}))?,
-        )
     }
 }
 

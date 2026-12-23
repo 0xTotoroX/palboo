@@ -13,7 +13,7 @@ use std::{
 
 pub const LIMIT: usize = 128 * 1024 * 1024;
 pub const SECTIONS: &[(&str, &str)] = &[
-    ("settings", "功能与模型服务"),
+    ("settings", "功能设置"),
     ("appearance", "外观与字体"),
     ("layout", "布局与预设"),
     ("surfaces", "贴边与材质"),

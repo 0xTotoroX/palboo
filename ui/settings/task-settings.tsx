@@ -1,7 +1,7 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Independent task API, shared settings controls and action icons.
- * [OUTPUT]: Checklist group management, Apple Reminders sync controls for ordinary reminders.
+ * [OUTPUT]: Checklist group management, Apple Reminders sync controls and local read recovery.
  * [POS]: Task settings do not modify model-control or workbench preferences.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import { ReminderCatalog, ReminderListSelect } from './reminder-catalog';
@@ -12,7 +12,7 @@ import { ControlGroup } from './components/ui/card';
 import { Input } from './components/ui/input';
 import { Switch } from './components/ui/switch';
 import { Icon } from '../shared/icons/react';
-import { TaskSettingsFeedback } from './task-settings-feedback';
+import { TaskReadFeedback, TaskSettingsFeedback } from './task-settings-feedback';
 import {
   connectReminder,
   inflightSyncNotice,
@@ -37,8 +37,9 @@ export function TaskSettings({
   const listRef = useSettingsListMotion();
   const feedback = useFeedbackTarget();
   const { state, readError, notice, busy, command, review } = tasks;
-  const writeDisabled = busy || !!notice?.review;
-  const ownNotice = notice?.at === 'settings' ? notice : null;
+  const writeDisabled = busy || !!notice?.review || !!readError;
+  const ownNotice =
+    notice?.at === 'settings' || (notice?.at === 'switch' && notice.review) ? notice : null;
   function save(data: Record<string, unknown>) {
     feedback.capture();
     return command(data, { at: 'settings' });
@@ -68,7 +69,6 @@ export function TaskSettings({
   const inflight = state?.store.inflight?.action;
   const setupReminder = connectorSetupOpened || syncStatus === connectReminder;
   const issue =
-    readError ||
     (syncStatus !== connectReminder ? syncStatus : '') ||
     (inflight === 'create' && !setupReminder ? reviewSync : '');
   const selectedList = selectedId ?? currentId;
@@ -378,11 +378,13 @@ export function TaskSettings({
           </p>
         )}
       </section>
-      {!notice && (issue || !state) && (
-        <p role={readError ? 'alert' : 'status'} className="settings-description">
+      {!notice?.review && <TaskReadFeedback tasks={tasks} />}
+      {!notice && !readError && (issue || !state) && (
+        <p role="status" className="settings-description">
           {tr(issue || '正在读取任务设置…')}
         </p>
       )}
+
       <ReminderCatalog tasks={tasks} active={active} />
       <TaskSettingsFeedback
         notice={ownNotice}

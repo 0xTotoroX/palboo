@@ -1,5 +1,5 @@
 /* [INPUT]: Packaged marketplace, optional local Codex and Palboo executables.
- * [OUTPUT]: Plugin discovery, hook removal, native goal gating and next-step readback checks.
+ * [OUTPUT]: Plugin discovery, hook/progress-script removal, native update_plan guidance, cross-agent memory rules and delegation checks.
  * [POS]: Isolated distribution acceptance, outside any project and without a reminder list.
  * [PROTOCOL]: Keep tests/AGENTS.md and the progress plugin map in sync. */
 import test from 'node:test';
@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import {
   copyFileSync,
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -50,8 +51,8 @@ function output(result) {
   return result.stdout;
 }
 
-test('packaged plugin supplies no hooks and the task entry forwards only scoped commands', (t) => {
-  const { dir, env, market, plugin, run } = fixture(t);
+test('packaged plugin supplies no hooks or legacy progress scripts and respects the native checklist setting', (t) => {
+  const { env, market, plugin, run } = fixture(t);
   const listing = readJson(join(market, '.agents/plugins/marketplace.json'));
   assert.ok(listing.plugins.some((p) => p.source.path === './plugins/task-progress'));
   const manifest = readJson(join(plugin, '.codex-plugin/plugin.json'));
@@ -105,33 +106,10 @@ test('packaged plugin supplies no hooks and the task entry forwards only scoped 
 
   assert.ok(!('hooks' in manifest));
   assert.ok(!readdirSync(plugin).includes('hooks'));
-  env.PALBOO_BIN = join(dir, 'synthetic cli');
-  writeFileSync(env.PALBOO_BIN, '#!/bin/sh\nprintf "%s\\n" "$CODEX_THREAD_ID" "$@"\n', {
-    mode: 0o700,
-  });
-  const script = join(plugin, 'scripts/task.sh');
-  const invoke = (...args) => run('/bin/sh', [script, ...args]);
-  assert.notEqual(invoke('progress').status, 0);
-  env.CODEX_THREAD_ID = randomUUID();
-  const id = randomUUID();
-  for (const cmd of ['progress', 'progress-status']) {
-    const args = [cmd, '--run-id', id];
-    if (cmd === 'progress') args.push('--next', 'Check `one` sample $(only)');
-    assert.deepEqual(
-      output(invoke(...args))
-        .trimEnd()
-        .split('\n'),
-      [env.CODEX_THREAD_ID, 'config', 'progress', ...args, '--local-only', '--active-only'],
-    );
-  }
-  assert.deepEqual(output(invoke('progress-goal')).trim().split('\n'), [
-    env.CODEX_THREAD_ID,
-    'config',
-    'progress-goal',
-  ]);
-  assert.notEqual(invoke('sync-progress').status, 0);
-  assert.notEqual(invoke('sync').status, 0);
-  assert.notEqual(invoke('list').status, 0);
+  assert.ok(!existsSync(join(plugin, 'scripts/task.sh')));
+  assert.ok(!existsSync(join(plugin, 'skills/palboo/references/progress.md')));
+  const skill = readFileSync(join(plugin, 'skills/palboo/SKILL.md'), 'utf8');
+  assert.match(skill, /仅加载本技能不会启用 `update_plan`/);
 });
 
 test('composer mentions search only current, available delegation targets', (t) => {
@@ -219,147 +197,6 @@ async function withCodexServer(binary, cwd, env, inspect) {
 }
 
 test(
-  'installed Codex discovers the hook-free plugin and its entry reports only a native goal',
-  {
-    skip: !codex || !palboo,
-    timeout: 60000,
-  },
-  async (t) => {
-    const { dir, cwd, env, market, run } = fixture(t);
-    const codexBin = resolve(codex);
-    env.PALBOO_BIN = resolve(palboo);
-    const sqlite = join(dir, 'native goals');
-    mkdirSync(sqlite);
-    writeFileSync(
-      join(env.CODEX_HOME, 'config.toml'),
-      `sqlite_home = ${JSON.stringify(sqlite)}\n[features]\ngoals = true\n`,
-    );
-    output(run(codexBin, ['plugin', 'marketplace', 'add', market]));
-    const receipt = JSON.parse(output(run(codexBin, ['plugin', 'add', pluginId, '--json'])));
-    const { script, threadId } = await withCodexServer(codexBin, cwd, env, async (request) => {
-      const [entry] = (await request('skills/list', { cwds: [cwd], forceReload: true })).data;
-      const skills = entry.skills.filter((s) => s.pluginId === pluginId);
-      assert.equal(skills.length, 1);
-      const skill = skills[0];
-      assert.ok(skill.enabled);
-      const { thread } = await request('thread/start', {
-        cwd,
-        approvalPolicy: 'never',
-        sandbox: 'read-only',
-      });
-      const { data } = await request('mcpServerStatus/list', { threadId: thread.id });
-      const mcp = data.find(
-        (server) => server.pluginId === pluginId && server.name === 'palboo_grokbot',
-      );
-      assert.equal(mcp?.runtimeStatus, 'connected', mcp?.toolsError);
-      assert.deepEqual(Object.keys(mcp.tools).sort(), ['call_tool', 'search_targets']);
-      assert.equal(skill.path, join(receipt.installedPath, 'skills/palboo/SKILL.md'));
-      const [registered] = (await request('hooks/list', { cwds: [cwd] })).data;
-      const hooks = registered.hooks.filter((h) => h.pluginId === pluginId);
-      assert.deepEqual(hooks, []);
-      const entryScript = resolve(dirname(skill.path), '../../scripts/task.sh');
-      env.CODEX_THREAD_ID = thread.id;
-      assert.equal(JSON.parse(output(run('/bin/sh', [entryScript, 'progress-goal']))), null);
-      const ordinary = run('/bin/sh', [
-        entryScript,
-        'progress',
-        '--run-id',
-        randomUUID(),
-        '--module',
-        'ordinary',
-        '--goal',
-        'Ordinary chat',
-        '--title',
-        'Ordinary',
-        '--status',
-        'running',
-        '--step',
-        'This must stay in chat',
-      ]);
-      assert.notEqual(ordinary.status, 0);
-      assert.match(ordinary.stderr, /\/goal/);
-      await request('thread/goal/set', {
-        threadId: thread.id,
-        objective: 'Verify samples',
-        status: 'active',
-      });
-      return { script: entryScript, threadId: thread.id };
-    });
-
-    env.CODEX_THREAD_ID = threadId;
-    const { runId: id, status: goalStatus } = JSON.parse(
-      output(run('/bin/sh', [script, 'progress-goal'])),
-    );
-    assert.equal(goalStatus, 'active');
-    const scope = ['--run-id', id];
-    const call = (...args) => run('/bin/sh', [script, ...args]);
-    const report = (...args) =>
-      call(
-        'progress',
-        ...scope,
-        '--module',
-        'check',
-        '--goal',
-        'Verify samples',
-        '--title',
-        'Readback',
-        ...args,
-      );
-    const read = () => JSON.parse(output(call('progress-status', ...scope)));
-    output(run(env.PALBOO_BIN, ['tasks', 'add', '--title', 'unrelated fixture']));
-    const first = output(
-      report('--status', 'running', '--step', 'Loaded samples', '--next', 'Check two'),
-    );
-    assert.equal(JSON.parse(first).id, id);
-    assert.ok(!first.includes('unrelated fixture'));
-    assert.equal(read().modules[0].next.title, 'Check two');
-    const storePath = join(env.PALBOO_HOME, 'tasks.json');
-    const store = readJson(storePath);
-    assert.equal(store.syncEnabled, false);
-    // Simulate a user edit in this offline fixture; neither the App nor Reminders is running here.
-    const next = { title: 'Check one', edited: true, deferred: true };
-    const progressPath = join(env.PALBOO_HOME, 'progress.json');
-    const progress = readJson(progressPath);
-    const savedRun = progress.runs.find((item) => item.runId === id);
-    assert.ok(savedRun);
-    savedRun.modules[0].next = next;
-    writeFileSync(progressPath, JSON.stringify(progress));
-    assert.deepEqual(read().modules[0].next, next);
-    output(
-      report(
-        '--status',
-        'deferred',
-        '--step',
-        'Sample check paused',
-        '--reason',
-        'User deferred the check',
-      ),
-    );
-    assert.deepEqual(read().modules[0].next, next);
-    const otherChat = { ...env, CODEX_THREAD_ID: randomUUID() };
-    assert.notEqual(
-      run('/bin/sh', [script, 'progress-status', ...scope], { env: otherChat }).status,
-      0,
-    );
-    assert.notEqual(
-      call('sync-progress', ...scope).status,
-      0,
-      'progress does not support Apple Reminders sync',
-    );
-    assert.equal(readJson(storePath).syncEnabled, false);
-    const finished = JSON.parse(
-      output(report('--status', 'deferred', '--step', 'Closed with check deferred', '--finish')),
-    );
-    assert.equal(finished.id, id);
-    assert.equal(finished.completed, true);
-    assert.deepEqual(read().modules, []);
-    assert.deepEqual(readJson(progressPath).runs, []);
-    assert.notEqual(report('--status', 'running', '--step', 'late').status, 0);
-    assert.deepEqual(readJson(storePath), store);
-  },
-);
-
-test(
   'Palboo manages installation, upgrades the old market and preserves feature choices',
   {
     skip: !codex || !palboo,
@@ -414,6 +251,64 @@ test(
     assert.equal(fresh.plugin.version, fresh.plugin.availableVersion);
     assert.equal(fresh.enabled, true);
     assert.ok(!('progressHook' in (await api('agent-delegation'))));
+    assert.equal((await api('codex/update-plan')).enabled, false);
+    const agents = join(env.CODEX_HOME, 'AGENTS.md');
+    const initial = '<!-- magpie:begin -->\n私人指令\n<!-- magpie:end -->\n';
+    writeFileSync(agents, initial);
+    assert.equal((await api('codex/update-plan', { enabled: true })).enabled, true);
+    const enabledRules = readFileSync(agents, 'utf8');
+    assert.ok(enabledRules.endsWith(initial));
+    assert.match(enabledRules, /update_plan/);
+    const planCli = (...args) =>
+      JSON.parse(output(run(binary, ['--data-dir', env.PALBOO_HOME, 'config', ...args])));
+    assert.equal(planCli('get', 'codex-update-plan').enabled, true);
+    assert.equal(
+      planCli('set', 'codex-update-plan', '--json', '{"enabled":true}').current.enabled,
+      true,
+    );
+    assert.equal(readFileSync(agents, 'utf8'), enabledRules);
+    const memory = 'codex/cross-agent-memory';
+    const lookup = join(
+      env.CODEX_HOME,
+      'plugins/cache/palboo-local/task-progress',
+      fresh.plugin.version,
+      'skills/palboo/scripts/antigravity.py',
+    );
+    assert.match(output(run('/usr/bin/python3', [lookup, '--help'])), /--body/);
+    assert.deepEqual(await api(memory), { enabled: false, available: true });
+    assert.deepEqual(await api(memory, { enabled: true }), { enabled: true, available: true });
+    assert.ok(readFileSync(agents, 'utf8').includes('$task-progress:palboo'));
+    assert.equal((await api(memory, { enabled: false })).enabled, false);
+    const script = readFileSync(lookup);
+    rmSync(lookup);
+    assert.deepEqual(await api(memory), { enabled: false, available: false });
+    await assert.rejects(api(memory, { enabled: true }), /cross-agent-memory/);
+    assert.equal(readFileSync(agents, 'utf8'), enabledRules);
+    const skill = join(env.CODEX_HOME, 'skills/cross-agent-memory/SKILL.md');
+    mkdirSync(dirname(skill), { recursive: true });
+    writeFileSync(
+      skill,
+      '---\nname: cross-agent-memory\ndescription: Read local history\n---\nRead only.\n',
+    );
+    assert.deepEqual(await api(memory, { enabled: true }), { enabled: true, available: true });
+    const combined = readFileSync(agents, 'utf8');
+    assert.match(combined, /cross-agent-memory:begin/);
+    assert.ok(combined.endsWith(initial));
+    assert.equal(planCli('get', 'codex-update-plan').enabled, true);
+    assert.equal(planCli('get', 'cross-agent-memory').enabled, true);
+    assert.equal(
+      planCli('set', 'cross-agent-memory', '--json', '{"enabled":true}').current.enabled,
+      true,
+    );
+    assert.equal(readFileSync(agents, 'utf8'), combined);
+    rmSync(skill);
+    assert.deepEqual(await api(memory), { enabled: true, available: false });
+    assert.equal((await api(memory, { enabled: false })).enabled, false);
+    assert.equal(readFileSync(agents, 'utf8'), enabledRules);
+    writeFileSync(lookup, script);
+    assert.equal((await api('codex/update-plan', { enabled: false })).enabled, false);
+    assert.equal(readFileSync(agents, 'utf8'), initial);
+    assert.equal(planCli('get', 'codex-update-plan').enabled, false);
     const disabled = await api('agent-delegation', {
       enabled: false,
       expectedRevision: fresh.revision,

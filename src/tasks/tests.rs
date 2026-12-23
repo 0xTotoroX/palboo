@@ -1,5 +1,5 @@
 // [INPUT]: Synthetic local tasks and complete remote snapshots.
-// [OUTPUT]: Regression checks for field merging, identity and durable edits.
+// [OUTPUT]: Regression checks for completion, restoration, relocation, catalog edit scope, identity, native links, uploads and durable edits.
 // [POS]: Task-domain tests; never access EventKit or user reminders.
 // [PROTOCOL]: Update tasks/AGENTS.md when adding behavioral contracts.
 use super::*;
@@ -768,12 +768,7 @@ async fn embedded_view_cannot_authorize_or_change_sync_configuration() {
             "{op}"
         );
     }
-    for action in [
-        "deleteList",
-        "deleteSection",
-        "renameSection",
-        "createSection",
-    ] {
+    for action in ["createGroup", "deleteGroup", "deleteList", "deleteSection"] {
         let error = service
             .view_command(json!({"op":"editHierarchy", "action":action, "revision":1}))
             .await
@@ -781,7 +776,13 @@ async fn embedded_view_cannot_authorize_or_change_sync_configuration() {
         assert!(error.to_string().contains("此入口仅支持任务操作"));
     }
     let revision = &service.state().await["store"]["revision"];
-    for action in ["renameGroup", "createList", "renameList"] {
+    for action in [
+        "renameGroup",
+        "createList",
+        "renameList",
+        "createSection",
+        "renameSection",
+    ] {
         let error = service
             .view_command(json!({"op":"editHierarchy", "action":action, "revision":revision}))
             .await
@@ -1402,177 +1403,38 @@ fn reminders_reconcile_preserves_parent_id_and_local_hierarchy() {
 }
 
 #[tokio::test]
-async fn legacy_progress_moves_once_and_late_apple_writes_never_enter_the_board() {
+async fn legacy_tasks_file_with_retired_progress_fields_loads_cleanly() {
     let dir = tempfile::tempdir().unwrap();
     let paths = Paths::new(Some(dir.path().into())).unwrap();
-    let id = uuid::Uuid::new_v4().to_string();
-    let removed = uuid::Uuid::new_v4().to_string();
-    let thread = uuid::Uuid::new_v4().to_string();
-    let mut old = Store {
-        sync_enabled: true,
-        bindings: all_lists(),
-        ..Store::default()
+    let mut old = Store::default();
+    old.sync_enabled = true;
+    let mut ordinary = Task {
+        id: "ordinary".into(),
+        fields: fields("普通任务"),
+        archived: false,
+        delete_requested: false,
+        remote: None,
+        remote_missing: false,
+        conflict: None,
     };
-    let apple = in_list("original", "work");
-    reconcile(&mut old, &reminders(std::slice::from_ref(&apple)));
-    let root = &mut old.tasks[0];
-    root.id = id.clone();
-    root.fields.title = "旧目标".into();
-    root.fields.notes = "原摘要".into();
-    root.fields.completed = true;
-    root.archived = true;
-    root.conflict = Some(Conflict {
-        fields: vec!["title".into()],
-        remote: in_list("conflict", "work"),
-    });
-    let mut ordinary = root.clone();
-    ordinary.id = "ordinary".into();
-    ordinary.remote = None;
-    ordinary.conflict = None;
-    ordinary.archived = false;
     ordinary.fields.completed = false;
-    ordinary.fields.parent_id = Some(id.clone());
     old.tasks.push(ordinary.clone());
-    old.collapsed_tasks = vec![id.clone(), ordinary.id.clone()];
-    let mut expected = in_list("expected", "work");
-    expected.external_id = Some("stable-server-id".into());
-    let modules = json!([{"id":"audit","title":"核验","status":"deferred","owner":"A","step":"已暂缓",
-        "changes":[{"reason":"用户修改","step":"缩小范围"}],"next":{"title":"抽查","edited":true,"deferred":true}}]);
-    let old_path = paths.root.join("tasks.json");
-    let progress_path = paths.root.join(progress_store::FILE);
-
-    for action in ["create", "update"] {
-        old.inflight = Some(Intent {
-            task_id: id.clone(),
-            action: action.into(),
-            expected: (action == "update").then(|| expected.clone()),
-            desired: fields("旧摘要"),
-        });
-        let mut legacy = serde_json::to_value(&old).unwrap();
-        legacy["progressSyncEnabled"] = true.into();
-        legacy["progress"] = json!({&id:{"runId":id,"threadId":thread,"modules":modules}});
-        legacy["removedProgress"] = json!([removed]);
-        let bytes = serde_json::to_vec(&legacy).unwrap();
-        std::fs::write(&old_path, &bytes).unwrap();
-        let service = Service::load(&paths);
-        let state = service.state().await;
-        assert!(state["error"].is_null(), "{state}");
-        let board = &state["store"];
-        assert!(board.get("progress").is_none() && board.get("progressSyncEnabled").is_none());
-        assert!(board["inflight"].is_null());
-        assert_eq!(board["syncEnabled"], true);
-        assert_eq!(board["tasks"].as_array().unwrap().len(), 1);
-        ordinary.fields.parent_id = None;
-        assert_eq!(board["tasks"][0], serde_json::to_value(&ordinary).unwrap());
-        assert_eq!(board["collapsedTasks"], json!(["ordinary"]));
-        assert_eq!(board["revision"], old.revision + 1);
-
-        let runs = service.progress.state().await.unwrap();
-        assert_eq!(runs["runs"], json!([]));
-        let saved = std::fs::read(&progress_path).unwrap();
-        let disk: Value = serde_json::from_slice(&saved).unwrap();
-        assert_eq!(disk["removedRuns"], json!([removed]));
-        assert_eq!(disk["finishedRuns"][&id], progress::source_key(&thread));
-        assert!(!String::from_utf8_lossy(&saved).contains("原摘要"));
-        let clean = std::fs::read(&old_path).unwrap();
-        // Simulate a crash after destination installation but before source cleanup.
-        std::fs::write(&old_path, bytes).unwrap();
-        let retry = Service::load(&paths);
-        assert_eq!(retry.progress.state().await.unwrap(), runs);
-        assert_eq!(std::fs::read(&progress_path).unwrap(), saved);
-        assert_eq!(std::fs::read(&old_path).unwrap(), clean);
-        assert_eq!(Service::load(&paths).state().await, state);
-
-        let mut store = retry.inner.lock().await.store.clone();
-        let mut late = in_list("late", "work");
-        late.marker = Some(format!("codexbuddy://task/{id}"));
-        let mut deleted = in_list("removed", "work");
-        deleted.marker = Some(format!("palboo://task/{removed}"));
-        let mut remote_items = vec![
-            apple.clone(),
-            in_list("conflict", "work"),
-            late.clone(),
-            deleted,
-        ];
-        if action == "update" {
-            let mut renumbered = expected.clone();
-            renumbered.id = "new-id".into();
-            remote_items.push(renumbered);
-        }
-        let other_list_copy = in_list("legitimate", "inbox");
-        remote_items.push(Remote {
-            external_id: expected.external_id.clone(),
-            ..other_list_copy
-        });
-        let mut snap = reminders(&remote_items);
-        store.exclude_isolated(&mut snap);
-        assert_eq!(snap.reminders.len(), 1);
-        assert_eq!(snap.reminders[0].id, "legitimate");
-        recover_inflight(&mut store, &snap);
-        reconcile(&mut store, &snap);
-        assert_eq!(store.tasks.len(), 2);
-        assert_eq!(
-            store
-                .tasks
-                .iter()
-                .filter_map(Task::sync_intent)
-                .map(|i| i.task_id)
-                .collect::<Vec<_>>(),
-            ["ordinary"]
-        );
-        // The late receipt is now identifiable even if its URL is removed.
-        late.marker = None;
-        let mut again = reminders(&[late]);
-        store.exclude_isolated(&mut again);
-        assert!(again.reminders.is_empty());
-    }
-}
-
-#[tokio::test]
-async fn progress_migration_preserves_an_ordinary_inflight_and_never_truncates_corrupt_files() {
-    let dir = tempfile::tempdir().unwrap();
-    let paths = Paths::new(Some(dir.path().into())).unwrap();
-    let file = paths.root.join("tasks.json");
-    let other = paths.root.join(progress_store::FILE);
-    let run = uuid::Uuid::new_v4().to_string();
-    let intent = Intent {
-        task_id: "ordinary".into(),
-        action: "create".into(),
-        expected: None,
-        desired: fields("普通任务"),
-    };
-    let mut legacy = serde_json::to_value(Store {
-        inflight: Some(intent.clone()),
-        ..Default::default()
-    })
+    let mut legacy = serde_json::to_value(&old).unwrap();
+    legacy["progressSyncEnabled"] = true.into();
+    legacy["progress"] = json!({"run-1":{"runId":"run-1","threadId":"thread-1","modules":[]}});
+    legacy["removedProgress"] = json!(["run-0"]);
+    std::fs::write(
+        paths.root.join("tasks.json"),
+        serde_json::to_vec(&legacy).unwrap(),
+    )
     .unwrap();
-    legacy["removedProgress"] = json!([run]);
-    let source = serde_json::to_vec(&legacy).unwrap();
-    std::fs::write(&file, &source).unwrap();
-    std::fs::write(&other, b"invalid").unwrap();
     let service = Service::load(&paths);
-    assert!(service.state().await["error"].is_string());
-    assert!(service.progress.state().await.is_err());
-    assert_eq!(std::fs::read(&file).unwrap(), source);
-    assert_eq!(std::fs::read(&other).unwrap(), b"invalid");
-    std::fs::remove_file(&other).unwrap();
-    let service = Service::load(&paths);
-    assert_eq!(
-        service.state().await["store"]["inflight"],
-        serde_json::to_value(intent).unwrap()
-    );
-    assert!(
-        service
-            .progress
-            .command(
-                json!({"action":"report","report":{"runId":run,"threadId":uuid::Uuid::new_v4().to_string(),
-        "module":"x","title":"x","goal":"x","step":"x","status":"running"}})
-            )
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("已由用户移除")
-    );
+    let state = service.state().await;
+    assert!(state["error"].is_null(), "{state}");
+    assert_eq!(state["store"]["tasks"].as_array().unwrap().len(), 1);
+    assert_eq!(state["store"]["tasks"][0]["id"], "ordinary");
+    assert!(state["store"].get("progress").is_none());
+    assert!(state["store"].get("progressSyncEnabled").is_none());
 }
 
 #[test]
@@ -1613,4 +1475,281 @@ fn restoring_missing_reminder_checks_current_identity_and_falls_back_to_writable
         .iter_mut()
         .for_each(|list| list.writable = false);
     assert!(task.restore_calendar(&bindings, &snapshot).is_err());
+}
+
+#[test]
+fn native_parent_projection_keeps_local_links_and_never_writes_fields_or_other_lists() {
+    let mut s = Store {
+        bindings: all_lists(),
+        ..Default::default()
+    };
+    reconcile(
+        &mut s,
+        &reminders(&[
+            in_list("A", "LIST"),
+            in_list("B", "LIST"),
+            in_list("C", "LIST"),
+            in_list("D", "OTHER"),
+        ]),
+    );
+    let local = |store: &Store, name: &str| {
+        store
+            .tasks
+            .iter()
+            .find(|t| t.remote.as_ref().unwrap().id == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let a = local(&s, "A");
+    let b = local(&s, "B");
+    let c = local(&s, "C");
+    let at = |store: &Store, key: &str| store.tasks.iter().position(|t| t.id == key).unwrap();
+    let ib = at(&s, &b);
+    let ic = at(&s, &c);
+    s.tasks[ic].fields.parent_id = Some(a.clone());
+    native::project(
+        &mut s,
+        &json!({"list":{"parents":{"a":"","b":"a","c":""}}}),
+        None,
+    );
+    assert_eq!(s.tasks[ib].fields.parent_id, Some(a.clone()));
+    assert_eq!(s.tasks[ic].fields.parent_id, Some(a.clone()));
+    assert!(!s.apple_parent_links.contains_key(&c));
+    native::project(&mut s, &json!({"list":{"order":["b","a","c"]}}), None);
+    assert_eq!(s.tasks[ib].fields.parent_id, Some(a.clone()));
+    native::project(
+        &mut s,
+        &json!({"list":{"parents":{"a":"","b":"d","d":""}}}),
+        None,
+    );
+    assert_eq!(s.tasks[ib].fields.parent_id, Some(a.clone()));
+    native::project(&mut s, &json!({"list":{"parents":{"a":"","b":""}}}), None);
+    assert!(s.tasks[ib].fields.parent_id.is_none());
+    assert_eq!(s.tasks[ic].fields.parent_id, Some(a));
+    assert!(
+        s.tasks
+            .iter()
+            .all(|t| t.fields.synced_eq(&t.remote.as_ref().unwrap().fields))
+    );
+}
+
+#[test]
+fn image_size_exception_is_limited_to_the_board_upload() {
+    let add = json!({"op":"nativeTasks","action":"addImage","data":"a"});
+    assert!(native::image_request("/tasks/command", &add));
+    assert!(!native::image_request("/features", &add));
+    assert!(!native::image_request(
+        "/features",
+        &json!({"op":"action","id":"bots","data":add})
+    ));
+    assert!(native::image_request(
+        "/features",
+        &json!({"op":"action","id":"board","data":add})
+    ));
+    assert!(!native::image_request(
+        "/tasks/command",
+        &json!({"op":"update","data":"a"})
+    ));
+}
+
+#[tokio::test]
+async fn task_tree_moves_complete_restore_and_conflicts() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let paths = Paths::new(Some(dir.path().to_owned()))?;
+    let svc = Service::load(&paths);
+    let mut state = svc
+        .command(json!({"op":"modules","boardEnabled":true,"revision":1}))
+        .await?;
+    for name in ["root", "prior", "child", "peer"] {
+        state = svc
+            .view_command(
+                json!({"op":"create","fields":fields(name),"revision":state["store"]["revision"]}),
+            )
+            .await?;
+    }
+    let ids = state["store"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].clone())
+        .collect::<Vec<_>>();
+    for i in [1, 2] {
+        state = svc
+            .view_command(
+                json!({"op":"relocate","parentId":ids[0],"expectedTask":state["store"]["tasks"][i],
+            "id":ids[i],"revision":state["store"]["revision"]}),
+            )
+            .await?;
+        assert_eq!(state["store"]["tasks"][i]["fields"]["parentId"], ids[0]);
+    }
+    for (i, p) in [(0, 3), (3, 1), (1, 1)] {
+        assert!(
+            svc.view_command(
+                json!({"op":"relocate","parentId":ids[p],"expectedTask":state["store"]["tasks"][i],
+            "id":ids[i],"revision":state["store"]["revision"]})
+            )
+            .await
+            .is_err()
+        );
+    }
+    for (i, done) in [(1, true), (0, true), (0, false)] {
+        let task = &state["store"]["tasks"][i];
+        let mut values = task["fields"].clone();
+        values["completed"] = json!(done);
+        state=svc.view_command(json!({"op":"update","id":ids[i],"expectedTask":task,"fields":values,"revision":state["store"]["revision"]})).await?;
+        if i == 0 {
+            assert_eq!(state["store"]["tasks"][2]["fields"]["completed"], done);
+            assert_eq!(state["store"]["tasks"][1]["fields"]["completed"], true);
+            assert_eq!(state["store"]["tasks"][2]["fields"]["parentId"], ids[0]);
+            assert_eq!(state["store"]["tasks"][3]["fields"]["completed"], false);
+            assert_eq!(Service::load(&paths).state().await["store"], state["store"]);
+        }
+    }
+    let cmd = json!({"op":"relocate","id":ids[2],"expectedTask":state["store"]["tasks"][2],"column":"doing","parentId":null,"revision":state["store"]["revision"]});
+    state = svc.view_command(cmd.clone()).await?;
+    assert!(state["store"]["tasks"][2]["fields"]["parentId"].is_null());
+    assert_eq!(state["store"]["tasks"][2]["fields"]["column"], "doing");
+    assert!(svc.view_command(cmd).await.is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn completion_rejects_unwritable_child_without_partial_writes() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let svc = Service::load(&Paths::new(Some(dir.path().to_owned()))?);
+    let mut inner = svc.inner.lock().await;
+    let mut store = Store {
+        board_enabled: true,
+        ..Default::default()
+    };
+    for name in ["parent", "first", "locked"] {
+        let mut value = fields(name);
+        if name != "parent" {
+            value.parent_id = Some("parent".into());
+        }
+        let mut t = remote(name, name);
+        t.read_only = name == "locked";
+        store.tasks.push(Task {
+            id: name.into(),
+            fields: value,
+            remote: Some(t),
+            archived: false,
+            delete_requested: false,
+            remote_missing: false,
+            conflict: None,
+        });
+    }
+    svc.save(&mut inner, store)?;
+    let before = inner.state();
+    drop(inner);
+    let mut value = fields("parent");
+    value.completed = true;
+    let cmd =
+        json!({"op":"update","id":"parent","revision":before["store"]["revision"],"fields":value});
+    assert!(svc.view_command(cmd).await.is_err());
+    assert_eq!(svc.state().await, before);
+    Ok(())
+}
+
+#[tokio::test]
+async fn local_column_and_paused_moves_preserve_apple_sections() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let svc = Service::load(&Paths::new(Some(dir.path().to_owned()))?);
+    let mut st = Store {
+        board_enabled: true,
+        sync_enabled: true,
+        bindings: Bindings {
+            calendar_id: "L".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    st.apple_lists.push(serde_json::from_value(json!({"id":"L","source":"iCloud","sourceTitle":"iCloud","title":"L","writable":true,"sections":[{"id":"s","title":"work"}]}))?);
+    for id in ["parent", "child"] {
+        let mut r = remote(id, id);
+        r.calendar_id = Some("L".into());
+        st.apple_sections.insert(id.into(), "s".into());
+        st.tasks.push(Task {
+            id: id.into(),
+            fields: r.fields.clone(),
+            remote: Some(r),
+            archived: false,
+            delete_requested: false,
+            remote_missing: false,
+            conflict: None,
+        });
+    }
+    {
+        let mut guard = svc.inner.lock().await;
+        svc.save(&mut guard, st)?;
+    }
+    let mut s = svc.state().await;
+    let place = |s: &Value, parent: Option<&str>| json!({"op":"relocate","revision":s["store"]["revision"],"id":"child","parentId":parent,"column":"doing","expectedTask":s["store"]["tasks"][1]});
+    // A column change in single-list mode must not contact the connector.
+    s = svc.command(place(&s, None)).await?;
+    assert_eq!(s["store"]["appleSections"]["child"], "s");
+    {
+        let mut guard = svc.inner.lock().await;
+        guard.store.sync_enabled = false;
+        guard.store.bindings.all_lists = true;
+        s = guard.state();
+    }
+    s = svc.command(place(&s, Some("parent"))).await?;
+    let mut clear = place(&s, None);
+    clear["sectionId"] = Value::Null;
+    assert!(svc.command(clear).await.is_err());
+    let mut promote = place(&s, None);
+    promote["sectionId"] = json!("s");
+    s = svc.command(promote).await?;
+    assert!(s["store"]["tasks"][1]["fields"]["parentId"].is_null());
+    assert_eq!(s["store"]["appleSections"]["child"], "s");
+    Ok(())
+}
+
+#[tokio::test]
+async fn undoing_child_restore_reinstates_parent_completion_and_baseline() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let svc = Service::load(&Paths::new(Some(dir.path().to_owned()))?);
+    let mut store = Store {
+        board_enabled: true,
+        ..Default::default()
+    };
+    for id in ["parent", "child", "prior"] {
+        let mut value = fields(id);
+        value.completed = true;
+        if id != "parent" {
+            value.parent_id = Some("parent".into());
+        }
+        store.tasks.push(Task {
+            id: id.into(),
+            fields: value,
+            remote: None,
+            archived: false,
+            delete_requested: false,
+            remote_missing: false,
+            conflict: None,
+        });
+    }
+    store
+        .completed_children
+        .insert("parent".into(), vec!["child".into()]);
+    let mut inner = svc.inner.lock().await;
+    svc.save(&mut inner, store)?;
+    let before = inner.state();
+    drop(inner);
+    let mut f = before["store"]["tasks"][1]["fields"].clone();
+    f["completed"] = json!(false);
+    let changed = svc
+        .view_command(json!({"revision":2,"op":"update","id":"child","fields":f}))
+        .await?;
+    assert_eq!(changed["store"]["tasks"][0]["fields"]["completed"], false);
+    f["completed"] = json!(true);
+    let restored=svc.view_command(json!({"revision":3,"op":"update","id":"child","fields":f,"expectedTask":changed["store"]["tasks"][1],"recompleteParent":{"id":"parent","children":["child"]}})).await?;
+    assert_eq!(restored["store"]["tasks"], before["store"]["tasks"]);
+    assert_eq!(
+        restored["store"]["completedChildren"],
+        before["store"]["completedChildren"]
+    );
+    Ok(())
 }

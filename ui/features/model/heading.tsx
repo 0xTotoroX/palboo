@@ -1,5 +1,5 @@
 /* [INPUT]: Surface header slot, matrix geometry, reasoning columns and catalog group/controls.
- * [OUTPUT]: Title-aligned Fast/reasoning headings, Ultra tooltip, or current catalog group/controls.
+ * [OUTPUT]: Title-aligned Fast/reasoning and Persistent headings, Ultra tooltip, or current catalog group/controls.
  * [POS]: Model-only presentation adapter for the existing surface header slot.
  * [PROTOCOL]: Keep model/AGENTS.md in sync. */
 import { useCallback, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
@@ -22,6 +22,8 @@ const styles = `
 .model-heading-portal .model-inline-heading { position: absolute; top: 0; height: 100%; }
 .model-inline-heading .model-choices { display: grid; gap: 4px; align-items: center; text-align: center; grid-column: 2; opacity: .65; }
 .model-inline-heading [data-reasoning-label] { white-space: nowrap; }
+.model-inline-heading .model-persistent-heading { display: inline-block; vertical-align: middle; }
+.model-inline-heading .model-persistent-heading svg { display: block; width: 18px; height: 18px; }
 .model-ultra-heading { display: grid; place-items: center; min-height: 28px; pointer-events: auto; }
 .model-ultra-heading:focus-visible { outline: 1px solid currentColor; outline-offset: -1px; border-radius: 6px; }
 .model-ultra-tooltip {

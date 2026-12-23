@@ -3,7 +3,8 @@
 > L2 | 父级：[AGENTS.md](../AGENTS.md)
 
 - `features.js`：Palboo 自绘的工作台功能图标（含 Git 分支图形），使用项目 GPL-3.0-only 许可；24×24 画布、1.8px 圆角描边，Bot 双眼为2.5px，颜色继承 currentColor。每条已挂载回答共用大纲图标的单条路径，描边属性设在路径上，适配宿主设置的外层 SVG 样式。
-- `index.js`：统一导出自绘功能与第三方控件的静态 SVG，供外壳、工作台、宿主窄入口与窗口控件使用；bolt 对应公开 Bolt.tsx，用于模型快切 Fast；side-chat-handoff 为 GPL-3.0-only 自绘向左进入竖线的箭头，用于带回原主聊天，side-chat-independent 为方框向右上打开的箭头，用于独立主聊天；两者共用24px画布与1.7px描边，在回答和输入框中使用同一资源，与大纲目录、提示词优化笔形及还原回转箭头区分。
+- `index.js`：统一导出自绘功能与第三方控件的静态 SVG，供外壳、工作台、宿主窄入口与窗口控件使用；bolt 对应公开 Bolt.tsx，用于模型快切 Fast；side-chat-handoff 为 GPL-3.0-only 自绘向左进入竖线的箭头，用于带回原主聊天，side-chat-independent 为方框向右上打开的箭头，用于独立主聊天；两者共用24px画布与1.7px描边，在回答和输入框中使用同一资源，与大纲目录、提示词优化笔形及还原回转箭头区分。 task-calendar、task-clock、task-flag 是 Palboo 自绘的日期、时间和优先级图标。任务树共用自绘 task-group / task-group-open、task-list、task-section、task-branch、task-collapse-all 与 task-expand-all。
+- `model-persistent` 是 index.js 中 Palboo 自绘的 ∞，由持续模式列表头、拨盘与预设共用。
 - `index.d.ts`：共享 SVG 入口的 TypeScript 类型，供独立功能视图复用。
 - `LICENSE`：仅适用于 OpenAI 来源控件图标的原始 MIT 许可；分发许可生成器收集原文，自绘 features.js 遵循项目根许可。
 
@@ -36,7 +37,7 @@ bolt-filled 复用同一固定提交 Bolt 的外轮廓路径，去除内轮廓�
 
 theme-auto 摘取上述固定提交的 MoonSunSystem.tsx，日月组合表示“自动”，供设置主题入口使用；保留原路径、24px 画布和 MIT 许可。
 
-功能入口统一使用 feature-outline（层级大纲）、feature-next（水平右箭头）、feature-prompts（短句对话框）、feature-board（分栏看板）、feature-progress（勾选与空框组成的步骤清单）、feature-model（双方块双向切换）、feature-terms（词典）、feature-bots（对话双眼）。主工作台、贴边／刘海及设置预览通过 shared/features 的同一映射取图；旧 outline／next 保留为通用控件，不混入功能映射。
+功能入口统一使用 feature-outline（层级大纲）、feature-next（折线右箭头）、feature-prompts（短句对话框）、feature-board（勾选列表）、feature-progress（沙漏）、feature-model（双方块双向切换）、feature-terms（词典）、feature-bots（对话双眼）。主工作台、贴边／刘海及设置预览通过 shared/features 的同一映射取图；旧 outline／next 保留为通用控件，不混入功能映射。
 
 website 为 Palboo 自绘地球；github 复用官网已引入的 Octicons mark-github-24 原几何，许可存于 octicons/LICENSE，完整 App 声明收录。GitHub 标记仅指向仓库，不作为 Palboo 品牌，不暗示合作。
 

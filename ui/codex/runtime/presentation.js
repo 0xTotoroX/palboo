@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工作台纯布局模型的旧比例迁移及新聊天/Dots 侧栏许可；后台 popoutSupported 能力、共享胶囊状态、宿主上下文与弹出页通信对象。
- * [OUTPUT]: 本地工作台共用来源摘要，跨窗口请求才补齐完整投影； 宿主明暗/语义色投影及原生外观同步；既有桌面心跳的功能归属变更通知； 共享关联及双面板阅读投影、关联/快捷词填入或发送命令及独立 quickPromptToken/聊天身份校验，大纲成功回执不携带失败文案；阅读状态与自定义任务分组按实际渲染外壳接续，窗口往返优先使用左栏图标锚点，桌面置顶按钮串行保存目标值；桌面草稿就绪时立即请求归属核验，收回确认同步解除交互锁。
+ * [OUTPUT]: 本地工作台共用来源摘要，跨窗口请求才补齐完整投影； 宿主明暗/语义色投影及原生外观同步；既有桌面心跳的功能归属变更通知； 共享关联及双面板阅读投影、关联/快捷词填入或发送命令及独立 quickPromptToken/聊天身份校验，大纲成功回执不携带失败文案；阅读状态与自定义任务分组按实际渲染外壳接续，弹出时仅采用可见且有效的抬起帧，收回时按实际目标位置计算完整工作台边界，桌面置顶按钮串行保存目标值；桌面呈现或草稿就绪时立即请求归属核验，收回确认同步解除交互锁。
  * [POS]: 内嵌与系统窗口的显示边界，宿主保留业务权威状态，在不可见宿主中仍提供临时屏幕区域与交接眨眼，配合原生窗口位置接续。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -9,7 +9,8 @@ import { quickPromptToken } from '../../shared/quick-prompts.js';
 import { measureWork } from '../../shared/performance.js';
 import { DOCK_MIN_WIDTH } from '../../surfaces/embedded/width.js';
 import { panelAppearance, syncTheme } from '../../surfaces/embedded/shell/panel-appearance.js';
-import { syncFeatureRevision } from '../../surfaces/embedded/features.js';
+import { desktopPickup, syncFeatureRevision } from '../../surfaces/embedded/features.js';
+import { dockReturnRect } from '../../surfaces/embedded/dock.js';
 import { launcherButton } from '../../surfaces/embedded/launcher.js';
 
 import { iconSvg } from '../../shared/icons/index.js';
@@ -79,38 +80,41 @@ import { panelPreferences, sizeNativePanel } from '../../surfaces/desktop/legacy
 let preferencesRevision = -1;
 
 // 仅在交接时读取；屏幕坐标不写入偏好，也不包含宿主正文。
-function panelWindowAnchor() {
+function panelWindowAnchor(destination = null) {
   if (IS_POPOUT || !shellState.glass?.isConnected) return null;
-  const layout = shellLayout();
-  const rail = launcherButton()?.getBoundingClientRect();
-  // 弹出后玻璃背景层 display:none；从同一套布局计算收回位置，不能读取零尺寸 DOM。
+  const layout = shellLayout(destination === 'overlay');
+  const rail = !destination && launcherButton()?.getBoundingClientRect();
   const dock =
     shellState.layoutMode === 'workbench' && shellState.dockRect?.anchor?.width > 0
-      ? shellState.dockRect
+      ? shellState.dockRect.anchor
       : null;
-  const rect =
-    rail ||
-    (dock
-      ? dock.anchor
-      : !shellState.open
-        ? {
-            left: layout.anchor.x,
-            top: layout.anchor.y,
-            width: layout.chip.width,
-            height: layout.chip.height,
-            right: layout.anchor.x + layout.chip.width,
-            bottom: layout.anchor.y + layout.chip.height,
-          }
-        : shellState.detached || document.hidden
-          ? {
-              left: layout.left,
-              top: layout.top,
-              width: layout.width,
-              height: layout.height,
-              right: layout.left + layout.width,
-              bottom: layout.top + layout.height,
-            }
-          : shellState.glass.getBoundingClientRect());
+  // An independent workspace returns to the full surface requested in the menu.
+  // Only legacy calls without a destination can target the old collapsed geometry.
+  const lifted = destination && !document.hidden && desktopPickup(destination);
+  let rect;
+  if (
+    lifted?.width > 0 &&
+    lifted.height > 0 &&
+    lifted.left >= 0 &&
+    lifted.top >= 0 &&
+    lifted.right <= innerWidth &&
+    lifted.bottom <= innerHeight
+  )
+    rect = lifted;
+  else if (destination === 'sidebar') rect = dock || dockReturnRect(shellState.dockWidth);
+  else if (destination === 'overlay') rect = layout;
+  else if (rail || dock) rect = rail || dock;
+  else if (!shellState.open) {
+    rect = {
+      left: layout.anchor.x,
+      top: layout.anchor.y,
+      width: layout.chip.width,
+      height: layout.chip.height,
+    };
+  } else
+    rect =
+      shellState.detached || document.hidden ? layout : shellState.glass.getBoundingClientRect();
+  if (!rect) return null;
   const border = Math.max(0, (window.outerWidth - window.innerWidth) / 2);
   const titlebar = Math.max(0, window.outerHeight - window.innerHeight - border);
   if (
@@ -120,8 +124,8 @@ function panelWindowAnchor() {
     rect.height < 20 ||
     rect.left < 0 ||
     rect.top < 0 ||
-    rect.right > innerWidth ||
-    rect.bottom > innerHeight
+    rect.left + rect.width > innerWidth ||
+    rect.top + rect.height > innerHeight
   )
     return null;
   return {
@@ -192,27 +196,8 @@ function syncPanelPreferences(ui, revision, detached, launcherAction = 'inside')
   const previousLocale = getLocale();
   const gestures = typeof launcherAction === 'object' ? launcherAction : null;
   if (gestures?.featureRevision) syncFeatureRevision(gestures.featureRevision);
-  for (const [key, value, fallback] of [
-    ['launcherDoubleAction', gestures?.doubleAction, 'toggle'],
-    ['launcherContextAction', gestures?.contextAction, 'settings'],
-  ]) {
-    shellState[key] = ['inside', 'outside', 'settings', 'toggle'].includes(value)
-      ? value
-      : fallback;
-  }
-  if (launcherAction && typeof launcherAction === 'object') {
-    setLocale(launcherAction.language || 'zh-CN', launcherAction.systemLanguage);
-    launcherAction = launcherAction.action;
-  }
+  if (gestures) setLocale(gestures.language || 'zh-CN', gestures.systemLanguage);
   if (getLocale() !== previousLocale) emitSignal('render', undefined);
-  const nextAction =
-    typeof launcherAction === 'string' && ['inside', 'outside', 'settings'].includes(launcherAction)
-      ? launcherAction
-      : 'inside';
-  if (shellState.launcherAction !== nextAction) {
-    shellState.launcherAction = nextAction;
-    emitSignal('render', undefined);
-  }
   if (preferencesRevision !== revision) {
     const initial = preferencesRevision === -1;
     preferencesRevision = revision;
@@ -507,6 +492,7 @@ function readPanelState() {
     JSON.stringify([
       outlineState.outlineContext?.assistantMessageId,
       outlineState.outlineHistorical,
+      outlineState.outlinePinnedTurnKey,
       outline,
     ]),
   );
@@ -527,13 +513,14 @@ function readPanelState() {
     outlineItems: outline,
     outlineStatus: outlineState.outlineStatus,
     outlineHistorical: outlineState.outlineHistorical,
+    outlinePinnedTurnKey: outlineState.outlinePinnedTurnKey,
     // Presence only. The command verifies the current answer and its identity on click.
     outlineSourceAvailable:
       !!contextState.activeContext.paneRoot?.isConnected && source.association.available,
     outlineError: outlineState.outlineError,
     bridgeStatus: stepwiseState.bridgeStatus,
     bridgeError: stepwiseState.bridgeError,
-    scanBusy: chatBusy(),
+    scanBusy: contextState.scanBusy || chatBusy(),
     scanStatus: contextState.scanStatus,
     ...appearance,
     accentColor: getComputedStyle(shellState.root).getPropertyValue('--csw-accent').trim(),
@@ -543,9 +530,12 @@ function readPanelState() {
   };
 }
 
-/** @param {import("../../shared/contracts").PanelCommand | {kind:"main-return-prepared", revision:string}} command */
+/** @param {import("../../shared/contracts").PanelCommand | {kind:"main-return-prepared" | "main-presented", revision:string}} command */
 function panelCommand(command) {
-  if (command?.kind === 'main-return-prepared') {
+  if (!command) return { ok: false, message: tr('不支持的浮窗操作。') };
+  if ('revision' in command) {
+    if (command.kind !== 'main-return-prepared' && command.kind !== 'main-presented')
+      return { ok: false, message: tr('不支持的浮窗操作。') };
     if (IS_POPOUT || !isCurrentRuntime()) return { ok: false };
     syncFeatureRevision(command.revision, true);
     return { ok: true };
@@ -673,6 +663,7 @@ async function receivePanelState(result, initial) {
   outlineState.outlineItems = source.outlineItems;
   outlineState.outlineStatus = source.outlineStatus;
   outlineState.outlineHistorical = source.outlineHistorical === true;
+  outlineState.outlinePinnedTurnKey = source.outlinePinnedTurnKey ?? '';
   outlineState.outlineError = source.outlineError;
   stepwiseState.bridgeStatus = source.bridgeStatus;
   stepwiseState.bridgeError = source.bridgeError;
@@ -752,6 +743,7 @@ async function togglePanelWindow(options = {}) {
     else {
       stepwiseState.bridgeError = error.message;
       stepwiseState.bridgeStatus = 'failed';
+      if (options.reportError) throw error;
     }
   } finally {
     shellState.detachPending = false;

@@ -1,6 +1,6 @@
 import { tr, getLocale } from '../../shared/i18n.js';
 /* [INPUT]: Shared feature icons, live mounts with header actions, per-surface layout and authenticated save callback.
- * [OUTPUT]: Flat/nested layouts, rendered arrangement, icon tabs, split/merge, focus, title folding and resizing with checked saves.
+ * [OUTPUT]: Flat/nested layouts, rendered arrangement, placement-aware inline headers, icon tabs, split/merge, focus, title folding and resizing with checked saves.
  * [POS]: Presentation-only composition; reuses the workbench gestures and styles.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { featureIcons, titles } from '../../shared/features';
@@ -121,8 +121,12 @@ export function installFeatureLayout(
       menuAnchor = header;
       menuAnchor?.setAttribute('data-menu-anchor', '');
     }
-    root.toggleAttribute('data-inline-menu', !!header);
-    if (!header) return;
+    if (!header) {
+      root.removeAttribute('data-inline-menu');
+      return;
+    }
+    // The overlay has a rounded top edge. Apply its inset before measuring the menu anchor.
+    if (root.dataset.inlineMenu !== placement) root.dataset.inlineMenu = placement;
     const box = root.getBoundingClientRect();
     const scale = elementScale(root);
     const pane = topRight.getBoundingClientRect();
@@ -269,8 +273,8 @@ export function installFeatureLayout(
       const section = panes.querySelector(`[data-pane-tab="${id}"]`)?.closest('[data-pane]');
       return (
         section instanceof HTMLElement &&
-        section.dataset.compact === 'false' &&
-        section.dataset.pane === id
+        (section.dataset.compact === 'true' ||
+          (section.dataset.compact === 'false' && section.dataset.pane === id))
       );
     },
     targetAt(event, id, { width, height }) {
@@ -368,6 +372,7 @@ export function installFeatureLayout(
       tab.type = 'button';
       tab.dataset.paneTab = id;
       tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-keyshortcuts', 'Shift+Enter');
       tab.innerHTML = iconSvg(featureIcons[id] || 'catalog');
       tabs.append(tab);
     }
@@ -414,6 +419,7 @@ export function installFeatureLayout(
           layout,
           before: structuredClone(layout),
           compact: container.dataset.sidebarCompact === 'true',
+          allFolded: groups.every((group) => group.original.collapsed === true),
           header: Number(container.dataset.compactHeader) || 36,
           groups: groups.map((group) => group.original),
           geometry: groups.map(({ original: { weight, collapsed } }) => ({ weight, collapsed })),
@@ -448,6 +454,16 @@ export function installFeatureLayout(
         )
           return;
         if (start.compact) {
+          if (start.allFolded && start.axis === 'vertical') {
+            // With every row folded there is no adjacent body to borrow height from.
+            const receiver = Math.abs(delta) < 8 ? -1 : delta > 0 ? index - 1 : index;
+            start.groups.forEach((group, i) => {
+              if (i === receiver) delete group.collapsed;
+              else group.collapsed = true;
+            });
+            render();
+            return;
+          }
           if (pointer) {
             const adjacent = delta < 0 ? index - 1 : index;
             const floor = start.branchMinimums[adjacent] || start.header;

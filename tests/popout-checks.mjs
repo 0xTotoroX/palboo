@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import { diagnosticTimeout, failureStep, reportFixtureFailure } from './e2e-failure.mjs';
-import { showWorkbenchView } from './workbench-actions.mjs';
+import { workspaceAction, showWorkbenchView } from './workbench-actions.mjs';
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -42,7 +42,7 @@ export async function checkPopout({
     style.setProperty('--codex-theme-accent-color', 'rgb(48, 164, 108)');
     return old;
   });
-  await desktop.getByRole('button', { name: 'Palboo', exact: true }).dblclick({ delay: 80 });
+  await workspaceAction(desktop, 'desktop');
   await waitFor(
     async () =>
       !(await desktop.evaluate(() => window.__companionFloatingPanel.state.detachPending)),
@@ -136,18 +136,8 @@ export async function checkPopout({
     });
   const settle = () =>
     waitFor(async () => (await state()) && !(await state()).busy, 'Popout transition stuck');
-  const launcherAnchor = () =>
-    desktop.getByRole('button', { name: 'Palboo', exact: true }).evaluate((button) => {
-      const rect = button.getBoundingClientRect();
-      const border = Math.max(0, (outerWidth - innerWidth) / 2);
-      const titlebar = Math.max(0, outerHeight - innerHeight - border);
-      return {
-        x: screenX + border + rect.left,
-        y: screenY + titlebar + rect.top,
-        width: rect.width,
-        height: rect.height,
-      };
-    });
+  const hostAnchor = () =>
+    desktop.evaluate(() => window.__companionFloatingPanel.panelWindowAnchor());
   try {
     await pop.goto(`${base}/panel#token=${runtime.token}&lease=${lease}`);
     await waitFor(
@@ -172,8 +162,8 @@ export async function checkPopout({
     assert.equal(home.status, 200);
     assert.deepEqual(
       home.body.anchor,
-      await launcherAnchor(),
-      'Hidden embedded panel must return to the visible rail launcher',
+      await hostAnchor(),
+      'The return uses the current embedded surface bounds',
     );
     assert.ok(Number.isFinite(home.body.anchor.x) && Number.isFinite(home.body.anchor.y));
     await desktop.evaluate(() =>
@@ -966,10 +956,10 @@ export async function checkPopout({
     await desktop.emulateMedia({ reducedMotion: 'no-preference' });
     record('快速反转与减少动态效果均恢复可操作面板，无透明动画残留');
 
-    // 主界面收起时，左栏首击可能已在 100ms 后展开；双击仍须记住首击前的状态。
+    // 收起时直接移动，也须记住移动前的状态。
     await desktop.evaluate(() => window.__companionFloatingPanel.setOpen(false));
-    await settle();
-    await desktop.getByRole('button', { name: 'Palboo', exact: true }).dblclick({ delay: 180 });
+    await desktop.waitForFunction(() => !window.__companionFloatingPanel.state.morphAnimation);
+    await workspaceAction(desktop, 'desktop');
     await waitFor(
       async () =>
         !(await desktop.evaluate(() => window.__companionFloatingPanel.state.detachPending)),
@@ -985,7 +975,7 @@ export async function checkPopout({
     );
     assert.equal(await pop.evaluate(() => window.__companionFloatingPanel.state.open), true);
     const chipAnchor = (await api('panel/anchor', { lease: chipLease })).body.anchor;
-    assert.deepEqual(chipAnchor, await launcherAnchor(), 'Closed workspace returns to the rail');
+    assert.deepEqual(chipAnchor, await hostAnchor(), 'Closed workspace respects original geometry');
     await dockWithKeyboard();
     await waitFor(
       async () => !(await desktop.evaluate(() => window.__companionFloatingPanel.state.detached)),
@@ -998,7 +988,7 @@ export async function checkPopout({
     );
     assert.equal(await desktop.evaluate(() => window.__companionFloatingPanel.state.open), false);
     assert.equal(JSON.parse(readFileSync(join(dataDir, 'panel.json'))).ui.open, false);
-    record('左栏入口慢双击保留首击前的收起状态，窗口收回到同一入口');
+    record('工作台窗口收回后保留原先的收起状态');
 
     const recoveryLease = (await api('panel/open', {})).body.lease;
     await pop.goto('about:blank');

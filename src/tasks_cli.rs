@@ -1,12 +1,12 @@
 // [INPUT]: CLI task subcommands, launcher app-mode.json, optional runtime.json and local tasks::Service.
-// [OUTPUT]: Live/offline task commands and source-bound local progress reports and status.
+// [OUTPUT]: Live/offline task commands.
 // [POS]: Standalone task CLI entry wired into main.rs; never launches host or touches real user data unless resolved as active data-dir.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
 use crate::{
     config::Paths,
     lifecycle::Runtime,
-    tasks::{Service, model::Fields, progress_store},
+    tasks::{Service, model::Fields},
 };
 use anyhow::{Context, Result, bail};
 use clap::{Subcommand, ValueEnum};
@@ -78,52 +78,6 @@ pub enum Command {
         #[arg(long, action = clap::ArgAction::Set)]
         collapsed: Option<bool>,
     },
-    /// 从当前 Codex 聊天报告一个长任务模块（仅保存在本机）
-    Progress {
-        /// 要求支持独立本地进度的 CLI
-        #[arg(long)]
-        local_only: bool,
-        /// 要求完成后清除进度正文的版本
-        #[arg(long)]
-        active_only: bool,
-        #[arg(long)]
-        run_id: uuid::Uuid,
-        #[arg(long)]
-        module: String,
-        #[arg(long)]
-        title: String,
-        #[arg(long)]
-        goal: String,
-        #[arg(long, value_enum)]
-        status: crate::tasks::progress::Status,
-        #[arg(long)]
-        step: String,
-        #[arg(long, default_value = "")]
-        reason: String,
-        #[arg(long, default_value = "")]
-        owner: String,
-        #[arg(long)]
-        next: Option<String>,
-        #[arg(long)]
-        finish: bool,
-    },
-    /// 回读本聊天一个长任务的计划与用户调整
-    ProgressStatus {
-        /// 要求支持独立本地进度的 CLI
-        #[arg(long)]
-        local_only: bool,
-        /// 要求完成后清除进度正文的版本
-        #[arg(long)]
-        active_only: bool,
-        #[arg(long)]
-        run_id: uuid::Uuid,
-    },
-    /// 已停用的旧版摘要同步入口
-    #[command(hide = true)]
-    SyncProgress {
-        #[arg(long)]
-        run_id: uuid::Uuid,
-    },
     /// 若已启用同步且绑定列表，触发 Apple 提醒事项同步
     Sync,
 }
@@ -173,39 +127,16 @@ pub fn resolve_paths(data_dir: Option<PathBuf>) -> Result<(Paths, bool)> {
     Ok((Paths::new(None)?, false))
 }
 
-#[derive(Clone, Copy)]
-enum Domain {
-    Tasks,
-    Progress { active_only: bool, writes: bool },
-}
-impl Domain {
-    fn state_path(self) -> &'static str {
-        match self {
-            Self::Tasks => "tasks/state",
-            Self::Progress { .. } => "progress/state",
-        }
-    }
-    fn command_path(self) -> &'static str {
-        match self {
-            Self::Tasks => "tasks/command",
-            Self::Progress { .. } => "progress/command",
-        }
-    }
-}
 enum Backend {
-    Live(Runtime, Domain),
+    Live(Runtime),
     Offline {
         service: Arc<Service>,
-        _guard: File,
-    },
-    OfflineProgress {
-        service: Arc<progress_store::Service>,
         _guard: File,
     },
 }
 
 impl Backend {
-    async fn connect(paths: &Paths, require_live: bool, domain: Domain) -> Result<Self> {
+    async fn connect(paths: &Paths, require_live: bool) -> Result<Self> {
         // Share the server's lifetime lock with every offline writer.
         let guard = open_service_lock(paths)?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
@@ -213,65 +144,20 @@ impl Backend {
             match guard.try_lock_exclusive() {
                 Ok(()) if require_live => bail!("开发会话后台尚未就绪，请稍后重试待办操作"),
                 Ok(()) => {
-                    let offline = match domain {
-                        Domain::Tasks => Self::Offline {
-                            service: Service::load(paths),
-                            _guard: guard,
-                        },
-                        Domain::Progress { .. } => {
-                            let service = if paths.root.join(progress_store::FILE).try_exists()? {
-                                Arc::new(progress_store::Service::new(&paths.root, None))
-                            } else {
-                                // First use can encounter pre-split data before the server has ever run.
-                                Service::load(paths).progress.clone()
-                            };
-                            Self::OfflineProgress {
-                                service,
-                                _guard: guard,
-                            }
-                        }
-                    };
-                    return Ok(offline);
+                    return Ok(Self::Offline {
+                        service: Service::load(paths),
+                        _guard: guard,
+                    });
                 }
                 Err(error) if error.kind() == ErrorKind::WouldBlock => {}
                 Err(error) => return Err(error).context("无法锁定任务数据目录"),
             }
             if let Ok(runtime) = Runtime::read(paths)
-                && let Ok(Ok(state)) = tokio::time::timeout_at(deadline, async {
-                    match domain {
-                        Domain::Tasks => runtime.request("state", None).await,
-                        Domain::Progress { .. } => {
-                            runtime
-                                .request(domain.command_path(), Some(json!({"action":"probe"})))
-                                .await
-                        }
-                    }
-                })
-                .await
-                && match domain {
-                    Domain::Tasks => state.get("connection").is_some_and(Value::is_object),
-                    Domain::Progress { .. } => state["localProgress"] == true,
-                }
+                && let Ok(Ok(state)) =
+                    tokio::time::timeout_at(deadline, runtime.request("state", None)).await
+                && state.get("connection").is_some_and(Value::is_object)
             {
-                if matches!(
-                    domain,
-                    Domain::Progress {
-                        active_only: true,
-                        ..
-                    }
-                ) {
-                    anyhow::ensure!(
-                        state["activeOnly"] == true,
-                        "当前后台未确认完成后清除进度正文，请更新并重新打开 Palboo"
-                    );
-                }
-                if matches!(domain, Domain::Progress { writes: true, .. }) {
-                    anyhow::ensure!(
-                        state["goalOnly"] == true,
-                        "当前后台未确认按 Codex 目标校验进度，请更新并重新打开 Palboo"
-                    );
-                }
-                return Ok(Self::Live(runtime, domain));
+                return Ok(Self::Live(runtime));
             }
             if tokio::time::Instant::now() >= deadline {
                 bail!("Palboo 后台未响应所需接口或其他命令正在占用数据目录，请确认版本后重试");
@@ -281,20 +167,18 @@ impl Backend {
     }
     async fn state(&self) -> Result<Value> {
         match self {
-            Self::Live(runtime, Domain::Tasks) => {
+            Self::Live(runtime) => {
                 runtime
                     .api(crate::config::local_client())
                     .request_with_timeout("tasks/state", None, Some(crate::tasks::CLI_TIMEOUT))
                     .await
             }
-            Self::Live(runtime, domain) => runtime.request(domain.state_path(), None).await,
             Self::Offline { service, .. } => Ok(service.state().await),
-            Self::OfflineProgress { service, .. } => service.state().await,
         }
     }
     async fn command(&self, cmd: Value) -> Result<Value> {
         match self {
-            Self::Live(runtime, Domain::Tasks) => {
+            Self::Live(runtime) => {
                 runtime
                     .api(crate::config::local_client())
                     .request_with_timeout(
@@ -304,9 +188,7 @@ impl Backend {
                     )
                     .await
             }
-            Self::Live(runtime, domain) => runtime.request(domain.command_path(), Some(cmd)).await,
             Self::Offline { service, .. } => service.command(cmd).await,
-            Self::OfflineProgress { service, .. } => service.command(cmd).await,
         }
     }
 }
@@ -328,31 +210,9 @@ fn task_in_store<'a>(state: &'a Value, id: &str) -> Option<&'a Value> {
         .find(|task| task["id"].as_str() == Some(id))
 }
 
-fn current_thread() -> Result<String> {
-    Ok(uuid::Uuid::parse_str(
-        &std::env::var("CODEX_THREAD_ID").context("需要在来源 Codex 聊天中运行")?,
-    )?
-    .to_string())
-}
-
 async fn execute(paths: &Paths, command: Command, require_live: bool) -> Result<Value> {
-    let domain = match command {
-        Command::Progress { active_only, .. } => Domain::Progress {
-            active_only,
-            writes: true,
-        },
-        Command::ProgressStatus { active_only, .. } => Domain::Progress {
-            active_only,
-            writes: false,
-        },
-        Command::SyncProgress { .. } => bail!(progress_store::SYNC_REMOVED),
-        _ => Domain::Tasks,
-    };
-    let backend = Backend::connect(paths, require_live, domain).await?;
-    let state = match domain {
-        Domain::Progress { .. } => Value::Null,
-        Domain::Tasks => backend.state().await?,
-    };
+    let backend = Backend::connect(paths, require_live).await?;
+    let state = backend.state().await?;
     match command {
         Command::List => Ok(state),
         Command::Add {
@@ -482,36 +342,6 @@ async fn execute(paths: &Paths, command: Command, require_live: bool) -> Result<
                 .await?;
             backend.state().await
         }
-        Command::Progress {
-            run_id,
-            module,
-            title,
-            goal,
-            status,
-            step,
-            reason,
-            owner,
-            next,
-            finish,
-            ..
-        } => {
-            let thread = current_thread()?;
-            let project_key = crate::chat_project::thread_project_key(&thread)
-                .unwrap_or_else(|| crate::tasks::progress::thread_key(&thread));
-            backend
-                .command(
-                    json!({"action":"report","report":{"threadId":thread,"projectKey":project_key, "runId":run_id.to_string(),
-                "module":module,"title":title,"goal":goal,"status":status,"step":step,
-                "reason":reason,"owner":owner,"next":next,"finish":finish}}),
-                )
-                .await
-        }
-        Command::ProgressStatus { run_id, .. } => backend
-            .command(
-                json!({"action":"status","runId":run_id.to_string(),"threadId":current_thread()?}),
-            )
-            .await,
-        Command::SyncProgress { .. } => bail!(progress_store::SYNC_REMOVED),
         Command::Sync => {
             let sync_enabled = state["store"]["syncEnabled"] == true;
             let has_calendar = !state["store"]["bindings"]["calendarId"]
@@ -525,7 +355,7 @@ async fn execute(paths: &Paths, command: Command, require_live: bool) -> Result<
                         backend.command(json!({"op": "sync"})).await?;
                         return backend.state().await;
                     }
-                    Backend::Offline { .. } | Backend::OfflineProgress { .. } => {
+                    Backend::Offline { .. } => {
                         bail!("后台服务未运行，无法同步 Apple 提醒事项；请先启动 Palboo");
                     }
                 }
@@ -851,84 +681,6 @@ mod tests {
         assert_eq!(tasks.len(), 2);
         assert_eq!(tasks[0]["fields"]["title"], "First writer");
         assert_eq!(tasks[1]["fields"]["title"], "Second writer");
-    }
-
-    #[tokio::test]
-    async fn active_only_refuses_an_older_live_backend_before_disclosing_the_report() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::new(Some(dir.path().into())).unwrap();
-        let guard = open_service_lock(&paths).unwrap();
-        guard.try_lock_exclusive().unwrap();
-        let received = Arc::new(Mutex::new(Vec::<Value>::new()));
-        let record = received.clone();
-        let app = Router::new().route(
-            "/api/progress/command",
-            post(move |Json(cmd): Json<Value>| {
-                let record = record.clone();
-                async move {
-                    record.lock().await.push(cmd);
-                    Json(json!({"localProgress":true}))
-                }
-            }),
-        );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        std::fs::write(
-            paths.runtime(),
-            json!({"pid":std::process::id(),"port":port,
-            "token":"fixture","version":"1.9.0","executable":"/tmp/palboo"})
-            .to_string(),
-        )
-        .unwrap();
-        let run = uuid::Uuid::new_v4();
-        for cmd in [
-            Command::Progress {
-                active_only: true,
-                local_only: true,
-                run_id: run,
-                module: "m".into(),
-                title: "title".into(),
-                goal: "goal".into(),
-                step: "step".into(),
-                status: crate::tasks::progress::Status::Done,
-                reason: String::new(),
-                owner: String::new(),
-                next: None,
-                finish: true,
-            },
-            Command::ProgressStatus {
-                active_only: true,
-                local_only: true,
-                run_id: run,
-            },
-        ] {
-            assert!(
-                execute(&paths, cmd)
-                    .await
-                    .unwrap_err()
-                    .to_string()
-                    .contains("当前后台未确认")
-            );
-        }
-        assert_eq!(*received.lock().await, vec![json!({"action":"probe"}); 2]);
-        // A caller without the flag only requires the independent local progress protocol.
-        let compatible = Backend::connect(
-            &paths,
-            false,
-            Domain::Progress {
-                active_only: false,
-                writes: false,
-            },
-        )
-        .await
-        .unwrap();
-        compatible
-            .command(json!({"action":"status","runId":run.to_string()}))
-            .await
-            .unwrap();
-        assert_eq!(received.lock().await.last().unwrap()["action"], "status");
-        server.abort();
     }
 
     #[tokio::test]

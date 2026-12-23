@@ -1,10 +1,11 @@
 /*
- * [INPUT]: 官方模型菜单、输入区与 model/list；缺失目录时通过本机 electronBridge 只读补取。
+ * [INPUT]: 当前官方选择器已提交的模型目录、菜单与输入区；旧宿主通过 model/list 读取目录。
  * [OUTPUT]: 原生模型 snapshot/apply/codexCatalog、输入目标、可见状态及操作取消与清理。
  * [POS]: include_str / Page.addScriptToEvaluateOnNewDocument 可独立安装的宿主边界。
  * [PROTOCOL]: 父任务维护集成和地图；本文件不写 React、持久存储或发送模型生成请求。
- * snapshot(false) 不操作 DOM；目录缺失时合并、按单调时间限频读取 model/list；宿主目录按请求编号与分页游标核对，保留完整列表，缺页时按需补读。refresh=true 显式重试目录并探测菜单、完整回读。target 无法确认时 id/title 为空。
- * apply 返回 {status,message,snapshot,previous,diagnostic}；status 为 success/partial/failed。切换后回读确认。
+ * snapshot(false) 不操作 DOM；优先读取当前 Codex 选择器的能力，旧宿主按请求编号与分页游标校验 model/list，缺页时限频补读。refresh=true 显式重试目录并探测菜单、完整回读。target 无法确认时 id/title 为空。
+ * apply 返回 {status,message,snapshot,previous,diagnostic}；status 为 success/partial/failed。exitPersistent 仅对已选中的持续模式生效，由官方菜单恢复实际档位。
+ * 拨盘可额外传入当前原生菜单节点和本次手势的取消信号，在成功回读后保留该菜单。
  * 显式 snapshot/apply 附有界阶段诊断，不含目标、聊天正文或 DOM；被动读取不产生诊断。
  * 最近交互只跟踪聊天归属；只需输入框的调用可省略官方模型按钮，默认仍同步读取。
  * 速度菜单在写入前消失时，复核同一配置后最多重开一次。
@@ -90,9 +91,13 @@
     catalogRead = null,
     nextCatalogRead = 0;
   const nodeIds = new WeakMap();
+  const invalidPickerRecords = new WeakSet();
   const epoch = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
   let disposed = false,
     models = [],
+    serverModels = [],
+    pickerRecords = null,
+    pickerModels = null,
     capabilityVersion = 0,
     requestSequence = 0,
     acceptedSequence = 0;
@@ -190,12 +195,29 @@
       supportedReasoningEfforts: [...reasoning],
       serviceTiers: [...(fast ? ['priority'] : []), ...(ultrafast ? ['ultrafast'] : [])],
     }));
+    serverModels = next;
+    updateCapabilities();
+  }
+  function updateCapabilities() {
+    const next = pickerModels ?? serverModels;
+    if (next === models) return;
     if (JSON.stringify(next) !== JSON.stringify(models)) {
-      models = next;
       capabilityVersion++;
       cache = null;
     }
+    models = next;
   }
+  function syncPickerCatalog(picker) {
+    const records =
+      Array.isArray(picker?.models) && !invalidPickerRecords.has(picker.models)
+        ? picker.models
+        : null;
+    if (records === pickerRecords) return;
+    pickerRecords = records;
+    pickerModels = records === null ? null : projectModels(records);
+    updateCapabilities();
+  }
+  const needsCatalogRead = () => pickerModels === null && (!models.length || incompleteSequence);
   accept(document[CAPABILITIES]);
   try {
     const inherited = window.__codexPlusQuickModelPresets?.getModelListCache?.();
@@ -340,6 +362,8 @@
     incompleteSequence = 0;
     acceptedSequence = ++requestSequence;
     nextCatalogRead = 0;
+    if (pickerRecords) invalidPickerRecords.add(pickerRecords);
+    pickerRecords = pickerModels = null;
     accept([]);
   }
   const originalDispatch = window.dispatchEvent;
@@ -573,14 +597,14 @@
     return { targets: [...chats, ...drafts], editors };
   }
   /** @param {'required' | 'optional' | 'omit'} [triggerMode] */
-  function resolveTarget(triggerMode = 'required') {
+  function resolveTarget(triggerMode = 'required', sessionId = null) {
     if (window.__companionFloatingPanel?.hostPageAllowed?.() === false) return null;
     const { targets: allChoices, editors } = candidates();
     let choices = allChoices;
     const dialogs = all(document, '[role="dialog"],dialog[open]').filter(
       (node) => visible(node) && !owned(node),
     );
-    if (dialogs.length) {
+    if (sessionId === null && dialogs.length) {
       const modals = dialogs.filter(
         (node) => node.getAttribute('aria-modal') === 'true' || node.matches(':modal'),
       );
@@ -612,7 +636,10 @@
             entry.composer === lastInteraction.composer,
         ),
       );
-    const target = tracked || focused || one(choices);
+    const target =
+      sessionId === null
+        ? tracked || focused || one(choices)
+        : one(choices.filter((entry) => entry.id === sessionId));
     if (!target?.id || allChoices.filter((entry) => entry.id === target.id).length !== 1)
       return null;
     if (triggerMode === 'omit') return target;
@@ -639,8 +666,10 @@
   const triggerStamp = (target, native) =>
     target?.trigger
       ? JSON.stringify([
-          text(target.trigger),
-          target.trigger.querySelector(PICKER_PART.mode)?.outerHTML || '',
+          // 有完整的已提交配置时，标题、图标和动画可能晚一帧更新，不参与修订。
+          // 旧选择器缺少配置时仍需这些线索使菜单缓存失效。
+          native ? null : text(target.trigger),
+          native ? null : target.trigger.querySelector(PICKER_PART.mode)?.outerHTML || '',
           native ?? null,
           ...[...target.trigger.attributes]
             .map((a) => [a.name, a.value])
@@ -686,16 +715,25 @@
     if (disposed) operation.aborted = tr('适配器已销毁');
     else if (window.__codexPlusQuickModelPresets)
       operation.aborted = tr('独立的模型切换工具正在运行');
-    else if (!sameTarget(operation.target, resolveTarget()))
+    if (operation.aborted) return;
+    const target = resolveTarget();
+    if (!sameTarget(operation.target, target)) {
       operation.aborted = tr('目标聊天或 DOM 已变化');
-    else if (
-      operation.chat &&
-      chatPicker(operation.target.trigger)?.signature !== operation.chat.signature
-    )
-      operation.aborted = tr('官方模型能力已变化');
-    else if (!operation.chat && chatPicker(operation.target.trigger))
+      return;
+    }
+    const path = committedPath(target.trigger);
+    const chat = chatPicker(target.trigger, path);
+    if (operation.chat) {
+      if (chat?.signature !== operation.chat.signature)
+        operation.aborted = tr('官方模型能力已变化');
+      return;
+    }
+    if (chat) {
       operation.aborted = tr('目标或修订号已过期，请刷新后重试');
-    else if (!operation.chat && capabilityVersion !== operation.capabilityVersion) {
+      return;
+    }
+    syncPickerCatalog(codexPickerProps(path));
+    if (capabilityVersion !== operation.capabilityVersion) {
       if (operation.refresh) operation.capabilityVersion = capabilityVersion;
       else operation.aborted = tr('官方模型能力已变化');
     }
@@ -731,7 +769,9 @@
       busy = generating(target);
     const path = target?.trigger && committedPath(target.trigger);
     const chat = chatPicker(target?.trigger, path);
-    const native = !chat && target?.trigger ? nativePickerSelection(target.trigger, path) : null;
+    const picker = chat ? null : codexPickerProps(path);
+    syncPickerCatalog(picker);
+    const native = nativePickerSelection(picker);
     const stamp = triggerStamp(target, native);
     const cached =
       cache &&
@@ -748,7 +788,7 @@
       stamp,
       chat ? [chat.signature, chat.selectionStamp, chat.power?.id] : capabilityVersion,
       current,
-      busy,
+      // 生成状态只用于回显。开始或停止回答不改变输入目标、模型配置和官方控件权限。
       Boolean(window.__codexPlusQuickModelPresets),
       disposed,
     ]);
@@ -778,7 +818,7 @@
         message = tr('暂无可用模型');
       }
     } else {
-      if (!models.length || incompleteSequence) void readCatalog();
+      if (needsCatalogRead()) void readCatalog();
       if (!models.length) {
         status = 'waiting';
         message = catalogRead ? '' : tr('暂未读取到模型，请刷新重试');
@@ -906,7 +946,27 @@
           node = current;
         }
         guard(op, node);
-        node.dispatchEvent(new EventType(name, { ...options, buttons, detail: 1 }));
+        const event = new EventType(name, { ...options, buttons, detail: 1 });
+        if (
+          name !== 'pointerup' ||
+          !node.matches('[role="menuitemradio"],[role="menuitemcheckbox"],[role="menuitem"]')
+        ) {
+          node.dispatchEvent(event);
+          continue;
+        }
+        // 部分菜单在 pointerup 内已经发出 click 或切出该视图。交由后续原生回读确认，
+        // 避免再点一次造成反向切换，也不把已移除的旧控件当作失败。
+        let clicked = false;
+        const note = () => {
+          clicked = true;
+        };
+        node.addEventListener('click', note, true);
+        try {
+          node.dispatchEvent(event);
+        } finally {
+          node.removeEventListener('click', note, true);
+        }
+        if (clicked || !visible(node) || disabled(node)) break;
       }
     } finally {
       dispatching = false;
@@ -1232,18 +1292,20 @@
     await waitFor(op, () => read().chat.power?.id === match.id);
     return match.id;
   }
-  function nativePickerSelection(trigger, path = committedPath(trigger)) {
-    if (!path) return path;
-    const candidates = path
-      .map((fiber) => fiber.memoizedProps)
-      .filter(
-        (props) =>
-          typeof props?.onSelectModel === 'function' &&
-          typeof props.onCommitPower === 'function' &&
-          Array.isArray(props.powerSelections),
-      );
-    if (!candidates.length) return undefined;
-    const props = one(candidates);
+  function codexPickerProps(path) {
+    if (!path) return null;
+    return one(
+      path
+        .map((fiber) => fiber.memoizedProps)
+        .filter(
+          (props) =>
+            typeof props?.onSelectModel === 'function' &&
+            typeof props.onCommitPower === 'function' &&
+            Array.isArray(props.powerSelections),
+        ),
+    );
+  }
+  function nativePickerSelection(props) {
     if (!props) return null;
     const model = one(models.filter((model) => model.id === props.model));
     const reasoning = canonical(props.reasoningEffort);
@@ -1254,7 +1316,16 @@
         (option) => option?.value === props.selectedServiceTier,
       ),
     );
-    if (!option) return null;
+    if (!option) {
+      // 自定义提供方只支持标准档时，原生选择器可能没有速度控件。
+      return props.selectedServiceTier === null &&
+        props.serviceTierOptions?.length === 0 &&
+        !props.serviceTierOptionsLoading &&
+        !model.fast &&
+        !model.ultrafast
+        ? { model: model.id, reasoning, speed: 'standard' }
+        : null;
+    }
     const speed =
       props.selectedServiceTier === null && option.iconKind === null
         ? 'standard'
@@ -1265,15 +1336,24 @@
             : null;
     return speed && supportsSpeed(model, speed) ? { model: model.id, reasoning, speed } : null;
   }
-  // 新版把 max-power 标记移到外层；控件身份以同一菜单内的角色和可访问名称核验。
-  const fastControls = (main) =>
-    all(main, '[data-fast-mode-enabled],[role="menuitemcheckbox"]').filter(
-      (node) =>
-        node.hasAttribute('data-fast-mode-enabled') ||
-        /^(?:启用(?:快速|标准)模式|Enable (?:fast|standard) mode)$/iu.test(
+  // 两档菜单将速度标记放在闪电图标上，读写归属外层复选项。
+  // 三档速度菜单的图标只用于回读，不能当作可点击的开关。
+  function fastControls(main) {
+    const controls = new Set();
+    for (const node of all(main, '[data-fast-mode-enabled],[role="menuitemcheckbox"]')) {
+      if (node.hasAttribute('data-fast-mode-enabled')) {
+        const checkbox = node.closest('[role="menuitemcheckbox"]');
+        controls.add(checkbox && main.contains(checkbox) ? checkbox : node);
+      } else if (
+        /^(?:启用(?:快速|标准)模式|Enable (?:fast|standard) mode|快速|Fast)$/iu.test(
           node.getAttribute('aria-label') || '',
-        ),
-    );
+        )
+      ) {
+        controls.add(node);
+      }
+    }
+    return [...controls];
+  }
   const fastCheckbox = (main) =>
     one(
       fastControls(main).filter(
@@ -1324,15 +1404,20 @@
     }
     const speedRow = sectionRow(main, 'speed');
     const checked = readFastMode(main);
-    const native = nativePickerSelection(op.target.trigger);
+    const native = nativePickerSelection(codexPickerProps(committedPath(op.target.trigger)));
+    // 高级菜单中的闪电只表示已加速。三档模型需用同一模型与思考档的已提交值区分快速和超快。
+    const committedSpeed =
+      native?.model === model?.id && native?.reasoning === reasoning ? native.speed : null;
     const speed = speedRow
       ? speedValue(rowValue(speedRow, 'speed'))
       : checked === 'true'
-        ? 'fast'
+        ? committedSpeed === 'ultrafast'
+          ? 'ultrafast'
+          : 'fast'
         : checked === 'false'
           ? 'standard'
-          : native?.model === model?.id && native?.reasoning === reasoning
-            ? native.speed
+          : committedSpeed
+            ? committedSpeed
             : model && !model.fast && !model.ultrafast
               ? 'standard'
               : null;
@@ -1385,10 +1470,11 @@
   }
   function remember(op, current) {
     guard(op);
+    const picker = codexPickerProps(committedPath(op.target.trigger));
     cache = {
       target: op.target,
       current,
-      stamp: triggerStamp(op.target, nativePickerSelection(op.target.trigger)),
+      stamp: triggerStamp(op.target, nativePickerSelection(picker)),
       capabilityVersion,
     };
     return current;
@@ -1595,29 +1681,89 @@
     guard(op);
     return event.defaultPrevented;
   }
+  // 同一简洁视图里，普通轨道和 Persistent 独立刻度都带 data-reasoning-slider。
+  const reasoningTrack = (main) =>
+    one(all(main, '[data-reasoning-slider]:not([role="menuitemcheckbox"])').filter(visible));
+  const persistentControls = (main) =>
+    all(main, '[data-reasoning-slider][role="menuitemcheckbox"]').filter(
+      (node) => visible(node) && canonical(node.getAttribute('aria-label')) === 'persistent',
+    );
+  async function togglePersistent(op, main, previous) {
+    // 切换模型后刻度可能晚于主菜单挂载。仅等待控件，不重放切换。
+    const controls = await waitFor(
+      op,
+      () => {
+        guard(op, main);
+        const candidates = persistentControls(main);
+        return candidates.length && candidates;
+      },
+      600,
+      tr('官方简洁滑块不提供持续强度，请在官方菜单选择'),
+    );
+    const current = readMain(op, main);
+    const selected = current.reasoning === 'persistent';
+    const control = one(controls);
+    const tick = control?.closest('[data-single-tick]');
+    if (
+      !tick ||
+      !main.contains(tick) ||
+      control.getAttribute('aria-checked') !== String(selected) ||
+      current.model !== previous.model ||
+      current.reasoning !== previous.reasoning ||
+      current.speed !== previous.speed
+    )
+      throw new Error(tr('官方推理滑块不可用'));
+    guard(op, control);
+    guard(op, tick);
+    phase(op, tr('调整推理滑块'));
+    // 官方刻度支持一次独立点击。指针按下会开始拖动，重复点击则会恢复先前档位。
+    op.mutated = true;
+    cache = null;
+    op.triggerModel = null;
+    dispatching = true;
+    try {
+      tick.click();
+    } finally {
+      dispatching = false;
+    }
+    await waitFor(op, () => {
+      const effort = canonical(op.target.trigger.getAttribute('data-selected-reasoning-effort'));
+      return effort && (effort === 'persistent') !== selected;
+    });
+    const actual = await readOfficial(op);
+    if (actual.model !== current.model || (actual.reasoning === 'persistent') === selected)
+      throw new Error(tr('官方完整配置与请求不一致'));
+    return actual;
+  }
   async function chooseReasoningSlider(op, main, wanted) {
-    const order = [
-      'none',
-      'minimal',
-      'low',
-      'medium',
-      'high',
-      'xhigh',
-      'max',
-      'ultra',
-      'persistent',
-    ];
+    const order = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
     const initial = readMain(op, main);
     const model = models.find((m) => m.id === initial.model);
-    if (wanted === 'persistent')
-      throw new Error(tr('官方简洁滑块不提供持续强度，请在官方菜单选择'));
+    // 目录可能有 Max，而该模型的官方滑杆会从 Xhigh 直接跳到 Ultra。
+    // 先核实刚选中模型的实际档位，再发方向键。旧版没有选择器时仍走原轨道。
+    const picker = codexPickerProps(committedPath(op.target.trigger));
+    if (picker && initial.reasoning !== wanted) {
+      const selectable = picker.powerSelections.some(
+        (p) =>
+          p.model === initial.model &&
+          p.reasoningEffort === wanted &&
+          !p.disabled &&
+          !p.isDisabled &&
+          !p.isLocked &&
+          !p.isCurrentOnly,
+      );
+      if (picker.model !== initial.model || !selectable) throw new Error(tr('官方推理档位不可达'));
+    }
+    const forward = order.indexOf(wanted) > order.indexOf(initial.reasoning);
     let actual = initial;
     for (let i = 0; i < model.reasoning.length + 1 && actual.reasoning !== wanted; i++) {
-      const slider = one(all(main, '[data-reasoning-slider]').filter(visible));
+      const slider = reasoningTrack(main);
       if (!slider || !order.includes(actual.reasoning) || !order.includes(wanted))
         throw new Error(tr('官方推理滑块不可用'));
-      const key =
-        order.indexOf(wanted) > order.indexOf(actual.reasoning) ? 'ArrowRight' : 'ArrowLeft';
+      // 老版滑杆如果越过目标，不能反向来回试档。
+      const needsForward = order.indexOf(wanted) > order.indexOf(actual.reasoning);
+      if (forward !== needsForward) throw new Error(tr('官方推理档位不可达'));
+      const key = forward ? 'ArrowRight' : 'ArrowLeft';
       const before = actual.reasoning;
       phase(op, tr('调整推理滑块'));
       pressKey(op, slider, key, true);
@@ -1662,9 +1808,20 @@
     let main = await openMain(op);
     if (section !== 'model') main = await showSimpleView(op, main);
     guard(op, main);
+    if (
+      section === 'reasoning' &&
+      (wanted === 'persistent' || previous.reasoning === 'persistent') &&
+      (reasoningTrack(main) || persistentControls(main).length)
+    ) {
+      const actual = await togglePersistent(op, main, previous);
+      if (actual.reasoning === wanted) return actual;
+      // 退出持续模式会恢复上一次普通档位，未达到请求档位时再操作普通轨道。
+      main = await showSimpleView(op, op.main);
+      guard(op, main);
+    }
     const speedRow = section === 'speed' && sectionRow(main, 'speed');
     const checkbox = section === 'speed' && !speedRow && fastCheckbox(main);
-    if (section === 'reasoning' && one(all(main, '[data-reasoning-slider]').filter(visible))) {
+    if (section === 'reasoning' && reasoningTrack(main)) {
       // Default recommendation mode can couple slider steps to model changes.
       // Explicitly select this same model first, then use its supported effort range.
       if (!op.explicitModel && one(all(main, '[data-model-picker-view-toggle]').filter(visible))) {
@@ -1788,12 +1945,13 @@
   }
   async function finish(op) {
     try {
-      await closeMenu(op);
+      if (!op.retainMenu) await closeMenu(op);
     } catch (cause) {
       op.cleanupError = cause.message;
     }
     clearTimeout(op.timer);
     if (
+      !op.retainMenu &&
       !op.aborted &&
       !op.controller.signal.aborted &&
       sameTarget(op.target, resolveTarget()) &&
@@ -1826,8 +1984,7 @@
     const op = begin(true);
     let error = '';
     try {
-      // Modern hosts can bypass the old DOM request event, or cache the menu's fetch.
-      if (!models.length || incompleteSequence) await readCatalog(true);
+      if (needsCatalogRead()) await readCatalog(true);
       guard(op);
       const main = await openMain(op);
       guard(op, main);
@@ -1858,7 +2015,7 @@
     }
     return result;
   }
-  async function apply(request = {}) {
+  async function apply(request = {}, dialMenu = null, signal = null) {
     const before = passive();
     let previous = null,
       op = null;
@@ -1878,6 +2035,16 @@
       return result(before.status, before.message);
     if (request?.target?.id !== before.target.id || request?.expectedRevision !== before.revision)
       return result('conflict', tr('目标或修订号已过期，请刷新后重试'));
+    const exitPersistent = request.exitPersistent === true;
+    if (
+      exitPersistent &&
+      (before.source === 'chatgpt' ||
+        request.source === 'chatgpt' ||
+        request.selection?.reasoning !== 'persistent' ||
+        before.current?.reasoning !== 'persistent' ||
+        before.current.model !== request.selection.model)
+    )
+      return result('conflict', tr('官方配置已变化，请刷新后重试'));
     if (before.source === 'chatgpt' || request.source === 'chatgpt') {
       if (
         before.source !== 'chatgpt' ||
@@ -1954,26 +2121,62 @@
     )
       return result('invalid', tr('完整配置不受官方能力支持，未做任何修改'));
     op = begin();
+    // 只有当前输入区仍打开的拨盘能申请保留菜单。预设、矩阵和跨进程调用照常回收。
+    const retain =
+      dialMenu instanceof HTMLElement &&
+      menuOpen(dialMenu) &&
+      linkedMenu(op.target.trigger, dialMenu) &&
+      !!dialMenu.querySelector('[data-model-picker-view="advanced"]');
+    // 只打断当前手势的请求，不取消别的快切、预设或目录读取。
+    const stopDial = () => {
+      if (operation === op) {
+        op.aborted ||= tr('操作已取消');
+        op.controller.abort(op.aborted);
+      }
+    };
+    const cancellable = retain && signal instanceof AbortSignal;
+    if (cancellable) {
+      if (signal.aborted) stopDial();
+      else signal.addEventListener('abort', stopDial, { once: true });
+    }
     let status = 'applied',
       message = '';
     try {
+      const committed = () =>
+        nativePickerSelection(codexPickerProps(committedPath(op.target.trigger)));
+      const hadPicker = !!committed();
       previous = await readOfficial(op);
       guard(op);
       if (before.current && JSON.stringify(previous) !== JSON.stringify(before.current))
         throw new Error(tr('官方配置已变化，请刷新后重试'));
-      if (request.preserveSpeed === true)
+      if (exitPersistent || request.preserveSpeed === true)
         selection.speed = supportsSpeed(model, previous.speed) ? previous.speed : 'standard';
       let actual = previous;
+      if (exitPersistent) {
+        const main = await showSimpleView(op, await openMain(op));
+        actual = await togglePersistent(op, main, previous);
+        selection.reasoning = actual.reasoning;
+      }
       for (const section of ['model', 'reasoning', 'speed']) {
         guard(op);
         if (actual[section] !== selection[section])
           actual = await choose(op, section, selection[section], actual);
         guard(op);
       }
-      actual = await readOfficial(op, true);
+      actual = await readOfficial(op, !retain);
       guard(op);
-      if (['model', 'reasoning', 'speed'].some((key) => actual[key] !== selection[key]))
-        throw new Error(tr('官方完整配置与请求不一致'));
+      const matches = (value) =>
+        value && ['model', 'reasoning', 'speed'].every((key) => value[key] === selection[key]);
+      if (!matches(actual)) throw new Error(tr('官方完整配置与请求不一致'));
+      // 菜单可先于输入框选择器完成切换。仅等待读取，不重复点击持续模式开关。
+      const picker = committed();
+      // 先前能完整读取的同一模型，在重绘时短暂缺档也不能视为已确认。
+      const pending =
+        (picker || (hadPicker && previous.model === actual.model)) && !matches(picker);
+      if (pending)
+        await waitFor(op, () => matches(committed()), 800, tr('官方完整配置与请求不一致'));
+      if (pending || retain) remember(op, actual);
+      if (retain) op.retainMenu = true;
     } catch (cause) {
       status = op.mutated ? 'partial' : op.aborted ? 'conflict' : 'unavailable';
       message = failure(op, cause);
@@ -1990,6 +2193,7 @@
       }
     }
     const cleanupError = await finish(op);
+    if (cancellable) signal.removeEventListener('abort', stopDial);
     if (cleanupError && status === 'applied') {
       status = op.mutated ? 'partial' : 'unavailable';
       message = cleanupError;
@@ -2021,9 +2225,48 @@
     visible: !disposed && document.visibilityState === 'visible',
     focused: !disposed && document.hasFocus(),
   });
-  async function codexCatalog() {
-    if (!models.length || incompleteSequence) await readCatalog(true);
-    if (!models.length) {
+  async function currentCodexModel(sessionId = null) {
+    if (disposed || operation || window.__codexPlusQuickModelPresets || sessionId === '')
+      return null;
+    const read = () => {
+      const target = resolveTarget('required', sessionId);
+      if (!target || chatTriggerLabel(target.trigger)) return null;
+      const path = committedPath(target.trigger);
+      if (chatPicker(target.trigger, path)) return null;
+      const picker = codexPickerProps(path);
+      if (picker) {
+        syncPickerCatalog(picker);
+        return {
+          target,
+          id: models.some((model) => model.id === picker.model) ? picker.model : null,
+        };
+      }
+      // 旧版 Codex 菜单以推理控件标识，显示名称必须与目录唯一匹配。
+      if (
+        !target.trigger.matches(
+          '[data-selected-reasoning-effort],[data-composer-navigation-target="reasoning"]',
+        )
+      )
+        return null;
+      return { target, id: modelFromTrigger(target.trigger)?.id ?? null };
+    };
+    const before = read();
+    if (!before) return null;
+    if (before.id) return before.id;
+    if (!needsCatalogRead()) return null;
+    await readCatalog(true);
+    const after = read();
+    return !operation && after && sameTarget(before.target, after.target) ? after.id : null;
+  }
+  async function codexCatalog(allowMenuRefresh = true) {
+    if (disposed || window.__codexPlusQuickModelPresets)
+      return { models: [], message: tr('宿主模型连接暂不可用，请稍后刷新') };
+    passive();
+    if (needsCatalogRead()) {
+      await readCatalog(true);
+      passive();
+    }
+    if (allowMenuRefresh && !models.length) {
       const snap = await snapshot(true);
       if (!models.length)
         return {
@@ -2043,6 +2286,7 @@
     snapshot,
     apply,
     codexCatalog,
+    currentCodexModel,
     cancel,
     dispose,
     presence,

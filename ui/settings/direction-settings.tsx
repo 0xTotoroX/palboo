@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Notice } from './settings-controls';
 import { directionCopy } from './direction-copy';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 共用设置草稿、版本化保存队列和判断服务凭据状态。
- * [OUTPUT]: 生成时机、方向来源、可拖动排序的方向与条件显示的 Jev 配置；选择小面板和方向库二级页分离。
+ * [OUTPUT]: 生成时机、自动探索、自选方向与有序位置。选择小面板和方向库二级页分离。
  * [POS]: Web 设置中的 Stepwise 方向配置，不在日常面板增加控制项。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -18,13 +18,18 @@ import { ChoiceField, Field } from './settings-controls';
 import { Input } from './components/ui/input';
 import { IconButton } from './components/ui/button';
 import { NativeSelect } from './components/ui/native-select';
-import { ModelApiKey, DeleteModelApiKey } from './model-credentials';
 import { DirectionLibrary } from './direction-library';
 import { DirectionPicker } from './direction-picker';
 import type { SettingsEditor } from './use-settings-form';
 import type { EditableSettings } from '../shared/contracts';
 
-export function DirectionSettings({ editor }: { editor: SettingsEditor }) {
+export function DirectionSettings({
+  editor,
+  children,
+}: {
+  editor: SettingsEditor;
+  children?: ReactNode;
+}) {
   useLocale();
   const [interacted, setInteracted] = useState(false);
   const { form: draft, saved: baseline, change, schedule } = editor;
@@ -76,7 +81,6 @@ export function DirectionSettings({ editor }: { editor: SettingsEditor }) {
             >
               <option value="auto">{tr('自动探索')}</option>
               <option value="manual">{tr('我来选择')}</option>
-              <option value="smart">{tr('智能挑选（实验）')}</option>
             </NativeSelect>
           </Field>
           <SettingsCollapse open={form.directionSource !== 'manual'} unmountOnExit>
@@ -153,58 +157,9 @@ export function DirectionSettings({ editor }: { editor: SettingsEditor }) {
               </div>
             </div>
           </SettingsCollapse>
+          {children}
         </ControlGroup>
       </Card>
-      <SettingsCollapse open={form.directionSource === 'smart'} unmountOnExit>
-        <Card id="settings-jev-advanced" aria-labelledby="jev-service-title">
-          <h2 id="jev-service-title">{tr('智能挑选服务')}</h2>
-          <div className="space-y-5">
-            <label className="settings-row-label flex gap-2">
-              <input
-                className="mt-1 self-start"
-                type="checkbox"
-                checked={form.jev.consent}
-                onChange={(e) => {
-                  change('jev', { ...form.jev, consent: e.target.checked });
-                  if (e.target.checked) schedule();
-                }}
-              />
-              {tr(
-                '我同意将最近一问一答发送到下方 Jev 判断服务。它使用独立密钥和额度；切回其他模式后不再请求。',
-              )}
-            </label>
-            <Field id="jev-endpoint" label={tr('Jev 请求地址')}>
-              <Input
-                id="jev-endpoint"
-                type="url"
-                required
-                value={form.jev.endpoint}
-                onChange={(e) =>
-                  change('jev', { ...form.jev, endpoint: e.target.value, consent: false })
-                }
-              />
-            </Field>
-            <Field id="jev-model" label={tr('Jev 模型')}>
-              <Input
-                id="jev-model"
-                required
-                value={form.jev.model}
-                onChange={(e) => change('jev', { ...form.jev, model: e.target.value })}
-              />
-            </Field>
-            <ModelApiKey editor={editor} busy={editor.saving} kind="jev" />
-            {saved.storedJevApiKey && (
-              <DeleteModelApiKey editor={editor} busy={editor.saving} kind="jev" />
-            )}
-            {interacted &&
-              saved.directionSource === 'smart' &&
-              saved.jev.consent &&
-              !saved.jevKeyConfigured && (
-                <Notice>{tr('尚未连接：可保存密钥，或在后台环境设置 TYPESAFE_API_KEY。')}</Notice>
-              )}
-          </div>
-        </Card>
-      </SettingsCollapse>
     </>
   );
 }

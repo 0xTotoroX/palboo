@@ -1,7 +1,7 @@
 import { tr } from '../../shared/i18n.js';
 import { setLocale, getLocale } from '../../shared/i18n.js';
 /* [INPUT]: Shared page/font scope, main-window lease, feature owners, checked layout saves and the original native window IPC.
- * [OUTPUT]: Desktop chrome with a pin/layout menu, existing material, cancellable native return and source-ready notification.
+ * [OUTPUT]: Desktop menu, deadline-driven first read with a diagnostic marker and no repeated layout while waiting, one landing pulse timed to the native frame, control refresh at landing, native wake for hidden handoff, hidden-state preservation on reload, cancellable return and two-way presentation notifications.
  * [POS]: Desktop surface adapter; feature content and actions stay in features/content.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { typographyStyle, layoutZoom } from '../../shared/typography';
@@ -47,7 +47,8 @@ export function startDesktop(request, lease, fontSource) {
     returnMotion = null;
   let shown = false,
     stopped = false,
-    moving = false;
+    moving = false,
+    placementReadDue = false;
   let returning = null,
     presented = null,
     resizeTimer = 0,
@@ -56,6 +57,29 @@ export function startDesktop(request, lease, fontSource) {
     failures = 0;
   const native = (message) => window.ipc?.postMessage(JSON.stringify(message));
   const call = (op, data = {}) => request({ op: `main-${op}`, lease, ...data });
+  // The incoming window gets one presentation. Its first read must not
+  // expose an empty shell while the other panes are still loading.
+  let releasePreview;
+  const previewReady = new Promise((resolve) => {
+    releasePreview = resolve;
+  });
+  async function ready(item, owner) {
+    const arriving = state.pendingPlacement === 'desktop';
+    if (arriving && !shown) {
+      item.prepared = true;
+      const prepared = state.features.every(
+        (e) =>
+          e.pending?.placement !== 'desktop' || mounts.get(`${e.id}:${e.pending.owner}`)?.prepared,
+      );
+      if (prepared) releasePreview();
+      await previewReady;
+      if (stopped || cancelling || mounts.get(`${item.id}:${owner}`) !== item) return;
+    }
+    await show();
+    const next = await request({ op: 'ready', id: item.id, owner });
+    if (arriving && next.mainPlacement === 'desktop' && !next.pendingPlacement)
+      void call('presented').catch(() => {});
+  }
   function error(e) {
     if (stopped) return;
     alertText.textContent = String(e);
@@ -72,7 +96,7 @@ export function startDesktop(request, lease, fontSource) {
           shown = true;
           resolve();
         };
-        native({ kind: 'show', anchor });
+        native({ kind: 'show', anchor, placement: state.mainPlacement });
         if (!window.ipc) presented();
       });
     })();
@@ -80,6 +104,7 @@ export function startDesktop(request, lease, fontSource) {
   }
   async function handoff() {
     if (!state.pendingPlacement || state.pendingPlacement === 'desktop') return;
+    if (state.mainWindow?.visible === false || !windowControls.visible()) return;
     const owner = state.features.find((entry) => entry.pending)?.pending.owner;
     if (!owner) return;
     if (returnMotion?.owner !== owner) {
@@ -103,24 +128,83 @@ export function startDesktop(request, lease, fontSource) {
           clearTimeout(timeout);
           returning = null;
           if (ok) resolve();
-          else reject(Error(tr('窗口返回未完成，保留原位置')));
+          else {
+            handoffMotion.cancelLanding();
+            reject(Error(tr('窗口返回未完成，保留原位置')));
+          }
         },
       };
-      native({ kind: 'return', anchor });
+      native({ kind: 'return', anchor, placement: state.pendingPlacement });
       if (!window.ipc) returning.finish(true);
     });
   }
-  function recover(id, owner, pendingOwner) {
+  let cancelling = false;
+  function recover(id, owner, pendingOwner, silent = false) {
     const current = state?.features.find((e) => e.id === id)?.pending;
-    if (current && current.owner !== pendingOwner) return;
-    if (returnMotion?.cancelled) return;
+    if (!current || current.owner !== pendingOwner || cancelling) return;
+    cancelling = true;
+    handoffMotion.cancelLanding();
+    if (!silent && state?.mainPlacement === 'desktop') error(tr('未能切换位置，请重试。'));
     if (returnMotion) returnMotion.cancelled = true;
     if (moving || returnMotion) native({ kind: 'cancel-return' });
     returning?.finish(false);
     if (!returnMotion || !window.ipc) moving = false;
     void request({ op: 'cancel-move', id, owner, pendingOwner }).catch(() => {});
   }
+  // 只重试新窗口首次只读请求。委派名单是可选预览，草稿和其余窗格仍须全部就绪。
+  function readPreview(input, signal, retry = false) {
+    const roster = input.id === 'bots' && !retry;
+    const timeout = new AbortController();
+    const guard = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
+    return new Promise((resolve, reject) => {
+      // 隐藏 WebView 可能迟迟不交付 fetch 的取消回调。计时到点直接接管，忽略旧结果。
+      const timer = setTimeout(
+        () => {
+          timeout.abort();
+          failed(timeout.signal.reason);
+        },
+        roster ? 350 : retry ? 2200 : 1200,
+      );
+      function failed(error) {
+        clearTimeout(timer);
+        const entry = state?.features.find((item) => item.id === input.id);
+        if (
+          stopped ||
+          cancelling ||
+          signal?.aborted ||
+          entry?.pending?.owner !== input.owner ||
+          state?.pendingPlacement !== 'desktop'
+        )
+          return reject(error);
+        // 仅对已收到来源快照的名单超时使用只读等待态。明确拒绝仍走正常恢复路径。
+        if (roster && timeout.signal.aborted && entry.pending.ready)
+          return resolve({ previewOnly: true, snapshot: null });
+        if (!retry) return resolve(readPreview(input, signal, true));
+        recover(input.id, input.owner, input.owner);
+        reject(error);
+      }
+      request({ ...input, desktopPreview: true }, guard).then(
+        (value) => {
+          clearTimeout(timer);
+          if (!timeout.signal.aborted) resolve(value);
+        },
+        (error) => {
+          if (!timeout.signal.aborted) failed(error);
+        },
+      );
+    });
+  }
   async function featureRequest(input, signal) {
+    if (
+      input.op === 'read' &&
+      !input.data &&
+      !shown &&
+      state?.pendingPlacement === 'desktop' &&
+      state.features.some((entry) => entry.id === input.id && entry.pending?.owner === input.owner)
+    )
+      return readPreview(input, signal);
+    if (input.op === 'handoff' && returnMotion?.landingAt && !returnMotion.cancelled)
+      input = { ...input, landingAt: returnMotion.landingAt };
     const result = await request(input, signal);
     if (
       input.op === 'handoff' &&
@@ -133,10 +217,10 @@ export function startDesktop(request, lease, fontSource) {
     }
     return result;
   }
-  async function dock() {
+  async function dock(placement = state?.returnPlacement || 'sidebar') {
     if (returnMotion && state?.pendingPlacement && state.pendingPlacement !== 'desktop') {
       const source = state.features.find((entry) => entry.placement === 'desktop' && entry.pending);
-      if (source) recover(source.id, source.owner, source.pending.owner);
+      if (source) recover(source.id, source.owner, source.pending.owner, true);
       return;
     }
     if (!state || state.pendingPlacement || moving || requestingDock) return;
@@ -144,7 +228,10 @@ export function startDesktop(request, lease, fontSource) {
     try {
       const next = await request({
         op: 'main-placement',
-        placement: state.returnPlacement || 'sidebar',
+        placement,
+        expectedPlacement: 'desktop',
+        lease,
+        visible: true,
       });
       if (stopped || next.mainPlacement !== 'desktop' || !next.pendingPlacement) return;
       // The receipt already contains the pending owners. Let each source flush its
@@ -160,12 +247,39 @@ export function startDesktop(request, lease, fontSource) {
       requestingDock = false;
     }
   }
+  function refreshPlacement() {
+    if (polling) placementReadDue = true;
+    else void poll();
+  }
   Object.assign(window, {
     __companionPopout: {
+      refreshPlacement,
       presented: () => presented?.(),
-      returned: (ok) => returning?.finish(ok),
+      landing(direction) {
+        if (
+          !moving ||
+          stopped ||
+          cancelling ||
+          !windowControls.visible() ||
+          state?.scopeAllowed === false
+        )
+          return;
+        if (direction === 'enter' && !returnMotion) handoffMotion.land();
+        if (direction === 'return' && returning && returnMotion && !returnMotion.cancelled)
+          returnMotion.landingAt = handoffMotion.land();
+      },
+      returned(ok) {
+        if (!ok) handoffMotion.cancelLanding();
+        returning?.finish(ok);
+      },
       motionFinished: () => {
         moving = false;
+        if (stopped || !state) return;
+        // Re-evaluate the normal owner and editing locks on the landing frame.
+        // A status-menu choice must also see the end of the native move.
+        windowMenu.update(state, pinned);
+        windowControls.refresh();
+        refreshPlacement();
       },
       resized: () => {},
       moved: () => {},
@@ -184,7 +298,8 @@ export function startDesktop(request, lease, fontSource) {
       await call('pin', { value });
       native({ kind: 'pin', value });
     },
-    settings: () => call('settings', { section: 'layout-presets' }),
+    move: dock,
+    settings: (section) => call('settings', { section }),
     refresh: poll,
     isBusy: () =>
       moving ||
@@ -293,8 +408,12 @@ export function startDesktop(request, lease, fontSource) {
     const items = [...mounts.values()];
     for (const item of items)
       item.node.inert = !item.active || document.documentElement.dataset.buddyReloading === 'true';
+    // Give the incoming nodes their final layout before native presentation.
+    // The workspace and nodes stay inert until the group changes owners.
     composition.update(
-      items,
+      state.pendingPlacement === 'desktop'
+        ? items.map((item) => ({ ...item, active: true }))
+        : items,
       'desktop',
       state.layouts?.desktop,
       state.legacyLayouts?.desktop,
@@ -304,12 +423,42 @@ export function startDesktop(request, lease, fontSource) {
   }
   async function poll() {
     if (polling || stopped) return;
+    // 来源快照全部就绪后，首屏依靠各面板的读取结果推进。隐藏期间无需每 400ms 重排整组。
+    if (
+      !shown &&
+      state?.pendingPlacement === 'desktop' &&
+      mounts.size &&
+      state.features.every(
+        (entry) =>
+          !entry.pending ||
+          (entry.pending.ready && mounts.has(`${entry.id}:${entry.pending.owner}`)),
+      )
+    )
+      return;
     polling = true;
     const previous = state;
     try {
-      const [next, windowState] = await Promise.all([request({ op: 'state' }), call('window')]);
+      const [next, windowState] = await Promise.all([
+        request({ op: 'state' }),
+        call('window', {
+          busy:
+            moving ||
+            requestingDock ||
+            !!root.querySelector(
+              '[data-layout-saving="true"],[data-arranging="true"],[data-resizing="true"]',
+            ),
+        }),
+      ]);
       if (previous !== state) return; // A newer placement receipt has already updated the sources.
       const groupCommitted = !!state?.pendingPlacement && !next.pendingPlacement;
+      if (
+        groupCommitted &&
+        state.mainPlacement === 'desktop' &&
+        next.mainPlacement === 'desktop' &&
+        !cancelling
+      )
+        error(tr('未能切换位置，请重试。'));
+      if (!next.pendingPlacement) cancelling = false;
       if (next.activeFeature && next.activeFeature !== state?.activeFeature)
         selected = next.activeFeature;
       state = next;
@@ -334,7 +483,21 @@ export function startDesktop(request, lease, fontSource) {
         native({ kind: 'close' });
         return;
       }
+      // A cold window also starts invisible. Only a reload of the same settled
+      // desktop lease can inherit a previous hide without replaying native show.
+      const resumeHidden =
+        !previous &&
+        state.mainPlacement === 'desktop' &&
+        !state.pendingPlacement &&
+        state.mainWindow?.lease === lease &&
+        state.mainWindow.visible === false &&
+        performance.getEntriesByType('navigation')[0]?.type === 'reload';
+      if (!shown && (windowState.startHidden || resumeHidden)) {
+        shown = true;
+        native({ kind: 'prepare-hidden' });
+      }
       if (!state.pendingPlacement && returnMotion) {
+        handoffMotion.cancelLanding();
         if (!returnMotion.cancelled) native({ kind: 'cancel-return' });
         returnMotion.cancelled = true;
         returning?.finish(false);
@@ -376,10 +539,7 @@ export function startDesktop(request, lease, fontSource) {
               featureRequest,
               () => void poll(),
               {
-                ready: async () => {
-                  await show();
-                  await request({ op: 'ready', id: entry.id, owner });
-                },
+                ready: () => ready(item, owner),
                 handoff,
                 failed: (pendingOwner) => recover(entry.id, owner, pendingOwner),
               },
@@ -421,6 +581,10 @@ export function startDesktop(request, lease, fontSource) {
       }
     } finally {
       polling = false;
+      if (placementReadDue && !stopped) {
+        placementReadDue = false;
+        void poll();
+      }
     }
   }
   function scheduleResize() {

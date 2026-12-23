@@ -1,6 +1,6 @@
 /*
- * [INPUT]: 工作台状态与共享材质/控件变量。
- * [OUTPUT]: 顶部留白、右侧统一窗口操作、透明工具按钮、图标明暗的标签选中反馈、分隔线和各级菜单样式。
+ * [INPUT]: 工作台状态、跨窗口落位动效与主题强调色、共享材质/控件变量。
+ * [OUTPUT]: 悬浮顶距、换位占宽与分屏延后排版、视口内弹出的工作台菜单、右侧统一窗口操作、透明工具按钮、图标明暗的标签选中反馈、分隔线、侧栏拖动缓冲和各级菜单样式。
  * [POS]: 工作台布局覆盖，包含停靠时宿主聊天和右侧标签区的宽度约束；主题配方由 theme 提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -37,6 +37,9 @@
     max-width: 100%;
   }
 }
+/* Keep two native chat panes stable during a placement animation. Only the
+   one live workbench moves, then the flex row takes its final width. */
+[data-palboo-split-row] > [data-palboo-dock][data-dock-transfer],
 [data-palboo-dock][data-split-drawer] {
   position: absolute !important;
   inset: 0 0 0 auto;
@@ -47,6 +50,23 @@
 }
 [data-split-drawer] .csw-workbench-resize {
   display: none;
+}
+[data-palboo-dock][data-dock-dragging] {
+  cursor: col-resize;
+}
+[data-palboo-dock][data-dock-dragging][data-expanded='true']:not(
+    [data-dock-motion],
+    [data-split-drawer]
+  )::before {
+  content: '';
+  position: absolute;
+  inset: var(--csw-dock-inset, 0px) auto 0 0;
+  width: var(--csw-dock-pull, 0px);
+  z-index: 6;
+  pointer-events: none;
+  color: var(--codex-theme-accent-color, var(--app-color-text-accent, currentColor));
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  box-shadow: inset -1px 0 color-mix(in srgb, currentColor 50%, transparent);
 }
 [data-companion-stepwise-root][data-dock-mounted='true'] {
   position: absolute;
@@ -59,6 +79,20 @@
   left: auto;
   right: 0;
   width: var(--csw-dock-motion-width);
+}
+[data-palboo-dock][data-dock-transfer='in'] > [data-companion-stepwise-root] {
+  left: auto;
+  right: 0;
+  width: var(--csw-dock-transfer-width, 100%);
+  overflow: visible;
+  z-index: 2147483000;
+  background: transparent;
+}
+[data-palboo-dock][data-dock-transfer]::after {
+  display: none;
+}
+[data-palboo-dock][data-dock-transfer='out'] {
+  pointer-events: none;
 }
 [data-palboo-dock][data-expanded='true']::after {
   content: '';
@@ -95,6 +129,19 @@
 }
 [data-companion-stepwise-root][data-workbench='true'][data-dock-visible='false'] {
   display: none;
+}
+.csw-panel > .csw-workbench-landing {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  color: color-mix(in srgb, var(--csw-accent) 84%, var(--csw-text));
+  border: 2px solid currentColor;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 6px color-mix(in srgb, currentColor 55%, transparent),
+    inset 0 0 18px 1px color-mix(in srgb, currentColor 28%, transparent);
+  pointer-events: none;
+  opacity: 0;
 }
 .csw-workbench {
   display: flex;
@@ -773,8 +820,24 @@
   height: 44px;
   padding: 8px 12px;
 }
+@property --palboo-overlay-inset {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
 .csw-workbench[data-inline-menu] {
   position: relative;
+  padding-top: var(--palboo-overlay-inset, 0px);
+}
+/* The floating header clears the rounded corners. Its first icon is 30px from both edges. */
+.csw-workbench[data-inline-menu='overlay'] {
+  --palboo-overlay-inset: 12px;
+}
+/* Exchange the usual top inset for header space only in the single top tab group. */
+.csw-workbench[data-inline-menu][data-composition='tabs']:has(
+    > .csw-feature-panes[data-tab-position='top']
+  ) {
+  --csw-feature-body-top: calc(12px - var(--palboo-overlay-inset, 0px));
 }
 .csw-workbench[data-inline-menu] > .csw-workbench-resize {
   top: 0;
@@ -890,6 +953,13 @@
   font-size: 13px;
   cursor: default;
 }
+.csw-window-menu-panel[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
 .csw-window-menu-panel button {
   display: flex;
   align-items: center;
@@ -908,6 +978,7 @@
 .csw-window-menu-panel[role='menu'] button {
   letter-spacing: inherit;
 }
+.csw-window-menu-panel button:focus-visible,
 .csw-window-menu-panel button:hover {
   background: var(--csw-hover);
 }
@@ -940,7 +1011,9 @@
   color: var(--csw-muted);
 }
 .csw-window-menu-panel [role='group'] + [role='group'] {
-  margin-top: 4px;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--csw-divider);
 }
 .csw-preset-save {
   padding: 12px;

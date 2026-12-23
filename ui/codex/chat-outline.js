@@ -1,6 +1,6 @@
 /* [INPUT]: Leased read-only Chat settings, Chat DOM adapter and shared outline controller/view.
  * [OUTPUT]: Native answer-row buttons and an isolated outline surface sharing one turn snapshot per scan; confirmed navigation preempts pending scans and yields the first frame of a fresh transcript, and a pending outline follows observed stop and historical row changes, retrying unobserved geometry and coalescing scrolls at the streaming tail.
- * [POS]: Standalone ordinary Chat entry. Never installs the Work runtime, bridge or composer actions.
+ * [POS]: Standalone Chat entry. The shared reading controller follows the open outline and preserves manual pins during reload.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import { titles } from '../shared/features';
 import { STREAM_IDLE_MS } from '../shared/constants.js';
@@ -52,6 +52,7 @@ if (
     let streamingRows = null;
     let session = chatConversationId();
     let rendered = '';
+    let renderedReply = '';
     let opener = null;
     let restoredScroll = previous?.session === session ? previous.scroll : null;
     const outline = createOutlineState({});
@@ -93,9 +94,11 @@ if (
         if (!button.firstChild) button.innerHTML = iconSvg(icon);
       }
       // Availability does not replace cached rows or the reader's scroll position.
-      const fingerprint = `${getLocale()}|${outline.outlineContext?.sessionId || ''}|${outline.outlineContext?.assistantMessageId || ''}|${outline.outlineHistorical}|${outline.outlineFingerprint}|${outline.outlineItems.length ? 'items' : outline.outlineStatus}`;
+      const fingerprint = `${getLocale()}|${outline.outlineContext?.sessionId || ''}|${outline.outlineContext?.assistantMessageId || ''}|${outline.outlinePinnedTurnKey}|${outline.outlineFingerprint}|${outline.outlineItems.length ? 'items' : outline.outlineStatus}`;
       if (rendered !== fingerprint) {
-        const scroll = body.scrollTop;
+        const reply = outline.outlineContext?.assistantMessageId || '';
+        const scroll = reply === renderedReply ? body.scrollTop : 0;
+        renderedReply = reply;
         body.innerHTML = outlineHtml(outline);
         attachOutlineEvents(body, (command, data) => {
           if (command === 'outline-jump') controller.outlineJumpTo(data.id);
@@ -214,6 +217,7 @@ if (
       IS_POPOUT: false,
       isCurrentRuntime: () => active,
       outlineEnabled: () => active && enabled,
+      canFollowReading: () => !container.hidden && !modelPanel.active(),
       decorateReplyButton: (button) => {
         button.style.cssText =
           'min-width:28px;min-height:28px;display:inline-flex;align-items:center;justify-content:center';
@@ -288,6 +292,7 @@ if (
         turns,
         busy,
         speakersByTurn,
+        root,
       );
       trackStreaming(busy ? latest.assistantNode : null, stop || null, rows, latest?.turnKey);
       if (container.hidden || modelPanel.active()) return;
@@ -444,6 +449,7 @@ if (
         session,
         open: !container.hidden && !modelPanel.active(),
         selected: outline.outlineSelectedTurnKey,
+        pinned: outline.outlinePinnedTurnKey,
         scroll: body.scrollTop,
       }),
       destroy() {
@@ -479,6 +485,7 @@ if (
     host.__palbooChatOutline = api;
     if (previous?.session === session && previous.open) {
       outline.outlineSelectedTurnKey = previous.selected || '';
+      outline.outlinePinnedTurnKey = previous.pinned ?? previous.selected ?? '';
       outline.outlineHistorical = Boolean(previous.selected);
       document.body.append(container);
       container.hidden = false;

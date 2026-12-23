@@ -131,6 +131,7 @@ test(
       '-target',
       'arm64-apple-macosx14.0',
       join(root, 'scripts/lifecycle-notice.swift'),
+      join(root, 'scripts/workbench-menu.swift'),
       launcher,
       '-o',
       join(app, 'Contents/MacOS/PalbooLauncher'),

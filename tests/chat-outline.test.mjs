@@ -334,7 +334,7 @@ test('Chat uses the native copy/read row, bilingual labels, theme, keyboard, and
   await button.focus();
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => window.__palbooChatOutline.status().items === 24);
-  assert.equal(await page.locator(`${surface} [data-outline-latest]`).count(), 0);
+  await page.locator(surface).getByRole('button', { name: 'Resume auto-follow' }).waitFor();
   await page.keyboard.press('Escape');
   assert.equal(await page.locator(surface).isVisible(), false);
   await page.evaluate(() => {
@@ -419,10 +419,53 @@ for (const historical of [false, true])
     );
     await jumpToFourthSection(page, historical ? 'z-old' : 'a-latest');
     if (historical) {
+      await page.locator('.thread-scroll-container').evaluate((root) => {
+        root.scrollTop = root.scrollHeight;
+      });
       await page.locator(`${surface} [data-outline-latest]`).click();
       await page.waitForFunction(() => !window.__palbooChatOutline.status().historical);
     }
   });
+
+test('Chat follows a settled reply, gives manual selection priority and resets on navigation', async (t) => {
+  const page = await setup(t);
+  await openLatest(page);
+  const resume = page.locator(surface).getByRole('button', { name: 'Resume auto-follow' });
+  const scroll = (end) =>
+    page.locator('.thread-scroll-container').evaluate((root, end) => {
+      root.scrollTop = end ? root.scrollHeight : 0;
+    }, end);
+  const first = page.locator(items).first();
+  const expectTitle = (prefix) =>
+    page
+      .locator(surface)
+      .getByRole('button', { name: prefix + ' section 1', exact: true })
+      .waitFor();
+  await scroll(false);
+  await page.waitForTimeout(300);
+  assert.equal(await first.getAttribute('aria-label'), 'Latest section 1');
+  await resume.click();
+  await expectTitle('Historical');
+  assert.equal(await resume.count(), 0);
+  await scroll(true);
+  await expectTitle('Latest');
+  await scroll(false);
+  await expectTitle('Historical');
+  await page.locator('[data-palboo-outline-reply="z-old"]').evaluate((button) => button.click());
+  await resume.waitFor();
+  await scroll(true);
+  await page.waitForTimeout(300);
+  assert.equal(await first.getAttribute('aria-label'), 'Historical section 1');
+  await page.evaluate(
+    (turn) => {
+      history.pushState({}, '', '/c/other');
+      document.querySelector('.thread-scroll-container').innerHTML = turn;
+    },
+    reply('b-latest', 'Other'),
+  );
+  await expectTitle('Other');
+  assert.equal(await resume.count(), 0);
+});
 
 test('Chat rejects stale navigation after answer edits or route changes; duplicates never get controls', async (t) => {
   const page = await setup(t);
@@ -1273,6 +1316,8 @@ test('Chat lease expiry removes the runtime and controls with an isolated virtua
 test('Chat rejects old row identities for an identical new answer and respects reduced motion', async (t) => {
   const page = await setup(t);
   await openLatest(page);
+  await page.locator(surface).getByRole('button', { name: 'Resume auto-follow' }).click();
+  await page.locator(`${surface} [data-outline-latest]`).waitFor({ state: 'detached' });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.evaluate(() => {
     const root = document.querySelector('[data-palboo-chat-outline]').shadowRoot;

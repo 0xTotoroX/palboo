@@ -157,7 +157,6 @@ const ids = [
   'prompt',
   'model',
   'board',
-  'task-progress',
   'agent-delegation',
   'git-history',
   'sites',
@@ -746,7 +745,6 @@ const names = [
   '提示词优化',
   '模型切换',
   '任务清单',
-  '长任务进度',
   'Agent 委派',
   'Git',
   '阅读与网页',
@@ -944,7 +942,7 @@ test('one settings-based preview and the settings-ordered tabs replace the combi
       0,
     );
     assert.equal(await page.locator('.feature-panel:not([aria-hidden="true"])').count(), 1);
-    assert.equal(await page.locator('[data-settings-feature]').count(), 7);
+    assert.equal(await page.locator('[data-settings-feature]').count(), 6);
     await select(page, 'agent-delegation');
     const delegation = panel(page, 'agent-delegation');
     await delegation.getByRole('heading', { name: '本机 Agent' }).waitFor();
@@ -1341,8 +1339,7 @@ test('the real task board can edit and create tasks without leaving the shared f
       assert.equal(await list.locator('[data-list-task]').count(), 3);
       assert.equal(await list.locator('[data-level="3"]').count(), 1);
     }
-    await board.getByText('整理三个代表作品', { exact: true }).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: /详情/ }).click();
+    await board.getByText('整理三个代表作品', { exact: true }).dblclick();
     await board.getByRole('textbox', { name: '标题', exact: true }).fill('整理作品与截图');
     await board.getByRole('button', { name: '保存', exact: true }).click();
     await board.locator('.task-list-title').filter({ hasText: '整理作品与截图' }).waitFor();
@@ -1376,6 +1373,18 @@ test('shared model choices and Bot messages remain interactive', async () => {
     await select(page, 'model');
     const model = panel(page, 'model');
     assert.equal(await model.locator('.model-row').count(), 4);
+    const persistent = model.locator(
+      '.model-choices [data-model="example-a"][data-reasoning="persistent"]',
+    );
+    await persistent.click();
+    assert.equal(await persistent.getAttribute('aria-pressed'), 'true');
+    await persistent.click();
+    assert.equal(
+      await model
+        .locator('[data-model="example-a"][data-reasoning="medium"]')
+        .getAttribute('aria-pressed'),
+      'true',
+    );
     for (const level of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
       assert.ok(await model.locator(`[data-reasoning="${level}"]`).count(), level);
     assert.doesNotMatch(await model.innerText(), /示例模型|均为示例|上次测速/);
@@ -1385,7 +1394,8 @@ test('shared model choices and Bot messages remain interactive', async () => {
       const presets = [...root.querySelectorAll('.model-preset-choice')].map((el) => ({
         text: el.textContent.trim(),
         rect: el.getBoundingClientRect().toJSON(),
-        hasUltraIcon: !!el.querySelector('[data-icon="bolt-ultrafast"]'),
+        title: el.title,
+        hasExtra: !!el.querySelector('svg, .model-preset-reasoning'),
       }));
       return { fav: fav.toJSON(), presets };
     });
@@ -1394,10 +1404,12 @@ test('shared model choices and Bot messages remain interactive', async () => {
       modelLayout.presets.every((p) => p.rect.bottom <= modelLayout.fav.top + 1),
       `presets stay above the matrix on initial load: ${JSON.stringify(modelLayout)}`,
     );
-    assert.ok(
-      modelLayout.presets.some((p) => p.hasUltraIcon),
-      'Ultra Fast preset renders its double-lightning icon',
+    assert.deepEqual(
+      modelLayout.presets.map((p) => p.text),
+      ['写作', '深入分析', '编码', '极速'],
     );
+    assert.ok(modelLayout.presets.every((p) => !p.hasExtra));
+    assert.match(modelLayout.presets[3].title, /Low · 超快/);
     // All 12 models remain available inside the catalog picker.
     await model.getByRole('button', { name: '所有模型', exact: true }).click();
     assert.equal(await model.locator('.model-tile').count(), 12);
@@ -1614,9 +1626,9 @@ test('language changes translate sample labels while preserving model selection,
     await model.getByRole('button', { name: '编辑预设', exact: true }).click();
     await page.locator('.site-language').click();
     await select(page, 'model');
-    assert.match(
+    assert.equal(
       await model.locator('.model-preset-tag .model-preset-choice').first().innerText(),
-      /我的保留预设/,
+      '我的保留预设',
     );
     assert.match(
       await model.locator('.model-preset-tag .model-preset-choice').nth(1).innerText(),

@@ -1,5 +1,5 @@
 // [INPUT]: Tao/Wry、Runtime、Preferences、Palboo.app 身份、共享 native_backdrop 与 AppKit 手势。
-// [OUTPUT]: 原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、共用可逆路径的跨屏往返/中断恢复、页面重载后的呈现确认与旧交接清理、收回确认后直接退出、双向短过渡回退及同帧缩放。
+// [OUTPUT]: Dock 和状态栏显隐回执、预加载时由原生等待租约和草稿并唤醒当前文档，呈现后才接入 Dock，隔离测试读回首帧、隐藏时唤醒换位、不抢键盘的后台验收、原生红黄绿、当前桌面最大化/恢复、Palboo 应用身份、旧全屏置顶恢复、按实际工作台边界跨屏往返/中断恢复、随末段帧触发一次工作台落位、页面重载后的呈现确认与旧交接清理、收回确认后直接退出、双向短过渡回退及同帧缩放。
 // [POS]: 窗口子进程实现；原生最小宽度包含 320pt 内容与 24pt 外框，系统管理最小化/放大/全屏，关闭沿用收回，普通几何独立于临时窗口状态。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -15,7 +15,7 @@ use tao::{
     dpi::{LogicalSize, PhysicalPosition},
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
-    platform::macos::WindowBuilderExtMacOS,
+    platform::macos::{ActivationPolicy, EventLoopWindowTargetExtMacOS, WindowBuilderExtMacOS},
     window::{Window, WindowBuilder},
 };
 use wry::WebViewBuilder;
@@ -38,6 +38,30 @@ impl Pose {
     fn meets_window_minimum(&self) -> bool {
         self.width >= MIN_WINDOW_WIDTH && self.height >= MIN_WINDOW_HEIGHT
     }
+
+    // A 240pt sidebar is a valid animation endpoint, not a new window preference.
+    fn window_size(self) -> Self {
+        let width = self.width.max(MIN_WINDOW_WIDTH);
+        let height = self.height.max(MIN_WINDOW_HEIGHT);
+        Self {
+            x: self.x + self.width - width,
+            y: self.y + self.height - height,
+            width,
+            height,
+            ..self
+        }
+    }
+
+    fn same_rect(self, other: Self) -> bool {
+        [
+            self.x - other.x,
+            self.y - other.y,
+            self.width - other.width,
+            self.height - other.height,
+        ]
+        .iter()
+        .all(|delta| delta.abs() < 1.)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -58,10 +82,17 @@ impl WindowPath {
     // q=0 是聊天内，q=1 是桌面。普通窗口和开发网格只负责绘制，同一 q 始终对应同一帧。
     fn sample(self, q: f64) -> (Pose, [f64; 2]) {
         let q = q.clamp(0., 1.);
-        let eased = q.powi(3);
+        // Both ends come to rest. Preserve the shared path when reversing mid-flight.
+        let eased = q * q * (3. - 2. * q);
         let mix = |a, b| a + (b - a) * eased;
+        let dx = self.source.x + self.source.width / 2. - self.desktop.x - self.desktop.width / 2.;
+        let dy =
+            -(self.source.y + self.source.height / 2. - self.desktop.y - self.desktop.height / 2.);
+        // A near-stationary resize should not bow or pinch in an arbitrary
+        // direction. Build up the arc over half the shorter window span.
+        let span = self.desktop.width.min(self.desktop.height).max(1.);
         let arc = if self.spatial {
-            (std::f64::consts::PI * q).sin()
+            (std::f64::consts::PI * eased).sin() * (2. * dx.hypot(dy) / span).min(1.)
         } else {
             0.
         };
@@ -77,10 +108,7 @@ impl WindowPath {
                 self.source.alpha + (self.desktop.alpha - self.source.alpha) * q
             },
         };
-        let strength = 0.74 * arc.powi(2);
-        let dx = self.source.x + self.source.width / 2. - self.desktop.x - self.desktop.width / 2.;
-        let dy =
-            -(self.source.y + self.source.height / 2. - self.desktop.y - self.desktop.height / 2.);
+        let strength = 0.42 * arc.powi(2);
         let bend = if dx.abs() > dy.abs() {
             [strength * dx.signum(), 0.]
         } else {
@@ -102,6 +130,7 @@ struct WindowTransition {
     start_q: f64,
     end_q: f64,
     last_q: f64,
+    landing_pending: bool,
 }
 
 impl WindowTransition {
@@ -146,6 +175,24 @@ impl WindowTransition {
         let (pose, finished) = self.value(now);
         (pose, finished, self.bend(now))
     }
+    fn with_landing(mut self, enabled: bool) -> Self {
+        self.landing_pending = enabled;
+        self
+    }
+    // 跟随实际画出的帧，慢帧、短路径或中途折返都不按点击时间猜落点。
+    fn take_landing(&mut self) -> bool {
+        if !self.landing_pending {
+            return false;
+        }
+        let remaining = self
+            .duration
+            .saturating_sub(self.last_frame.duration_since(self.started));
+        if remaining > (self.duration / 3).min(std::time::Duration::from_millis(70)) {
+            return false;
+        }
+        self.landing_pending = false;
+        matches!(self.motion, Motion::Enter | Motion::Return)
+    }
     fn reverse(self, motion: Motion) -> Self {
         let mut next = Self::new(self.from, self.to, motion, self.spatial);
         next.path = self.path;
@@ -157,10 +204,47 @@ impl WindowTransition {
             .mul_f64((next.end_q - next.start_q).abs().max(0.001));
         next
     }
+    // Reuse the original curve only if the requested endpoint still matches.
+    // The other embedded placement can be chosen during entry, and the host
+    // can move between monitors before the user reverses.
+    fn returning(active: Option<Self>, from: Pose, target: Option<Pose>) -> Self {
+        if let Some(previous) = active
+            && let Some(path) = previous.path
+            && matches!(previous.motion, Motion::Enter | Motion::Recover)
+            && match target {
+                Some(destination) => path.spatial && path.source.same_rect(destination),
+                None => !path.spatial,
+            }
+        {
+            return previous.reverse(Motion::Return);
+        }
+        Self::new(
+            from,
+            target.unwrap_or(Pose {
+                scale: 0.98,
+                alpha: 0.,
+                ..from
+            }),
+            Motion::Return,
+            target.is_some(),
+        )
+    }
+
+    fn recovering(active: Option<Self>, from: Pose, desktop: Pose) -> Self {
+        if let Some(previous) = active
+            && let Some(path) = previous.path
+        {
+            if path.desktop.same_rect(desktop) {
+                return previous.reverse(Motion::Recover);
+            }
+            return Self::new(from, desktop, Motion::Recover, path.spatial);
+        }
+        Self::new(from, desktop, Motion::Recover, false)
+    }
     fn new(from: Pose, to: Pose, motion: Motion, spatial: bool) -> Self {
         let ms = match (motion, spatial) {
-            (Motion::Enter, true) => 320,
-            (Motion::Return, true) => 160,
+            (Motion::Enter, true) => 260,
+            (Motion::Return, true) => 220,
             (Motion::Return, false) => 90,
             (Motion::Recover, true) => 260,
             (Motion::Close, _) => 90,
@@ -185,6 +269,7 @@ impl WindowTransition {
             start_q: if returning { 1. } else { 0. },
             end_q: if returning { 0. } else { 1. },
             last_q: if returning { 1. } else { 0. },
+            landing_pending: false,
         }
     }
 }
@@ -397,6 +482,15 @@ mod macos {
         let native = native_window(window);
         CATransaction::begin();
         CATransaction::setDisableActions(true);
+        // Permit an exact match to a narrow dock only for the animated frames.
+        // Restore normal constraints before the window accepts user input.
+        let minimum = NSSize::new(
+            pose.width.min(MIN_WINDOW_WIDTH),
+            pose.height.min(MIN_WINDOW_HEIGHT),
+        );
+        if native.minSize() != minimum {
+            native.setMinSize(minimum);
+        }
         let frame = NSRect::new(
             NSPoint::new(pose.x, pose.y),
             NSSize::new(pose.width, pose.height),
@@ -449,36 +543,50 @@ mod macos {
         )
     }
 
-    pub fn anchor_pose(window: &Window, value: &Value) -> Option<super::Pose> {
+    pub fn desktop_destination(window: &Window, mut pose: super::Pose) -> super::Pose {
+        // The saved workspace size may arrive after the initial panel size.
+        // Constrain the origin in AppKit points without changing the saved size.
+        if let Some(screen) = native_window(window).screen() {
+            let bounds = screen.visibleFrame();
+            let x = bounds.origin.x;
+            let y = bounds.origin.y;
+            pose.x = pose.x.clamp(x, (x + bounds.size.width - pose.width).max(x));
+            let top = y + bounds.size.height - pose.height;
+            pose.y = pose.y.clamp(y.min(top), top);
+        }
+        pose
+    }
+
+    pub(super) fn anchor_rect(value: &Value, primary_height: f64) -> Option<NSRect> {
         let x = value["x"].as_f64()?;
         let top = value["y"].as_f64()?;
         let width = value["width"].as_f64()?;
         let height = value["height"].as_f64()?;
-        if ![x, top, width, height].iter().all(|n| n.is_finite())
-            || !(24. ..=640.).contains(&width)
-            || !(20. ..=720.).contains(&height)
-        {
+        if ![x, top, width, height].iter().all(|n| n.is_finite()) || width < 24. || height < 20. {
             return None;
         }
+        Some(NSRect::new(
+            NSPoint::new(x, primary_height - top - height),
+            NSSize::new(width, height),
+        ))
+    }
+
+    pub fn anchor_pose(window: &Window, value: &Value) -> Option<super::Pose> {
         let mtm = MainThreadMarker::new()?;
         let screens = NSScreen::screens(mtm);
         let primary = screens.firstObject()?.frame();
-        let y = primary.size.height - top - height;
+        let rect = anchor_rect(value, primary.size.height)?;
         let frame = native_window(window).frame();
         let frames: Vec<_> = screens.iter().map(|s| s.frame()).collect();
-        if !anchor_on_displays(
-            &frames,
-            NSRect::new(NSPoint::new(x, y), NSSize::new(width, height)),
-            frame,
-        ) {
+        if !anchor_on_displays(&frames, rect, frame) {
             return None;
         }
         Some(super::Pose {
-            x: x - 12.,
-            y: y - 12.,
-            width: width + 24.,
-            height: height + 24.,
-            scale: 0.98,
+            x: rect.origin.x - 12.,
+            y: rect.origin.y - 12.,
+            width: rect.size.width + 24.,
+            height: rect.size.height + 24.,
+            scale: 1.,
             alpha: 1.,
         })
     }
@@ -609,6 +717,128 @@ fn publish_window_controls(
     let _ = webview.evaluate_script(&format!("window.__buddyWindowControls?.update({state});"));
 }
 
+// Dock 重新激活后台窗口时，AppKit 可能先发 Focused 再发 Reopen。
+// 只有在点击之前已经稳定处于前台的工作台才应收起。
+fn dock_should_hide(
+    visible: bool,
+    minimized: bool,
+    focused_for: Option<std::time::Duration>,
+) -> bool {
+    visible
+        && !minimized
+        && focused_for.is_some_and(|age| age >= std::time::Duration::from_millis(180))
+}
+
+// 空壳不出现在 Dock 或应用切换器。源码直接启动的窗口始终保持辅助应用身份。
+fn activation_policy(bundled: bool, warming: bool) -> ActivationPolicy {
+    if bundled && !warming {
+        ActivationPolicy::Regular
+    } else {
+        ActivationPolicy::Accessory
+    }
+}
+fn accepts_reopen(main: bool, ready: bool) -> bool {
+    !main || ready
+}
+
+#[derive(Clone, Default)]
+struct DisplayReceipt {
+    standby_page: u64,
+    ready: bool,
+    visible: bool,
+    ack: Option<String>,
+}
+
+// 在窗口主线程之外等待显隐命令，窗口被隐藏或最小化后仍然可以响应。
+// 租约与进程号同时匹配才会收到命令，窗口确认实际状态后再提交回执。
+fn watch_display(
+    runtime: Runtime,
+    lease: String,
+    proxy: tao::event_loop::EventLoopProxy<Value>,
+    legacy: bool,
+) -> tokio::sync::watch::Sender<DisplayReceipt> {
+    use std::time::Duration;
+    let (tx, mut updates) = tokio::sync::watch::channel(DisplayReceipt::default());
+    tokio::spawn(async move {
+        let api = runtime.api(crate::config::local_client());
+        let mut placement_revision = 0_u64;
+        let mut approved_page = 0;
+        loop {
+            let receipt = updates.borrow_and_update().clone();
+            if receipt.standby_page != approved_page {
+                // 接管不依赖隐藏网页的网络回调。只有后台确认当前进程和全部草稿才唤醒页面。
+                let body = json!({"op":"main-await","lease":lease,"pid":std::process::id()});
+                let result = api
+                    .request_with_timeout("features", Some(body), Some(Duration::from_secs(24)))
+                    .await;
+                if let Err(error) = result {
+                    // 菜单反复续期可超过单次 HTTP 等待，租约有效期仍由后台决定。
+                    if error
+                        .downcast_ref::<reqwest::Error>()
+                        .is_some_and(|e| e.is_timeout())
+                    {
+                        continue;
+                    }
+                    let _ = proxy.send_event(json!({"kind":"close"}));
+                    return;
+                }
+                approved_page = receipt.standby_page;
+                if proxy
+                    .send_event(json!({"kind":"standby-approved","page":approved_page}))
+                    .is_err()
+                {
+                    return;
+                }
+                continue;
+            }
+            if !receipt.ready {
+                if updates.changed().await.is_err() {
+                    return;
+                }
+                continue;
+            }
+            let body = json!({"op":"main-display","legacy":legacy,"pid":std::process::id(),"lease":lease,
+                "visible":receipt.visible,"visibilityAck":receipt.ack,"placementRevision":placement_revision});
+            let result = tokio::select! {
+                change = updates.changed() => {
+                    if change.is_err() { return; }
+                    continue;
+                },
+                result = api.request_with_timeout("features", Some(body), Some(Duration::from_secs(24))) => result,
+            };
+            match result {
+                Ok(command) => {
+                    if let Some(revision) = command["refreshPlacement"].as_u64() {
+                        if proxy
+                            .send_event(json!({"kind":"refresh-placement"}))
+                            .is_err()
+                        {
+                            return;
+                        }
+                        placement_revision = revision;
+                        continue;
+                    }
+                    let (Some(id), Some(visible)) =
+                        (command["id"].as_str(), command["visible"].as_bool())
+                    else {
+                        continue;
+                    };
+                    let event =
+                        json!({"kind":if visible {"reveal"} else {"hide"}, "visibilityId":id});
+                    if proxy.send_event(event).is_err() {
+                        return;
+                    }
+                    if updates.changed().await.is_err() {
+                        return;
+                    }
+                }
+                Err(_) => tokio::time::sleep(Duration::from_millis(250)).await,
+            }
+        }
+    });
+    tx
+}
+
 // 独立子进程在主线程运行系统窗口；后台退出会回收它。
 pub fn run(paths: &Paths, lease: &str, activate: bool) -> Result<()> {
     run_surface(paths, lease, activate, None)
@@ -623,14 +853,19 @@ pub fn run_surface(
     crate::panel::require_popout(crate::panel::popout_supported())?;
     let runtime = Runtime::read(paths)?;
     let prefs = Preferences::read(paths);
+    // 只有无真实输入的功能验收使用后台窗口。正常工作台仍按用户操作取得焦点。
+    let background_probe = cfg!(debug_assertions)
+        && feature == Some("main")
+        && crate::brand::env("PALBOO_PANEL_TEST").as_deref() == Ok("1");
+    let bundled = macos::bundled_application();
+    let warming = feature == Some("main") && lease.starts_with("warm-");
     let mut event_loop = EventLoopBuilder::<Value>::with_user_event().build();
     {
-        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
-        event_loop.set_activation_policy(if macos::bundled_application() {
-            ActivationPolicy::Regular
-        } else {
-            ActivationPolicy::Accessory
-        });
+        use tao::platform::macos::EventLoopExtMacOS;
+        if background_probe || warming {
+            event_loop.set_activate_ignoring_other_apps(false);
+        }
+        event_loop.set_activation_policy(activation_policy(bundled, warming));
     }
     crate::window_process::ready()?;
     let size = (
@@ -651,7 +886,8 @@ pub fn run_surface(
         .with_transparent(true)
         .with_focused(false)
         .with_visible(false)
-        .with_always_on_top(prefs.always_on_top)
+        .with_focusable(!background_probe)
+        .with_always_on_top(prefs.always_on_top && !background_probe)
         .with_inner_size(LogicalSize::new(size.0, size.1))
         .with_min_inner_size(LogicalSize::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT))
         .build(&event_loop)?;
@@ -663,6 +899,9 @@ pub fn run_surface(
         // 置顶只改变层级；主窗口仍归属单个桌面，并可在调度中心拖到其他桌面。
         // 不沿用非普通层级默认的 Transient，也不使用贴边窗口的跨桌面策略。
         let native = macos::native_window(&window);
+        if background_probe {
+            native.setIgnoresMouseEvents(true);
+        }
         let behavior = native.collectionBehavior()
             & !(NSWindowCollectionBehavior::Transient
                 | NSWindowCollectionBehavior::Stationary
@@ -720,6 +959,7 @@ pub fn run_surface(
         .with_ipc_handler(move |request| {
             if request.body().len() <= 8192
                 && let Ok(value) = serde_json::from_str::<Value>(request.body())
+                && value["kind"] != "standby-approved"
             {
                 let _ = proxy.send_event(value);
             }
@@ -731,13 +971,18 @@ pub fn run_surface(
             "window.__buddyNativeSurface = true; window.__buddyNativeChrome = true; window.__companionNativeMotion = true; window.__companionNativeBackdrop = true; window.__companionNativeGlass = {};",
             macos::glass_available()
         ));
+    let builder = if warming {
+        builder.with_initialization_script("window.__palbooNativeStandby = true;")
+    } else {
+        builder
+    };
     let webview = builder.build(&window)?;
 
     let mut gesture: Option<macos::Gesture> = None;
     let backdrop = macos::Backdrop::new(&window);
     let window_chrome = window_chrome::WindowChrome::install(
         macos::native_window(&window),
-        prefs.always_on_top,
+        prefs.always_on_top && !background_probe,
         event_loop.create_proxy(),
     );
     let mut reported_glass_style = None;
@@ -762,15 +1007,65 @@ pub fn run_surface(
     let mut return_after_fullscreen = false;
     let mut deferred_return: Option<Value> = None;
     let event_loop_proxy = event_loop.create_proxy();
+    let display = watch_display(
+        runtime,
+        lease.to_owned(),
+        event_loop.create_proxy(),
+        feature.is_none(),
+    );
+    let mut display_ready = false;
+    let show_window = move |window: &Window, visible: bool, focus: bool| {
+        if background_probe && visible {
+            // Tao 的 set_visible(true) 同时让窗口成为键盘输入目标。
+            macos::native_window(window).orderBack(None);
+        } else {
+            window.set_visible(visible);
+            if focus && visible {
+                window.set_focus();
+            }
+        }
+    };
     let mut window_hidden = true;
     let mut scope_hidden = false;
-    event_loop.run(move |event, _, control| {
+    let mut focused_since = None::<std::time::Instant>;
+    let main_window = feature == Some("main");
+    let workspace_move = move |message: &Value| {
+        main_window && matches!(message["placement"].as_str(), Some("overlay" | "sidebar"))
+    };
+    #[cfg(debug_assertions)]
+    let probe_path = background_probe.then(|| {
+        paths
+            .root
+            .join(format!("pickup-{}.json", std::process::id()))
+    });
+    event_loop.run(move |event, event_target, control| {
         *control = ControlFlow::Wait;
+        let mut visibility_ack = None;
         match event {
-            Event::Reopen { .. } => {
-                let _ = event_loop_proxy.send_event(json!({"kind":"reveal"}));
+            Event::Reopen { has_visible_windows, .. } if controls_enabled && !scope_hidden && accepts_reopen(main_window, display_ready) => {
+                let hide = dock_should_hide(
+                    has_visible_windows && !window_hidden && window.is_visible(),
+                    window.is_minimized(),
+                    focused_since.filter(|_|window.is_focused()).map(|since|since.elapsed())
+                );
+                let _ = event_loop_proxy.send_event(json!({"kind":if hide {"hide"} else {"reveal"}}));
             }
-            Event::UserEvent(message) => match message["kind"].as_str().unwrap_or_default() {
+            Event::WindowEvent { event:WindowEvent::Focused(focused), .. } => {
+                focused_since = focused.then(std::time::Instant::now);
+            }
+            Event::UserEvent(message) => {
+                let kind = message["kind"].as_str().unwrap_or_default();
+                #[cfg(debug_assertions)]
+                let before = if background_probe && kind == "show" {
+                    Some(macos::native_controls(&window,&window_chrome)["activationPolicy"].clone())
+                } else { None };
+                if !display_ready && matches!(kind, "show" | "prepare-hidden") {
+                    if warming && bundled {
+                        event_target.set_activation_policy_at_runtime(activation_policy(bundled,false));
+                    }
+                    display_ready = true;
+                }
+                match kind {
                 "backdrop" => {
                     backdrop.update(&window, &message);
                     window_chrome.keep_fullscreen_buttons_above_content();
@@ -787,7 +1082,7 @@ pub fn run_surface(
                     let hidden = message["value"] == false;
                     if scope_hidden != hidden {
                         scope_hidden = hidden;
-                        window.set_visible(!scope_hidden && !window_hidden);
+                        show_window(&window, !scope_hidden && !window_hidden, false);
                     }
                 }
                 "window-state" => publish_window_controls(&webview, &window, &window_chrome, normal_window_pose, window_hidden),
@@ -801,7 +1096,25 @@ pub fn run_surface(
                     let untouched = window_chrome.probe_foreign_window();
                     let _ = webview.evaluate_script(&format!("window.__companionForeignWindowUntouched = {untouched};"));
                 }
+                "standby-loaded" if warming => {
+                    if let Some(page) = message["page"].as_u64().filter(|page| *page > 0) {
+                        display.send_modify(|state| state.standby_page = page);
+                    }
+                }
+                "standby-approved" if warming => {
+                    let page = display.borrow().standby_page;
+                    if page != 0 && message["page"] == page {
+                        let _ = webview.evaluate_script(&format!(
+                            "window.dispatchEvent(new Event('palboo-standby-approved-{page}'))"
+                        ));
+                    }
+                }
+                "prepare-hidden" => {},
+                "refresh-placement" => {
+                    let _ = webview.evaluate_script("window.__companionPopout?.refreshPlacement?.()");
+                }
                 "hide" => {
+                    visibility_ack = message["visibilityId"].as_str().map(str::to_owned);
                     if window_transition.is_none() && gesture.is_none() {
                         window.set_visible(false);
                         window_hidden = true;
@@ -861,13 +1174,17 @@ pub fn run_surface(
                     }
                 }
                 "reveal" => {
+                    visibility_ack = message["visibilityId"].as_str().map(str::to_owned);
+                    if window_hidden && window_transition.is_none() {
+                        macos::set_window_alpha(&window, 1.);
+                    }
                     window.set_minimized(false);
-                    window.set_visible(!scope_hidden);
-                    if !scope_hidden { window.set_focus(); }
+                    show_window(&window, !scope_hidden, true);
                     window_hidden = false;
                     publish_window_controls(&webview, &window, &window_chrome, normal_window_pose, window_hidden);
                 }
                 "show" => {
+                    let workbench_move = workspace_move(&message);
                     // 页面重载会替换 JS 回调；重新确认呈现，并退掉旧页面未完成的交接。
                     // 返回途中的 frame 可能已缩向入口，桌面终点仍取原来的普通窗口位置。
                     let mut target = return_origin.take()
@@ -882,8 +1199,11 @@ pub fn run_surface(
                     if let Some(warp) = &mut warp { warp.reset(); }
                     target.alpha = 1.;
                     target.scale = 1.;
+                    if main_window {
+                        target = macos::desktop_destination(&window, target.window_size());
+                    }
                     let mut anchor = macos::anchor_pose(&window, &message["anchor"])
-                        .filter(|p| p.meets_window_minimum() || warp.as_ref().is_some_and(|w| w.available()));
+                        .filter(|p| workbench_move || p.meets_window_minimum() || warp.as_ref().is_some_and(|w| w.available()));
                     let mut from = anchor.unwrap_or(target);
                     from.alpha = if anchor.is_some() { 1. } else { 0. };
                     if anchor.is_none() { from.scale = 0.98; }
@@ -899,24 +1219,34 @@ pub fn run_surface(
                         }
                     }
                     if !genie_entry {
-                        if anchor.is_some_and(|p| !p.meets_window_minimum()) {
+                        if !workbench_move && anchor.is_some_and(|p| !p.meets_window_minimum()) {
                             anchor = None;
                             from = Pose { scale: 0.98, alpha: 0., ..target };
                         }
                         macos::apply_pose(&window, from, &backdrop);
                     } else { macos::set_window_alpha(&window, from.alpha); }
-                    window.set_visible(!scope_hidden);
+                    #[cfg(debug_assertions)]
+                    if let Some(path) = &probe_path {
+                        // 系统采样器可能错过第一帧。普通窗口回读实际边界，曲面模式记录已提交的网格起点。
+                        let first = if genie_entry { from } else { macos::pose(&window) };
+                        let sample = json!({"before":before,"bundled":bundled,
+                            "after":macos::native_controls(&window,&window_chrome)["activationPolicy"],
+                            "width":first.width,"height":first.height,"x":first.x,"y":first.y,"warp":genie_entry});
+                        let path = path.clone();
+                        tokio::task::spawn_blocking(move || crate::config::write_private(&path, sample.to_string().as_bytes()));
+                    }
+                    show_window(&window, !scope_hidden, activate);
                     window_hidden = false;
                     publish_window_controls(&webview, &window, &window_chrome, normal_window_pose, window_hidden);
-                    if activate && !scope_hidden { window.set_focus(); }
                     if macos::reduce_motion() {
                         presentation_reported = true;
                         let _ = webview.evaluate_script("window.__companionPopout?.presented(); window.__companionPopout?.motionFinished();");
                     } else {
-                        window_transition = Some(WindowTransition::new(from, target, Motion::Enter, anchor.is_some()));
+                        window_transition = Some(WindowTransition::new(from, target, Motion::Enter, anchor.is_some()).with_landing(workbench_move));
                     }
                 }
                 "return" => {
+                    let workbench_move = workspace_move(&message);
                     if window.fullscreen().is_some() {
                         // 收回命令在系统退出全屏后重放，避免移动全屏 Space 中的窗口。
                         window.set_fullscreen(None);
@@ -935,13 +1265,10 @@ pub fn run_surface(
                         let _ = webview.evaluate_script("window.__companionPopout?.returned(true);");
                     } else {
                         let target = macos::anchor_pose(&window, &message["anchor"])
-                            .filter(|p| p.meets_window_minimum() || warp.as_ref().is_some_and(|w| w.available()));
+                            .filter(|p| workbench_move || p.meets_window_minimum() || warp.as_ref().is_some_and(|w| w.available()));
                         // 小入口、无效坐标或私有曲面不可用时，沿入场的短缩放/淡入反向收回。
                         // 动画完成后才交还内容；取消或交接失败仍可从当前帧恢复原窗口。
-                        window_transition = Some(match active {
-                            Some(transition) if matches!(transition.motion, Motion::Enter | Motion::Recover) => transition.reverse(Motion::Return),
-                            _ => WindowTransition::new(from, target.unwrap_or(Pose { scale: 0.98, alpha: 0., ..from }), Motion::Return, target.is_some()),
-                        });
+                        window_transition = Some(WindowTransition::returning(active, from, target).with_landing(workbench_move));
                     }
                 }
                 "cancel-return" => {
@@ -957,8 +1284,9 @@ pub fn run_surface(
                             held_return = None;
                             let _ = webview.evaluate_script("window.__companionPopout?.motionFinished();");
                         } else {
-                            window_transition = Some(window_transition.take().or_else(|| held_return.take())
-                                .map_or_else(|| WindowTransition::new(from, target, Motion::Recover, false), |transition| transition.reverse(Motion::Recover)));
+                            window_transition = Some(WindowTransition::recovering(
+                                window_transition.take().or_else(|| held_return.take()), from, target,
+                            ));
                         }
                     }
                     let _ = webview.evaluate_script("window.__companionPopout?.returned(false);");
@@ -989,7 +1317,7 @@ pub fn run_surface(
                         return_origin = None;
                     held_return = None;
                         let current = motion_pose.take().unwrap_or_else(|| macos::pose(&window));
-                        macos::apply_pose(&window, Pose { scale: 1., alpha: 1., ..current }, &backdrop);
+                        macos::apply_pose(&window, Pose { scale: 1., alpha: 1., ..current.window_size() }, &backdrop);
                         let _ = webview.evaluate_script("window.__companionPopout?.returned(false); window.__companionPopout?.motionFinished();");
                         if !presentation_reported {
                             presentation_reported = true;
@@ -1002,7 +1330,7 @@ pub fn run_surface(
                         let _ = webview.evaluate_script("window.__companionFloatingPanel?.nativeGestureEnded();");
                     }
                 }
-                "pin" => window_chrome.set_pinned(message["value"] == true),
+                "pin" => window_chrome.set_pinned(message["value"] == true && !background_probe),
                 "position" if macos::maximized(&window) => {}
                 "position" => {
                     if let (Some(x), Some(y)) = (message["x"].as_f64(), message["y"].as_f64()) {
@@ -1033,6 +1361,7 @@ pub fn run_surface(
                     ));
                 }
                 _ => {}
+                }
             },
             Event::WindowEvent {
                 event: WindowEvent::Resized(_),
@@ -1078,6 +1407,18 @@ pub fn run_surface(
             }
         }
         let windowed = !fullscreen_transitioning && !fullscreen;
+        if display_ready {
+            let visible = !window_hidden && !scope_hidden && !last_window_state.1 && window.is_visible();
+            display.send_if_modified(|state| {
+                if state.ready && state.visible == visible && visibility_ack.is_none() {
+                    return false;
+                }
+                state.ready = true;
+                state.visible = visible;
+                if visibility_ack.is_some() { state.ack = visibility_ack; }
+                true
+            });
+        }
         if return_after_fullscreen && windowed {
             return_after_fullscreen = false;
             let _ = webview.evaluate_script("window.__companionPopout?.dock();");
@@ -1123,6 +1464,14 @@ pub fn run_surface(
             if motion == Motion::Enter && !presentation_reported && pose.alpha >= 0.55 {
                 presentation_reported = true;
                 let _ = webview.evaluate_script("window.__companionPopout?.presented();");
+            }
+            if transition.take_landing() && !scope_hidden && !window_hidden && !window.is_minimized() && !macos::reduce_motion() {
+                let script = if motion == Motion::Return {
+                    "window.__companionPopout?.landing?.('return');"
+                } else {
+                    "window.__companionPopout?.landing?.('enter');"
+                };
+                let _ = webview.evaluate_script(script);
             }
             if finished {
                 if motion != Motion::Return || !use_warp {
@@ -1205,6 +1554,182 @@ mod motion_tests {
     use super::*;
 
     #[test]
+    fn only_a_presented_bundled_workspace_can_acquire_a_dock_identity() {
+        assert_eq!(activation_policy(true, true), ActivationPolicy::Accessory);
+        assert_eq!(activation_policy(true, false), ActivationPolicy::Regular);
+        for warm in [false, true] {
+            assert_eq!(activation_policy(false, warm), ActivationPolicy::Accessory);
+        }
+        assert!(!accepts_reopen(true, false));
+        assert!(accepts_reopen(true, true));
+        assert!(accepts_reopen(false, false));
+    }
+
+    #[test]
+    fn workbench_anchors_follow_the_screen_instead_of_the_old_panel_limits() {
+        use objc2_foundation::{NSPoint, NSRect, NSSize};
+        let screen = NSRect::new(NSPoint::new(0., 0.), NSSize::new(2560., 1440.));
+        let target = NSRect::new(NSPoint::new(600., 220.), NSSize::new(864., 644.));
+        for width in [240., 288., 660.86, 1100.] {
+            let rect = macos::anchor_rect(
+                &json!({"x":2544.-width,"y":48.,"width":width,"height":1264.}),
+                1440.,
+            )
+            .unwrap();
+            assert_eq!(rect.origin.y, 128.);
+            assert_eq!(rect.size.width, width);
+            assert!(macos::anchor_on_displays(&[screen], rect, target));
+        }
+        let outside =
+            macos::anchor_rect(&json!({"x":0,"y":0,"width":2561,"height":900}), 1440.).unwrap();
+        assert!(!macos::anchor_on_displays(&[screen], outside, target));
+        for value in [
+            Value::Null,
+            json!({"x":0,"y":0,"width":-1,"height":100}),
+            json!({"x":0,"y":0,"width":900,"height":0}),
+        ] {
+            assert!(macos::anchor_rect(&value, 1440.).is_none());
+        }
+    }
+
+    #[test]
+    fn only_workbench_transfers_signal_landing_once_on_a_displayed_final_frame() {
+        use std::time::Duration;
+        let pose = Pose {
+            x: 0.,
+            y: 0.,
+            scale: 1.,
+            width: 640.,
+            height: 480.,
+            alpha: 1.,
+        };
+        for (motion, spatial, workbench, expected) in [
+            (Motion::Enter, true, true, true),
+            (Motion::Return, true, true, true),
+            (Motion::Enter, false, true, true),
+            (Motion::Return, false, true, true),
+            (Motion::Enter, true, false, false),
+            (Motion::Recover, true, true, false),
+            (Motion::Close, false, true, false),
+        ] {
+            let mut path =
+                WindowTransition::new(pose, pose, motion, spatial).with_landing(workbench);
+            // A blocked first draw must not start the cue from wall time alone.
+            path.frame(path.started + Duration::from_millis(650));
+            assert!(!path.take_landing());
+            let mut leads = vec![];
+            loop {
+                let now = path.last_frame + Duration::from_millis(16);
+                let (_, finished, _) = path.frame(now);
+                if path.take_landing() {
+                    leads.push(
+                        path.duration
+                            .saturating_sub(now.duration_since(path.started)),
+                    );
+                }
+                if finished {
+                    break;
+                }
+            }
+            assert_eq!(leads.len(), usize::from(expected));
+            if let Some(&lead) = leads.first() {
+                let threshold = (path.duration / 3).min(Duration::from_millis(70));
+                assert!(lead <= threshold && lead + Duration::from_millis(16) >= threshold);
+            }
+        }
+    }
+
+    #[test]
+    fn a_redirect_lands_at_the_new_placement_and_cancellation_recovers_the_real_desktop() {
+        let desktop = Pose {
+            x: 1100.,
+            y: 190.,
+            width: 864.,
+            height: 644.,
+            alpha: 1.,
+            scale: 1.,
+        };
+        let sidebar = Pose {
+            x: 1710.,
+            y: 30.,
+            width: 264.,
+            height: 1180.,
+            ..desktop
+        };
+        let overlay = Pose {
+            x: 140.,
+            y: 160.,
+            width: 640.,
+            height: 720.,
+            ..desktop
+        };
+        let interrupted = || {
+            let mut entering = WindowTransition::new(sidebar, desktop, Motion::Enter, true);
+            let time = entering.started + entering.duration.mul_f64(0.45);
+            entering.last_frame = time;
+            let (first, _, _) = entering.frame(time);
+            (entering, first)
+        };
+        let (enter, frame) = interrupted();
+        let back = WindowTransition::returning(Some(enter), frame, Some(sidebar));
+        assert!(back.duration.as_millis() < 220);
+        assert!(back.value(back.started).0.same_rect(frame));
+        assert!(
+            back.value(back.started + back.duration)
+                .0
+                .same_rect(sidebar)
+        );
+        let (enter, frame) = interrupted();
+        let mut redirect = WindowTransition::returning(Some(enter), frame, Some(overlay));
+        assert!(redirect.value(redirect.started).0.same_rect(frame));
+        assert!(
+            redirect
+                .value(redirect.started + redirect.duration)
+                .0
+                .same_rect(overlay)
+        );
+        let time = redirect.started + redirect.duration / 2;
+        redirect.last_frame = time;
+        let (mid, _, _) = redirect.frame(time);
+        let restore = WindowTransition::recovering(Some(redirect), mid, desktop);
+        assert!(restore.value(restore.started).0.same_rect(mid));
+        assert!(
+            restore
+                .value(restore.started + restore.duration)
+                .0
+                .same_rect(desktop)
+        );
+        let restored_size = sidebar.window_size();
+        assert!(restored_size.meets_window_minimum());
+        assert_eq!(
+            restored_size.x + restored_size.width,
+            sidebar.x + sidebar.width
+        );
+        let (still, bend) = WindowPath {
+            source: desktop,
+            desktop,
+            spatial: true,
+        }
+        .sample(0.5);
+        assert!(still.same_rect(desktop));
+        assert_eq!(bend, [0., 0.]);
+    }
+
+    #[test]
+    fn dock_hides_only_a_visible_already_active_desktop_workspace() {
+        let active = Some(std::time::Duration::from_secs(2));
+        assert!(dock_should_hide(true, false, active));
+        assert!(!dock_should_hide(true, true, active));
+        assert!(!dock_should_hide(false, false, active));
+        assert!(!dock_should_hide(true, false, None));
+        assert!(!dock_should_hide(
+            true,
+            false,
+            Some(std::time::Duration::from_millis(12))
+        ));
+    }
+
+    #[test]
     fn legacy_narrow_anchors_do_not_rely_on_native_frame_clamping() {
         let pose = |width, height| Pose {
             x: 0.,
@@ -1275,6 +1800,19 @@ mod motion_tests {
                 Motion::Enter,
                 true,
             );
+            assert_eq!(entering.duration.as_millis(), 260);
+            assert_eq!(returning.duration.as_millis(), 220);
+            let x = |t| {
+                entering
+                    .value(entering.started + entering.duration.mul_f64(t))
+                    .0
+                    .x
+            };
+            assert!((x(0.5) - (source.x + destination.x) / 2.).abs() < 1e-8);
+            // No jump on departure or abrupt high-speed stop at the desktop.
+            let middle = x(0.55) - x(0.45);
+            assert!(x(0.1) - x(0.) < middle / 4.);
+            assert!(x(1.) - x(0.9) < middle / 4.);
             for step in 0..=16 {
                 let t = f64::from(step) / 16.;
                 let enter_time = entering.started + entering.duration.mul_f64(t);
@@ -1396,7 +1934,7 @@ mod motion_tests {
                         );
                         assert_eq!(reversed.bend(reversed.started), bend);
                         if spatial && kind == Motion::Enter && progress == 0.4 {
-                            assert_eq!(reversed.duration.as_millis(), 64);
+                            assert_eq!(reversed.duration.as_millis(), 88);
                         }
                         let end = reversed.started + reversed.duration;
                         reversed.last_frame = end;

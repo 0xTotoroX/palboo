@@ -13,14 +13,12 @@ use std::{
 pub enum Command {
     /// 列出本机来源、配置模块和上次恢复结果
     Status,
-    /// 导出配置；包含密钥时必须提供密码文件（- 表示标准输入）
+    /// 导出配置；可使用密码文件加密（- 表示标准输入）
     Export {
         #[arg(long)]
         output: PathBuf,
         #[arg(long)]
         include_data: bool,
-        #[arg(long)]
-        include_secrets: bool,
         #[arg(long)]
         password_file: Option<PathBuf>,
     },
@@ -90,12 +88,11 @@ pub async fn run(paths: &crate::config::Paths, command: Command) -> Result<()> {
         Command::Export {
             output: file,
             include_data,
-            include_secrets,
             password_file,
         } => {
             ensure!(!file.exists(), "输出文件已存在，请选择新文件");
             output = Some(file);
-            json!({"op":"export","includeData":include_data,"includeSecrets":include_secrets,"password":password(password_file)?})
+            json!({"op":"export","includeData":include_data,"password":password(password_file)?})
         }
         Command::Preview {
             file,
@@ -115,7 +112,7 @@ pub async fn run(paths: &crate::config::Paths, command: Command) -> Result<()> {
             sections: selected,
         } => {
             let selected = sections(selected);
-            json!({"op":"copy","source":source,"target":target,"includeData":selected.iter().any(|s|s=="data"),"includeSecrets":selected.iter().any(|s|s=="secrets"),"sections":selected})
+            json!({"op":"copy","source":source,"target":target,"includeData":selected.iter().any(|s|s=="data"),"sections":selected})
         }
         Command::Apply {
             preview_id,

@@ -251,6 +251,33 @@ for (const tagged of [false, true]) {
     }
   });
 }
+test('a selected browser tab with a pending settings address needs a new submission', async (t) => {
+  const page = await syntheticBrowser(t, () => {
+    const input = window.createAddress('pending-tab');
+    input.value = 'http://127.0.0.1:12345/?settings-tab=pending';
+    const panel = input.parentElement;
+    panel.id = 'pending-panel';
+    panel.setAttribute('role', 'tabpanel');
+    document
+      .querySelector('#new')
+      .insertAdjacentHTML(
+        'beforebegin',
+        '<button role="tab" aria-label="New tab" aria-selected="true" aria-controls="pending-panel" data-tab-id="pending-tab">New tab</button>',
+      );
+  });
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window.openSettingsBrowser('http://127.0.0.1:12345/', { tabKey: 'next' }),
+    ),
+    { status: 'submitted', tabKey: 'next' },
+  );
+  assert.deepEqual(await page.evaluate(() => [window.clicks, window.submits]), [1, 1]);
+  assert.equal(
+    await page.locator('#pending-panel input').inputValue(),
+    'http://127.0.0.1:12345/?settings-tab=pending',
+  );
+});
+
 test('a browser tab named New tab is not the create-tab button', async (t) => {
   const page = await syntheticBrowser(t, () => {
     const existing = document.createElement('button');

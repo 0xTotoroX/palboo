@@ -61,23 +61,6 @@ impl Lease {
         ensure!(self.valid(&version), "功能或模型配置已变化，请求已取消");
         start()
     }
-    pub async fn start<T>(&self, request: impl Future<Output = Result<T>>) -> Result<T> {
-        let mut request = std::pin::pin!(request);
-        let mut started = false;
-        self.run(std::future::poll_fn(|cx| {
-            if started {
-                return request.as_mut().poll(cx);
-            }
-            match self.with_current(|| {
-                started = true;
-                Ok(request.as_mut().poll(cx))
-            }) {
-                Ok(poll) => poll,
-                Err(error) => std::task::Poll::Ready(Err(error)),
-            }
-        }))
-        .await
-    }
     pub async fn run<T>(&self, request: impl Future<Output = Result<T>>) -> Result<T> {
         self.check()?;
         let mut receiver = self.receiver.clone();
@@ -88,26 +71,6 @@ impl Lease {
         }
     }
 }
-pub(crate) async fn send(
-    lease: Option<&Lease>,
-    request: reqwest::RequestBuilder,
-) -> Result<reqwest::Response> {
-    let send = async {
-        request.send().await.map_err(|error| {
-            if error.is_timeout() {
-                anyhow::anyhow!("模型请求超时，请稍后重试")
-            } else {
-                anyhow::anyhow!("模型 API 无法连接")
-            }
-        })
-    };
-    if let Some(lease) = lease {
-        lease.start(send).await
-    } else {
-        send.await
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

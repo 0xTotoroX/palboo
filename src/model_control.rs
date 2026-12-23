@@ -1,5 +1,5 @@
-// [INPUT]: 已连接的 CDP Client、原生宿主模型适配器及独立业务偏好。
-// [OUTPUT]: 设置页共用的宿主可选模型目录、模型状态、可关闭的账号额度投影、当前聊天的串行模型切换、常用、隐藏档位、顺序、分类与预设保存与私有末次操作诊断；关闭功能回收目录/额度读取，呈现交给 features。
+// [INPUT]: 已连接的 CDP Client、原生宿主模型适配器、退出持续模式的显式请求及独立业务偏好。
+// [OUTPUT]: 设置页共用的宿主可选模型目录、模型状态、可关闭的账号额度投影、当前聊天的串行模型切换、常用、隐藏档位、顺序、分类与预设保存与私有末次操作诊断，开发版在收藏、持续入口或隐藏档位变化时通知输入区重读；关闭功能回收目录/额度读取，呈现交给 features。
 // [POS]: 宿主模型控制服务；不读写建议生成配置或工作台的来源/布局。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -83,6 +83,7 @@ pub struct Preferences {
     pub show_usage: bool,
     pub model_column_width: f64,
     pub hidden_reasoning_levels: Vec<String>,
+    pub show_persistent: bool,
     pub pinned: Vec<String>,
     pub pinned_agents: Vec<String>,
     pub agent_organizations: BTreeMap<String, AgentOrganization>,
@@ -101,6 +102,7 @@ impl Default for Preferences {
             show_usage: true,
             model_column_width: 140.,
             hidden_reasoning_levels: vec![],
+            show_persistent: true,
             pinned: vec![],
             pinned_agents: vec![],
             agent_organizations: BTreeMap::new(),
@@ -311,7 +313,7 @@ fn unavailable(message: &str) -> Value {
 
 impl App {
     // 与快切共用已核验的宿主能力目录；不更改当前模型或快切开关。
-    pub async fn codex_model_catalog(&self) -> Result<Vec<String>> {
+    pub async fn codex_model_catalog(&self, allow_menu_refresh: bool) -> Result<Vec<String>> {
         let operation = self.model_control.lock().await.operation.clone();
         let _guard = operation
             .try_lock()
@@ -320,10 +322,12 @@ impl App {
             .desktop_client()
             .await
             .context("尚未连接 Codex；请先在设置中连接宿主")?;
-        let snapshot = client.evaluate_with_timeout(
-            "(async () => { const control = window.__palbooModelControl; if (typeof control?.codexCatalog === 'function') return await control.codexCatalog(); let value = await control?.snapshot(false); if (value && !value.models?.length) value = await control.snapshot(true); return value ?? null; })()".into(),
-            Duration::from_secs(20),
-        ).await?;
+        let snapshot = client
+            .evaluate_with_timeout(
+                format!("window.__palbooModelControl?.codexCatalog({allow_menu_refresh}) ?? null"),
+                Duration::from_secs(20),
+            )
+            .await?;
         anyhow::ensure!(
             self.desktop_client()
                 .await
@@ -331,6 +335,49 @@ impl App {
             "连接已变化，请重新读取模型列表"
         );
         catalog_model_ids(&snapshot)
+    }
+
+    pub(crate) async fn resolve_auxiliary_model(
+        &self,
+        mut model: crate::model::Model,
+        source: Option<&std::sync::Arc<crate::cdp::Client>>,
+        session_id: Option<&str>,
+    ) -> Result<crate::model::Model> {
+        model.ensure_available()?;
+        let client = source.context("尚未连接 Codex，无法确认辅助生成模型")?;
+        let check_source = || async {
+            anyhow::ensure!(
+                self.desktop_client()
+                    .await
+                    .is_some_and(|active| std::sync::Arc::ptr_eq(client, &active)),
+                "来源宿主连接已变化，请重试"
+            );
+            Ok(())
+        };
+        check_source().await?;
+        let selection = model.selection.as_deref().expect("checked above");
+        let id = model.run_request(async {
+            if selection.is_empty() {
+                let operation = self.model_control.lock().await.operation.clone();
+                let _guard = operation.try_lock().context("正在切换模型，请稍后重试")?;
+                let resolved = client.evaluate_with_timeout(
+                    format!("window.__palbooModelControl?.currentCodexModel({}) ?? null", json!(session_id)),
+                    Duration::from_secs(5),
+                ).await?;
+                Ok(resolved.as_str().filter(|id| !id.is_empty()).context(
+                    "无法确认来源会话的当前 Codex 模型。请打开对应 Codex 聊天或在此功能的设置中选择菜单模型。",
+                )?.to_owned())
+            } else {
+                anyhow::ensure!(
+                    self.codex_model_catalog(false).await?.iter().any(|id| id == selection),
+                    "已选模型不在当前 Codex 模型菜单中，请重新选择"
+                );
+                Ok(selection.to_owned())
+            }
+        }).await?;
+        check_source().await?;
+        model.resolved = Some(id);
+        Ok(model)
     }
 
     // Last explicit user operation only: no chat text, identifiers, DOM dump or credentials.
@@ -425,7 +472,14 @@ impl App {
             bail!("聊天来源已过期，请刷新后重试");
         }
         let client = self.desktop_client().await.context("尚未连接 Codex")?;
-        let payload = json!({"source":command["source"],"target":command["target"],"expectedRevision":command["expectedRevision"],"selection":selection,"preserveSpeed":command["preserveSpeed"] == true});
+        let payload = json!({
+            "source": command["source"],
+            "target": command["target"],
+            "expectedRevision": command["expectedRevision"],
+            "selection": selection,
+            "preserveSpeed": command["preserveSpeed"] == true,
+            "exitPersistent": command["exitPersistent"] == true,
+        });
         let response = client
             .evaluate_with_timeout(
                 format!("window.__palbooModelControl.apply({payload})"),
@@ -465,6 +519,62 @@ impl App {
         Ok(envelope)
     }
 
+    #[cfg(debug_assertions)]
+    pub(crate) async fn composer_model_presets(
+        &self,
+        client: &std::sync::Arc<crate::cdp::Client>,
+        input: &Value,
+    ) -> Result<Value> {
+        let op = input["op"].as_str().unwrap_or("");
+        anyhow::ensure!(matches!(op, "read" | "save"), "不支持此收藏操作");
+        let state = self.model_control_state(false).await?;
+        anyhow::ensure!(
+            self.desktop_client()
+                .await
+                .is_some_and(|active| std::sync::Arc::ptr_eq(client, &active)),
+            "宿主连接已变化"
+        );
+        if op == "read" {
+            return Ok(state);
+        }
+        let snapshot = &state["snapshot"];
+        anyhow::ensure!(
+            state["preferences"]["enabled"] == true
+                && state["revision"] == input["revision"]
+                && snapshot["source"] != "chatgpt"
+                && snapshot["status"] == "ready"
+                && snapshot["target"]["id"]
+                    .as_str()
+                    .is_some_and(|id| !id.is_empty())
+                && snapshot["target"]["id"] == input["target"]
+                && snapshot["revision"] == input["expectedRevision"],
+            "收藏来源或修订已变化，请重新打开"
+        );
+        let selection: Selection =
+            serde_json::from_value(snapshot["current"].clone()).context("当前模型配置尚未确认")?;
+        let mut presets: Vec<Preset> =
+            serde_json::from_value(state["preferences"]["presets"].clone())?;
+        if presets.iter().any(|preset| {
+            !preset.catalog_pin
+                && preset.agent.as_deref() == Some("codex")
+                && preset.selection == selection
+        }) {
+            return Ok(state);
+        }
+        presets.push(Preset {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: input["name"].as_str().context("缺少预设名称")?.to_owned(),
+            selection,
+            agent: Some("codex".to_owned()),
+            catalog_pin: false,
+        });
+        self.model_control_preferences(json!({
+            "revision": state["revision"],
+            "patch": {"presets": presets}
+        }))
+        .await
+    }
+
     pub async fn model_control_preferences(&self, request: Value) -> Result<Value> {
         let operation = self.model_control.lock().await.operation.clone();
         let _guard = operation.lock().await;
@@ -477,6 +587,10 @@ impl App {
             bail!("保存预设必须提供当前版本");
         }
         let next = control.preferences.patched(&request["patch"])?;
+        #[cfg(debug_assertions)]
+        let composer_changed = next.presets != control.preferences.presets
+            || next.show_persistent != control.preferences.show_persistent
+            || next.hidden_reasoning_levels != control.preferences.hidden_reasoning_levels;
         let enabled_changed = next.enabled != control.preferences.enabled;
         let enabled = next.enabled;
         write_private(
@@ -491,6 +605,17 @@ impl App {
             self.cancel_model_catalog().await;
         }
         drop(_guard);
+        // 只通知失效。输入区按当前目标重读，不发送预设内容或沿用已过期的快照。
+        #[cfg(debug_assertions)]
+        if enabled && composer_changed {
+            if let Some(client) = self.desktop_client().await {
+                let _ = client
+                    .evaluate(
+                        "window.dispatchEvent(new Event('palboo-model-preferences')); true".into(),
+                    )
+                    .await;
+            }
+        }
         if enabled_changed {
             let presentation = if enabled {
                 Box::pin(self.feature_request(json!({"op":"reveal","id":"model"})))
@@ -618,6 +743,9 @@ mod tests {
             ..Default::default()
         };
         assert!(Preferences::default().show_usage);
+        let legacy: Preferences = serde_json::from_value(json!({"enabled":true})).unwrap();
+        assert!(legacy.show_persistent);
+        assert!(legacy.patched(&json!({"showPersistent":"false"})).is_err());
         assert!(
             serde_json::from_value::<Preferences>(json!({"enabled":true}))
                 .unwrap()
@@ -731,10 +859,12 @@ mod tests {
                 .unwrap()
         );
         assert_eq!(initial["preferences"]["hiddenReasoningLevels"], json!([]));
+        assert_eq!(initial["preferences"]["showPersistent"], true);
         let result = app
             .model_control_preferences(json!({"revision":1,"patch":{
                 "modelOrder":["b","a"],
                 "hiddenReasoningLevels":["low","high"],
+                "showPersistent":false,
                 "presets":[{"id":"p","name":"日常","selection":{"model":"a","reasoning":"high","speed":"standard"}}]
             }}))
             .await
@@ -748,6 +878,7 @@ mod tests {
         let loaded = Control::load(&paths);
         assert_eq!(loaded.preferences.presets.len(), 1);
         assert_eq!(loaded.preferences.hidden_reasoning_levels, ["low", "high"]);
+        assert!(!loaded.preferences.show_persistent);
         assert_eq!(loaded.preferences.presets[0].selection.reasoning, "high");
         assert_eq!(
             loaded.preferences.model_order,

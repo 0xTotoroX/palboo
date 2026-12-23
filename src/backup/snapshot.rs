@@ -1,6 +1,6 @@
 // [INPUT]: Palboo-owned persisted preferences and explicit section selection.
 // [OUTPUT]: Complete configuration projections, field-level previews and target-preserving restore files.
-// [POS]: Separates portable preferences, private data, secrets and machine-local grants.
+// [POS]: Separates portable preferences, private data and machine-local grants. Legacy credential sections are read-only archive metadata.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 use super::archive::{Archive, Files, SECTIONS, Section};
 use crate::config::{Paths, VERSION};
@@ -20,6 +20,8 @@ const TASK_SETTINGS: &[&str] = &[
     "windowSize",
 ];
 
+pub(super) const RETIRED_PROGRESS_FILE: &str = "progress.json";
+
 pub const FILES: &[&str] = &[
     "config.json",
     "panel.json",
@@ -28,12 +30,10 @@ pub const FILES: &[&str] = &[
     "model-control.json",
     "web-library.json",
     "tasks.json",
-    crate::tasks::progress_store::FILE,
     "terminology-settings.json",
     "terminology-store.json",
     "terminology-library.json",
     "terminology-manual.json",
-    "secrets.json",
     "reader-preferences.json",
 ];
 pub fn read(root: &Path, name: &str) -> Result<Option<Vec<u8>>> {
@@ -89,7 +89,7 @@ fn section(archive: &mut Archive, id: &str, file: &str, value: Value) {
         .files
         .insert(file.into(), value);
 }
-pub fn capture(paths: &Paths, data: bool, secrets: bool) -> Result<Archive> {
+pub fn capture(paths: &Paths, data: bool) -> Result<Archive> {
     let mut out = Archive {
         format: "palboo-backup".into(),
         version: 1,
@@ -109,6 +109,14 @@ pub fn capture(paths: &Paths, data: bool, secrets: bool) -> Result<Archive> {
         &mut config["performance"],
         &["integrationEnabled", "revision"],
     );
+    if let Some(options) = config.get_mut("stepwise").and_then(Value::as_object_mut) {
+        for key in ["jev", "protocol", "apiKeyEnv", "maxOutputTokens"] {
+            options.remove(key);
+        }
+        if options.get("directionSource").and_then(Value::as_str) == Some("smart") {
+            options.insert("directionSource".into(), "auto".into());
+        }
+    }
     section(&mut out, "settings", "config.json", config);
     section(&mut out, "machine", "config.json", machine);
     let mut panel = load(
@@ -197,7 +205,10 @@ pub fn capture(paths: &Paths, data: bool, secrets: bool) -> Result<Archive> {
         "tasks.json",
         serde_json::to_value(crate::tasks::model::Store::default())?,
     )?;
-    crate::tasks::progress_migration::strip_legacy_history(&mut tasks)?;
+    take(
+        &mut tasks,
+        &["progress", "removedProgress", "progressSyncEnabled"],
+    );
     section(
         &mut out,
         "tasks",
@@ -230,34 +241,11 @@ pub fn capture(paths: &Paths, data: bool, secrets: bool) -> Result<Archive> {
                 "pruneEmptyLists",
                 "pruneCompletedLists",
                 "syncEnabled",
-                "progressSyncEnabled",
             ],
         ),
     );
     if data {
-        if let Some(runs) = tasks.get_mut("progress").and_then(Value::as_object_mut) {
-            for run in runs.values_mut() {
-                if let Some(thread) = run["threadId"].as_str() {
-                    run["threadId"] = json!(crate::tasks::progress::source_key(thread));
-                }
-            }
-        }
         section(&mut out, "data", "tasks.json", tasks);
-        if let Some(bytes) = read(root, crate::tasks::progress_store::FILE)? {
-            let mut progress: crate::tasks::progress_store::Store = serde_json::from_slice(&bytes)?;
-            ensure!(progress.schema == 1, "长任务进度版本不受支持");
-            progress.discard_history();
-            for run in &mut progress.runs {
-                run.progress.thread_id =
-                    crate::tasks::progress::source_key(&run.progress.thread_id);
-            }
-            section(
-                &mut out,
-                "data",
-                crate::tasks::progress_store::FILE,
-                serde_json::to_value(progress)?,
-            );
-        }
     }
     let mut terms = load(
         root,
@@ -295,25 +283,13 @@ pub fn capture(paths: &Paths, data: bool, secrets: bool) -> Result<Archive> {
             }
         }
     }
-    if secrets {
-        section(
-            &mut out,
-            "secrets",
-            "secrets.json",
-            load(
-                root,
-                "secrets.json",
-                json!({"apiKey":null,"jevApiKey":null}),
-            )?,
-        );
-    }
     out.check()?;
     Ok(out)
 }
-pub fn stable_capture(paths: &Paths, data: bool, secrets: bool) -> Result<Archive> {
+pub fn stable_capture(paths: &Paths, data: bool) -> Result<Archive> {
     for _ in 0..3 {
-        let first = capture(paths, data, secrets)?;
-        let second = capture(paths, data, secrets)?;
+        let first = capture(paths, data)?;
+        let second = capture(paths, data)?;
         if fingerprint(&first)? == fingerprint(&second)? {
             return Ok(second);
         }
@@ -352,7 +328,7 @@ pub fn check_section(id: &str, files: &Files) -> Result<()> {
         "terminology" => &["terminology-settings.json"],
         "data" => &[
             "tasks.json",
-            crate::tasks::progress_store::FILE,
+            RETIRED_PROGRESS_FILE,
             "terminology-settings.json",
             "terminology-store.json",
             "terminology-library.json",
@@ -485,8 +461,12 @@ pub fn build(
 ) -> Result<BTreeMap<String, Vec<u8>>> {
     source.check()?;
     ensure!(!selected.is_empty(), "请选择要恢复的模块");
-    let selected: BTreeSet<_> = selected.iter().map(String::as_str).collect();
-    let target = capture(paths, true, true)?;
+    let selected: BTreeSet<_> = selected
+        .iter()
+        .map(String::as_str)
+        .filter(|id| *id != "secrets")
+        .collect();
+    let target = capture(paths, true)?;
     let mut merged = target.clone();
     for id in &selected {
         ensure!(SECTIONS.iter().any(|(key, _)| key == id), "未知备份模块");
@@ -494,7 +474,14 @@ pub fn build(
         if source.version == 2 {
             let target = merged.sections.get_mut(*id).context("目标缺少备份模块")?;
             for (file, patch) in &section.files {
-                super::portable::apply(file, target.files.entry(file.clone()).or_default(), patch);
+                let value = target.files.entry(file.clone()).or_default();
+                if file == "config.json" && patch["provider"] == "api" {
+                    // Older portable backups carried the legacy route but no Codex consent.
+                    if let Some(fields) = value.as_object_mut() {
+                        fields.remove("codexModel");
+                    }
+                }
+                super::portable::apply(file, value, patch);
             }
         } else {
             merged.sections.insert((*id).into(), section.clone());
@@ -529,6 +516,9 @@ pub fn build(
         .collect();
     let mut out = BTreeMap::new();
     for name in touched {
+        if name == RETIRED_PROGRESS_FILE {
+            continue;
+        }
         let mut value = files.remove(&name).context("备份文件缺失")?;
         let prior = load(&paths.root, &name, json!({}))?;
         super::validate::prepare(&name, &mut value, &prior, &selected)?;
@@ -547,19 +537,6 @@ pub fn prepare_undo(paths: &Paths, files: &mut super::FileChanges) -> Result<()>
     for (name, bytes) in files {
         if !FILES.contains(&name.as_str()) {
             continue;
-        }
-        // An undo that formerly deleted the whole file must keep known closed identities.
-        if bytes.is_none()
-            && name == crate::tasks::progress_store::FILE
-            && let Some(prior) = read(&paths.root, name)?
-        {
-            let mut prior: crate::tasks::progress_store::Store = serde_json::from_slice(&prior)?;
-            ensure!(prior.schema == 1, "本机长任务进度版本不受支持");
-            prior.discard_history();
-            if !prior.finished_runs.is_empty() || !prior.removed_runs.is_empty() {
-                prior.runs.clear();
-                *bytes = Some(serde_json::to_vec(&prior)?);
-            }
         }
         if let Some(bytes) = bytes {
             let mut value = serde_json::from_slice(bytes)?;

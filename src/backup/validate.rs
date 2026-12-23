@@ -2,7 +2,7 @@
 // [OUTPUT]: Validated restore payloads with new revisions and paused external side effects.
 // [POS]: Backup boundary; existing domain validators remain authoritative.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -57,43 +57,28 @@ pub fn prepare(
                 &prior["performance"],
                 &["integrationEnabled", "revision"],
             );
-            // Consent belongs to this installation and is never inherited from an archive.
-            if value["stepwise"]["jev"].is_object() {
-                value["stepwise"]["jev"]["consent"] = prior["stepwise"]["jev"]["consent"]
-                    .as_bool()
-                    .unwrap_or(false)
-                    .into();
+            if let Some(stepwise) = value.get_mut("stepwise").and_then(Value::as_object_mut) {
+                stepwise.remove("taskProgressEnabled");
+            }
+            let local: crate::config::Config = serde_json::from_value(prior.clone())?;
+            if local.auxiliary_model().is_none() {
+                // Restoring preferences cannot grant consent to a different generation route.
+                value.as_object_mut().unwrap().remove("codexModel");
+                value["provider"] = "api".into();
+                for key in ["nextCodexModel", "promptCodexModel", "terminologyCodexModel"] {
+                    if !prior[key].is_string() || value[key].is_null() {
+                        keep(value, prior, &[key]);
+                    }
+                }
             }
             let mut config: crate::config::Config = serde_json::from_value(value.clone())?;
-            if let Some(provider) = &config.provider {
-                ensure!(
-                    ["codex", "api"].contains(&provider.as_str()),
-                    "模型来源无效"
-                );
-            }
-            if let Some(url) = &config.base_url
-                && !url.is_empty()
-            {
-                crate::model::api_base(url)?;
-            }
             let options = &mut config.stepwise;
             ensure!(
                 ["manual", "auto"].contains(&options.generation_mode.as_str()),
                 "生成模式无效"
             );
             ensure!(
-                [
-                    "responses",
-                    "chat_completions",
-                    "anthropic_messages",
-                    "auto"
-                ]
-                .contains(&options.protocol.as_str()),
-                "API 协议无效"
-            );
-            ensure!(
                 (1..=6).contains(&options.max_items)
-                    && (128..=16000).contains(&options.max_output_tokens)
                     && (1000..=300000).contains(&options.timeout_ms),
                 "生成参数超出范围"
             );
@@ -115,7 +100,7 @@ pub fn prepare(
                 &mut options.direction_library,
                 &options.selected_directions,
             )?;
-            options.jev.validate()?;
+            value["stepwise"]["directionSource"] = serde_json::to_value(options.direction_source)?;
         }
         "panel.json" => {
             crate::panel::normalize_backup(value);
@@ -140,7 +125,19 @@ pub fn prepare(
             revision(&mut value["main"], &prior["main"], "layoutPresetsRevision");
             crate::features::validate_backup(value)?;
         }
-        "surfaces.json" => crate::surfaces::validate_backup(value)?,
+        "surfaces.json" => {
+            if let Some(tabs) = value.get_mut("edgeTabs").and_then(Value::as_object_mut) {
+                if let Some(order) = tabs.get_mut("order").and_then(Value::as_array_mut) {
+                    order.retain(|id| id.as_str() != Some(crate::features::RETIRED_TASK_PROGRESS));
+                }
+                if tabs.get("selected").and_then(Value::as_str)
+                    == Some(crate::features::RETIRED_TASK_PROGRESS)
+                {
+                    tabs.insert("selected".into(), json!(""));
+                }
+            }
+            crate::surfaces::validate_backup(value)?
+        }
         "model-control.json" => *value = crate::model_control::backup_preferences(value)?,
         "web-library.json" => {
             revision(value, prior, "revision");
@@ -174,41 +171,6 @@ pub fn prepare(
                 }
             }
         }
-        crate::tasks::progress_store::FILE => {
-            let mut store: crate::tasks::progress_store::Store =
-                serde_json::from_value(value.clone())?;
-            ensure!(store.schema == 1, "长任务进度版本不受支持");
-            let mut ids = BTreeSet::new();
-            for run in &mut store.runs {
-                ensure!(
-                    uuid::Uuid::parse_str(&run.progress.run_id).is_ok()
-                        && ids.insert(run.progress.run_id.clone()),
-                    "长任务编号无效或重复"
-                );
-                run.progress.thread_id =
-                    crate::tasks::progress::source_key(&run.progress.thread_id);
-            }
-            for (id, source) in &mut store.finished_runs {
-                ensure!(uuid::Uuid::parse_str(id).is_ok(), "长任务完成标识无效");
-                *source = crate::tasks::progress::source_key(source);
-            }
-            // Restoring an older active snapshot cannot resurrect a locally closed UUID.
-            if prior.get("schema").is_some() {
-                let mut previous: crate::tasks::progress_store::Store =
-                    serde_json::from_value(prior.clone())?;
-                ensure!(previous.schema == 1, "本机长任务进度版本不受支持");
-                previous.discard_history();
-                store.finished_runs.extend(previous.finished_runs);
-                for id in previous.removed_runs {
-                    if !store.removed_runs.contains(&id) {
-                        store.removed_runs.push(id);
-                    }
-                }
-            }
-            store.discard_history();
-            *value = serde_json::to_value(store)?;
-            revision(value, prior, "revision");
-        }
         "tasks.json" => {
             // Keep v1 for the existing task migration; never reinterpret a future schema as v2.
             ensure!(
@@ -218,27 +180,30 @@ pub fn prepare(
                 "任务数据版本不受支持"
             );
             revision(value, prior, "revision");
-            // Offline restore may run before the target ever migrated its embedded roots.
-            if selected.contains("data") {
-                let mut local = prior.clone();
-                crate::tasks::progress_migration::strip_legacy_history(&mut local)?;
-                for key in ["removedProgress", "isolatedReminders"] {
-                    if let Some(saved) = local[key].as_array().filter(|v| !v.is_empty()) {
-                        let mut merged: Vec<Value> = value
-                            .get(key)
-                            .map(|v| serde_json::from_value(v.clone()))
-                            .transpose()?
-                            .unwrap_or_default();
-                        for marker in saved {
-                            if !merged.contains(marker) {
-                                merged.push(marker.clone());
-                            }
-                        }
-                        value[key] = Value::Array(merged);
-                    }
+            if let Some(object) = value.as_object_mut() {
+                for key in ["progress", "removedProgress", "progressSyncEnabled"] {
+                    object.remove(key);
                 }
             }
-            crate::tasks::progress_migration::strip_legacy_history(value)?;
+            // Offline restore may run before the target ever migrated its embedded roots.
+            if selected.contains("data") {
+                if let Some(saved) = prior["isolatedReminders"]
+                    .as_array()
+                    .filter(|v| !v.is_empty())
+                {
+                    let mut merged: Vec<Value> = value
+                        .get("isolatedReminders")
+                        .map(|v| serde_json::from_value(v.clone()))
+                        .transpose()?
+                        .unwrap_or_default();
+                    for marker in saved {
+                        if !merged.contains(marker) {
+                            merged.push(marker.clone());
+                        }
+                    }
+                    value["isolatedReminders"] = Value::Array(merged);
+                }
+            }
             value["inflight"] = Value::Null;
             if selected.contains("data") || selected.contains("machine") {
                 value["syncEnabled"] = false.into();
@@ -247,7 +212,6 @@ pub fn prepare(
                     "appleCatalogAccounts",
                     "appleSections",
                     "appleSectionsFresh",
-                    "progressSyncEnabled",
                 ] {
                     if let Some(object) = value.as_object_mut() {
                         object.remove(key);
@@ -295,25 +259,6 @@ pub fn prepare(
         }
         "terminology-library.json" | "terminology-manual.json" => {
             let _: Vec<crate::terminology::Term> = serde_json::from_value(value.clone())?;
-        }
-        "secrets.json" => {
-            ensure!(
-                value
-                    .as_object()
-                    .context("密钥格式无效")?
-                    .keys()
-                    .all(|key| ["apiKey", "jevApiKey"].contains(&key.as_str())),
-                "未知密钥字段"
-            );
-            for key in ["apiKey", "jevApiKey"] {
-                ensure!(
-                    value[key].is_null()
-                        || value[key]
-                            .as_str()
-                            .is_some_and(|s| s.len() <= 8192 && !s.contains(['\r', '\n'])),
-                    "密钥格式无效"
-                );
-            }
         }
         "reader-preferences.json" => super::reader_preferences::validate(value)?,
         _ => anyhow::bail!("不支持的备份文件"),

@@ -35,7 +35,7 @@ fn daily_export_is_private_incremental_and_restores_only_included_fields() -> Re
     config.stepwise.enabled = false;
     config.stepwise.side_chat_handoff_enabled = false;
     paths.save(&config)?;
-    paths.save_keys(Some("private-marker"), Some("private-marker"))?;
+    std::fs::write(paths.root.join("secrets.json"), b"private-marker")?;
     fs::write(paths.root.join("web-library.json"), br#"{"enabled":true,"sites":[{"id":"s","name":"private-marker","url":"https://example.test/?token=private-marker"}],"vault":"/private-marker"}"#)?;
     fs::write(
         paths.root.join("panel.json"),

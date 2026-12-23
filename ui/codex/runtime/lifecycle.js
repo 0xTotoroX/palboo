@@ -4,6 +4,8 @@ import { measureWork, samplePerformance, stopPerformance } from '../../shared/pe
 import { bridgeCall, grokbotEnabled } from './state.js';
 import { localWork } from '../local-work.js';
 import { gitChatTarget } from '../git-chat-target.js';
+import { installComposerPresets } from '../model-composer-presets.js';
+import { installModelMenuDial } from '../model-menu-dial.js';
 import { installNextDrop } from '../next-drop.js';
 import { installPromptEnhancer } from '../prompt-enhancement.js';
 import { installSideChatSwitcher } from '../side-chat.js';
@@ -17,20 +19,18 @@ import { installTerminology } from '../../terminology/host.js';
 /*
  * [INPUT]: 宿主上下文、本地轮次缓存及失效通知、页面回退、独立功能、设置协调、外壳与通知。
  * [OUTPUT]: 只读颜色与排版接口，支持显式重读排版；生成期间复用已核验的历史入口，正文以外的变动恢复完整核验，最新回答等待完成；虚拟卸载与回挂载只更新目录可用性，不反复解析缺失节点；术语侧路分别读取聊天身份与显式分析所需的问答；过滤宿主内的自有控件变动，单次扫描复用已核对的聊天、轮次与忙碌状态；相邻输入框与整段正文交接与已确认的 Work 正文替换优先重验，流式正文不推迟已排队的结构扫描，正文 Markdown 编辑器标记变化重验，草稿文字不扫描，已完成的另一聊天先更新大纲，新回答同时清空大纲和建议后统一重绘，文本稳定后扫描生成、启停与通知订阅，连接入口与停靠开合，交接防重入；切换聊天恢复有效建议缓存，来源失联保留只读结果并使异步请求失效。
- * [POS]: 模块组合入口；含独立侧边聊天入口，随宿主设置启停归档，统一回收观察器、定时器、订阅与旧浮窗字体资源。
+ * [POS]: 模块组合入口；开发版随快切开关挂载和回收原生菜单拨盘；含独立侧边聊天入口，随宿主设置启停归档，统一回收观察器、定时器、订阅与旧浮窗字体资源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import {
   startFeatureHost,
   stopFeatureHost,
+  controlWorkbench,
   independentFeatures,
   popoutSelectedFeature,
   toggleFeatureDock,
   featurePlacement,
-  featureTransitioning,
-  revealMainFeature,
   revealFeature,
-  reopenMainFeatures,
 } from '../../surfaces/embedded/features.js';
 import { syncLauncher, stopLauncher } from '../../surfaces/embedded/launcher.js';
 import {
@@ -56,12 +56,12 @@ import {
 import {
   replacementSessionHint,
   assistantMessageId,
-  activePaneCue,
   chatBusy,
   chatRoot,
   conversationTurnElements,
   contextSnapshot,
   findWorkAssistantMessage,
+  workAnswerComplete,
   prepareWorkExchange,
   updateMountedTurnAnchor,
   terminologyExchange,
@@ -76,6 +76,7 @@ import {
   waitForStepwiseCancellation,
   verifyStepwiseRequest,
   clearPromptsForNewAssistant,
+  withholdStepwiseSuggestions,
   requestBridgeStepwise,
   resetStepwiseFeature,
   quickInputTarget,
@@ -94,7 +95,6 @@ import {
 import {
   cancelViewAnimation,
   resolveFabExpression,
-  fabExpressionLabel,
   scheduleExpressionRefresh,
   triggerCompletionBeam,
 } from '../../surfaces/embedded/shell/shell.js';
@@ -150,13 +150,7 @@ import {
   syncSelectedOutline,
 } from '../outline.js';
 import { nativeGestureEnded, panelPreferences } from '../../surfaces/desktop/legacy/transport.js';
-import {
-  cancelFaceClick,
-  onResize,
-  onLauncherClick,
-  onLauncherPointerDown,
-  onLauncherKeyDown,
-} from '../../surfaces/embedded/shell/interaction.js';
+import { cancelFaceClick, onResize } from '../../surfaces/embedded/shell/interaction.js';
 import {
   stopWorkbench,
   setWorkbench,
@@ -255,6 +249,7 @@ function scanCurrent(generation, timerId) {
   runtimeState.scans += 1;
   installStyle();
   installFloat();
+  composerPresets?.refresh();
   const stepwiseActive = stepwiseEnabled();
   const outlineActive = outlineEnabled();
   if (!stepwiseActive && !outlineActive) {
@@ -286,7 +281,7 @@ function scanCurrent(generation, timerId) {
       return;
     }
   } else {
-    localWork.clear();
+    localWork.clear({ preserveTurn: Boolean(root) });
     cancelStepwiseRequest();
   }
   const session = root ? contextState.activeContext.sessionId : '';
@@ -309,11 +304,12 @@ function scanCurrent(generation, timerId) {
     // 生成期间只核对轮次身份，不为挂载按钮反复解析全部正文。
     if (!ready) updateMountedTurnAnchor(root, turns, false);
     const newest = message?.turnKey || contextState.latestTurnAnchor?.turnKey || '';
-    const rows = syncOutlineReplyControls(revealReplyOutline, newest, turns, busy);
+    const rows = syncOutlineReplyControls(revealReplyOutline, newest, turns, busy, null, root);
     if (busy) observeStreamingControls(root, rows, newest, session);
     if (outlineState.outlineHistorical) syncSelectedOutline();
   } else if (!outlineActive) clearOutlineReplyControls();
   if (!ready) {
+    const cleared = stepwiseActive && withholdStepwiseSuggestions();
     if (
       outlineActive &&
       !outlineState.outlineHistorical &&
@@ -321,7 +317,7 @@ function scanCurrent(generation, timerId) {
     )
       invalidateOutline(null, busy);
     const statusChanged = setScanStatus('not-ready', { busy });
-    if (statusChanged) renderFloat();
+    if (statusChanged || cleared) renderFloat();
     // Always recheck the live stop control, even when the native rows can be reused.
     if (busy) {
       scheduleScan(STREAM_IDLE_MS);
@@ -349,6 +345,12 @@ function scanCurrent(generation, timerId) {
     return;
   }
 
+  const waitingForReply = stepwiseActive && !workAnswerComplete(message, root);
+  if (waitingForReply) {
+    const cleared = withholdStepwiseSuggestions();
+    if (setScanStatus('answer-incomplete', {}) || cleared) renderFloat();
+  }
+
   const nextAssistantMessageId = assistantMessageId(message);
   const answerChanged = contextState.activeContext.assistantMessageId !== nextAssistantMessageId;
   if (answerChanged) {
@@ -369,7 +371,8 @@ function scanCurrent(generation, timerId) {
     contextState.lastAssistantAt = now;
     shellState.surpriseUntil = now + NEW_ANSWER_EXPRESSION_MS;
     scheduleExpressionRefresh(NEW_ANSWER_EXPRESSION_MS);
-    setScanStatus('assistant-changed', { hash, textLength: assistantText.length });
+    if (!waitingForReply)
+      setScanStatus('assistant-changed', { hash, textLength: assistantText.length });
     // 已完成的另一聊天可马上阅读。生成仍使用同一稳定窗口和上下文校验。
     const refreshOnSwitch =
       switched &&
@@ -378,7 +381,7 @@ function scanCurrent(generation, timerId) {
     const renderTogether =
       refreshOnSwitch &&
       (shellState.layoutMode === 'workbench' || shellState.activeTab === 'outline');
-    if (stepwiseActive) {
+    if (stepwiseActive && !waitingForReply) {
       clearPromptsForNewAssistant(hash, { render: !renderTogether });
     } else if (!renderTogether) {
       emitSignal('render', undefined);
@@ -395,7 +398,7 @@ function scanCurrent(generation, timerId) {
   }
 
   if (now - contextState.lastAssistantAt < STREAM_IDLE_MS) {
-    setScanStatus('assistant-settling', { hash });
+    if (!waitingForReply) setScanStatus('assistant-settling', { hash });
     scheduleScan(STREAM_IDLE_MS);
     return;
   }
@@ -422,6 +425,8 @@ function scanCurrent(generation, timerId) {
     if (statusChanged) renderFloat();
     return;
   }
+
+  if (waitingForReply) return;
 
   const userText = message.markdown ? message.userText : findPreviousUserText(message);
   const bridgeKey = bridgeRequestKey(userText, assistantText);
@@ -579,14 +584,20 @@ function installObserver() {
 }
 
 function onWorkNotification(event) {
-  if (localWork.changed(event)) {
-    cancelStepwiseRequest();
-    if (outlineState.outlineHistorical) invalidateOutline();
-    scheduleScan();
+  if (!localWork.changed(event, contextState.activeContext.sessionId)) return;
+  cancelStepwiseRequest();
+  const method = event.data.method ?? event.data.notification?.method;
+  if (method === 'turn/started' && stepwiseEnabled()) {
+    const cleared = withholdStepwiseSuggestions();
+    if (setScanStatus('not-ready', { busy: true }) || cleared) renderFloat();
   }
+  if (outlineState.outlineHistorical) invalidateOutline();
+  scheduleScan();
 }
 
 function stopRuntime() {
+  composerPresets?.destroy();
+  composerPresets = null;
   releaseStreamingControls();
   window.removeEventListener('message', onWorkNotification);
   cancelStepwiseRequest();
@@ -705,7 +716,9 @@ function activateRuntime() {
     renderFloat();
     return true;
   }
+  syncLauncher({ settingsBrowser: () => emitSignal('openSettings', 'web') });
   startFeatureHost();
+  if (PALBOO_DEVELOPMENT) syncComposerPresets();
   installContextTracking();
   window.addEventListener('message', onWorkNotification);
   if (!runtimeState.observer && !installObserver()) {
@@ -727,6 +740,8 @@ function activateRuntime() {
 function destroy() {
   archivedSidebar?.setEnabled(false);
   archivedSidebar = null;
+  stopModelDial?.();
+  stopModelDial = null;
   stopNextDrop?.();
   stopNextDrop = null;
   stopPerformance();
@@ -792,46 +807,36 @@ function revealReplyOutline() {
   emitSignal('render', { preserveMorph: true });
 }
 
-async function launcherAction(action, toggle = false) {
-  if (!hostPageAllowed() && action !== 'settings') return;
-  if (!toggle) cancelFaceClick();
-  if (action !== 'settings' && independentFeatures() && featureTransitioning()) return;
-  if (action === 'toggle') {
-    if (runtimeState.settings?.popoutSupported === true) emitSignal('windowToggle', undefined);
-    return;
-  }
-  if (action === 'settings') {
-    const result = await openSettings();
-    if (!result.ok && !result.cancelled) throw Error(result.message);
-    return;
-  }
-  if (action === 'outside') {
-    if (runtimeState.settings?.popoutSupported !== true) return;
-    if (independentFeatures()) {
-      if (featurePlacement() === 'desktop') await revealMainFeature();
-      else await popoutSelectedFeature();
-    } else if (!shellState.detached) await togglePanelWindow({ expand: true });
-    return;
-  }
-  if (independentFeatures() && featurePlacement() === 'desktop') {
-    await popoutSelectedFeature();
-    toggleFeatureDock(true);
-  } else if (shellState.detached) {
-    const result = await bridgeCall('/panel/return', {});
-    if (result.error) throw Error(result.error);
-  } else if (independentFeatures() && featurePlacement() === 'sidebar') {
-    const reopened = await reopenMainFeatures();
-    toggleFeatureDock(reopened || !toggle ? true : undefined);
+let stopNextDrop = null;
+let stopModelDial = null;
+let composerPresets = null;
+let archivedSidebar = null;
+function syncComposerPresets() {
+  if (runtimeState.settings?.modelControlEnabled === true) {
+    composerPresets ??= installComposerPresets({
+      isCurrent: () => isCurrentInstance() && runtimeState.runtimeActive,
+      request: bridgeCall,
+      themeRoot: shellState.root,
+    });
+    composerPresets.refresh();
   } else {
-    const reopened = independentFeatures() && (await reopenMainFeatures());
-    setOpen(reopened || (toggle ? !shellState.open : true));
+    composerPresets?.destroy();
+    composerPresets = null;
   }
 }
-
-let stopNextDrop = null;
-let archivedSidebar = null;
 function syncTools() {
   if (IS_POPOUT || !isCurrentInstance() || !runtimeState.settingsLoaded) return;
+  if (PALBOO_DEVELOPMENT) {
+    if (runtimeState.settings?.modelControlEnabled === true) {
+      stopModelDial ??= installModelMenuDial(isCurrentInstance, () =>
+        composerPresets?.dialPreferences(),
+      );
+    } else {
+      stopModelDial?.();
+      stopModelDial = null;
+    }
+    syncComposerPresets();
+  }
   if (!window.__palbooSideChat) installSideChatSwitcher({ isEnabled: isCurrentInstance });
   else window.__palbooSideChat.refresh();
   if (!stopNextDrop)
@@ -840,6 +845,16 @@ function syncTools() {
       command: panelCommand,
       readComposer: () => (isCurrentInstance() ? quickInputTarget() : null),
       tasksEnabled: () => isCurrentInstance() && runtimeState.settings?.taskBoardEnabled === true,
+      loadTaskImage: ({ id, remoteId, imageId, revision }) =>
+        bridgeCall('/tasks/command', {
+          op: 'nativeTasks',
+          action: 'image',
+          id,
+          remoteId,
+          imageId,
+          revision,
+          original: true,
+        }),
       finishDesktopDrop: (input) => bridgeCall('/features', input),
     });
   if (grokbotEnabled() || runtimeState.settings?.agentDelegationEnabled === true) {
@@ -911,6 +926,7 @@ function install() {
   document
     .querySelectorAll('[data-palboo-dock],[data-codex-buddy-dock]')
     .forEach((node) => node.remove());
+  document.querySelectorAll('[data-palboo-launcher]').forEach((node) => node.remove());
   document.getElementById(STYLE_ID)?.remove();
 
   initializeState({
@@ -936,70 +952,7 @@ function install() {
       archivedSidebar?.setEnabled(enabled);
     }),
     onSignal('tools', syncTools),
-    onSignal('render', (options) =>
-      measureWork('render', () => {
-        renderFloat(options);
-        if (IS_POPOUT || !runtimeState.runtimeActive) return;
-        const expression = resolveFabExpression();
-        syncLauncher({
-          open:
-            shellState.open ||
-            shellState.detached ||
-            (independentFeatures() && featurePlacement() === 'desktop'),
-          root: shellState.root,
-          canUseOfficial: () => Boolean(chatRoot()),
-          pluginOpened: () => {
-            cancelFaceClick();
-            if (independentFeatures()) toggleFeatureDock(false);
-            else if (!shellState.detached) setOpen(false);
-          },
-          expression,
-          expressionLabel: fabExpressionLabel(expression),
-          sourceCue: activePaneCue(),
-          currentLocation: (
-            independentFeatures() ? featurePlacement() === 'desktop' : shellState.detached
-          )
-            ? 'outside'
-            : 'inside',
-          settingsStatus: runtimeState.settingsOpenStatus,
-          settingsBusy: runtimeState.settingsOpening,
-          dismissSettingsStatus: () => {
-            runtimeState.settingsOpenStatus = '';
-            emitSignal('render', undefined);
-          },
-          appearance: panelAppearance,
-          outsideAvailable: runtimeState.settings?.popoutSupported === true,
-          switching: independentFeatures() && featureTransitioning(),
-          action: (action) => launcherAction(action),
-          click: (event) => {
-            const run = (action) => {
-              void launcherAction(action, true).catch((error) => {
-                if (action !== 'settings') {
-                  stepwiseState.bridgeError = String(error);
-                  runtimeState.settingsOpenStatus = String(error);
-                }
-                emitSignal('render', undefined);
-              });
-            };
-            onLauncherClick(
-              event,
-              () => run(shellState.launcherAction),
-              () => run(shellState.launcherDoubleAction),
-            );
-          },
-          pointerDown: onLauncherPointerDown,
-          keyDown: onLauncherKeyDown,
-          settingsBrowser: () => emitSignal('openSettings', 'web'),
-          settings: () => {
-            cancelFaceClick();
-            void launcherAction(shellState.launcherContextAction).catch((error) => {
-              runtimeState.settingsOpenStatus = String(error);
-              emitSignal('render', undefined);
-            });
-          },
-        });
-      }),
-    ),
+    onSignal('render', (options) => measureWork('render', () => renderFloat(options))),
     onSignal('scan', (delay) => scheduleScan(delay)),
     onSignal('runtime', (enabled) => (enabled ? activateRuntime() : stopRuntime())),
     onSignal('bindingUnavailable', () => {
@@ -1092,6 +1045,30 @@ function install() {
         }
       : undefined,
     syncSettings,
+    async workbenchControl(command) {
+      if (IS_POPOUT || !isCurrentRuntime()) return { ok: false, message: tr('工作台尚未就绪。') };
+      try {
+        if (!hostPageAllowed() && command.op !== 'state' && featurePlacement() !== 'desktop')
+          throw Error(tr('请先打开聊天页面。'));
+        const result = await controlWorkbench(command, async (placement, visible) => {
+          // 旧版尚未迁移的工作台没有独立功能归属，沿用它的原窗口协议。
+          if (placement === 'desktop') {
+            if (runtimeState.settings?.popoutSupported !== true)
+              throw Error(tr('当前系统不支持桌面窗口'));
+            return togglePanelWindow({ reportError: true });
+          }
+          if (shellState.detached) {
+            const reply = await bridgeCall('/panel/return', {});
+            if (reply.error) throw Error(reply.error);
+          }
+          setWorkbench(placement === 'sidebar', { expanded: visible });
+          if (!visible && placement === 'sidebar') closeWorkbench();
+        });
+        return { ok: true, ...result };
+      } catch (error) {
+        return { ok: false, message: String(error.message || error) };
+      }
+    },
     setOpen,
     setWorkbench,
     setMaterial: writeMaterial,

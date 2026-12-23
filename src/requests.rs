@@ -1,5 +1,5 @@
 // [INPUT]: CDP binding 事件、App 设置与模型服务。
-// [OUTPUT]: 桌面请求分发、当前聊天 Git 历史只读请求、受限快捷指令编辑、角色分明的最近一问一答快照及完整性标记、建议 items 转换及结果回送；生成请求不套用普通设置的字节上限。
+// [OUTPUT]: 桌面请求分发、当前聊天 Git 历史只读请求、受限快捷指令编辑、角色分明的最近一问一答快照及完整性标记、建议 items 转换及结果回送；生成请求不套用普通设置的字节上限，任务图片上传单独限量。
 // [POS]: renderer 与独立后台的受限操作边界，在途等待页面失效事件，模型阶段及交付时复核问答和配置。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -40,7 +40,9 @@ pub fn listen(client: Weak<Client>, app: Weak<App>, mut events: mpsc::Receiver<V
                     let Some(client) = client.upgrade() else { break; };
                     let Some(app) = app.upgrade() else { break; };
                     let context_id = event["executionContextId"].clone();
-                    if request.path != "/stepwise/generate" && raw.len() > 262144 {
+                    if request.path != "/stepwise/generate" && raw.len() > 262144
+                        && !(raw.len() <= crate::tasks::native::IMAGE_REQUEST_LIMIT
+                            && crate::tasks::native::image_request(&request.path,&request.payload)) {
                         let _ = reply(&client, &request.id, context_id, json!({"error":"请求内容过大"})).await;
                         continue;
                     }
@@ -90,6 +92,13 @@ pub(crate) async fn dispatch(
                 return Ok(crate::chat_git::invalid_request());
             };
             Ok(crate::chat_git::read(app, Some(client), input).await)
+        }
+        #[cfg(debug_assertions)]
+        "/model-control/presets" => {
+            let client = client.context("只能从关联宿主使用模型收藏")?;
+            let current = app.desktop_client().await.context("Codex 已断开")?;
+            anyhow::ensure!(Arc::ptr_eq(client, &current), "宿主连接已变化");
+            app.composer_model_presets(client, &request.payload).await
         }
         "/features" | "/tasks/state" | "/tasks/command" | "/web-library/launcher" => {
             let client = client.context("只能从关联的 Codex 使用内嵌看板")?;
@@ -210,7 +219,7 @@ pub(crate) async fn dispatch(
             }
             app.return_panel(true).await
         }
-        "/stepwise/test" => app.test_settings().await,
+        "/stepwise/test" => app.test_settings(None, client).await,
         "/settings/open" => {
             if request.payload.get("completed").is_some() || request.payload["singleton"] == true {
                 let client = client.context("Codex 已断开")?;
@@ -235,7 +244,7 @@ async fn current(client: &Client, request: &Value) -> Result<bool> {
     Ok(client.evaluate(expression).await? == true)
 }
 
-async fn generate(app: &Arc<App>, client: &Client, request: &Value) -> Result<Value> {
+async fn generate(app: &Arc<App>, client: &Arc<Client>, request: &Value) -> Result<Value> {
     let answer = request["lastAssistantMessage"]
         .as_str()
         .filter(|value| !value.trim().is_empty())
@@ -260,21 +269,29 @@ async fn generate(app: &Arc<App>, client: &Client, request: &Value) -> Result<Va
         bail!("配置已经变化，请等待浮窗同步后重试");
     }
     let user = request["lastUserMessage"].as_str().unwrap_or_default();
-    let input = crate::directions::Exchange::new(user, answer, model.options.max_input_chars);
+    let input = crate::directions::Exchange::new(user, answer, 0);
     let cancelled = client.evaluate_with_timeout(
         format!(
             "(() => {{const panel=window.__companionFloatingPanel; return panel?.instanceId === {} ? panel.waitForStepwiseCancellation({}) : true;}})()",
             request["instanceId"], request["requestId"]
         ),
-        Duration::from_millis(model.options.timeout_ms.saturating_add(5000)),
+        crate::model::REQUEST_TIMEOUT + Duration::from_secs(5),
     );
     let suggestions = tokio::select! {
-        result = app.until_shutdown(model.generate_exchange_checked(&input, || async {
-            if !current(client, request).await? || app.generation_revision.load(Ordering::SeqCst) != revision {
-                bail!("回答或配置已经变化，未启动后续模型请求");
-            }
-            Ok(())
-        })) => { let result = result?; let _generation_attempted = result.generation_attempted; result.suggestions },
+        result = app.until_shutdown(async {
+            tokio::time::timeout(crate::model::REQUEST_TIMEOUT, async {
+            let model = app.resolve_auxiliary_model(model, Some(client), Some(request["context"]["sessionId"].as_str().unwrap_or(""))).await?;
+            model.generate_exchange_checked(&input, || async {
+                if !app.desktop_client().await.is_some_and(|active| Arc::ptr_eq(&active, client))
+                    || !current(client, request).await?
+                    || app.generation_revision.load(Ordering::SeqCst) != revision
+                {
+                    bail!("回答或配置已经变化，未启动模型请求");
+                }
+                Ok(())
+            }).await
+            }).await.context("建议请求超时，请稍后重试")?
+        }) => result?,
         _ = cancelled => bail!("回答、模式或模型配置已经变化，旧请求已取消"),
     };
     if app.generation_revision.load(Ordering::SeqCst) != revision

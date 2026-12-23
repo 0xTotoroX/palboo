@@ -109,13 +109,13 @@ try {
   await page.locator('.task-list-title').filter({ hasText: '整理下一次发布' }).waitFor();
 
   // Edit task category, notes, priority, and due date in TaskDetails.
-  await page.getByText('整理下一次发布', { exact: true }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /详情/ }).click();
+  await page.getByText('整理下一次发布', { exact: true }).dblclick();
   const details = page.getByRole('dialog', { name: '任务详情' });
   await details.waitFor();
   await details.getByLabel('分组', { exact: true }).selectOption('doing');
   await details.getByLabel('备注', { exact: true }).fill('保留任务说明');
   await details.getByLabel('优先级', { exact: true }).selectOption('1');
+  await details.getByRole('button', { name: /截止日期/ }).click();
   await details.getByLabel('截止日期', { exact: true }).fill('2026-10-20');
   await details.getByRole('button', { name: '保存', exact: true }).click();
   await details.waitFor({ state: 'hidden' });
@@ -129,10 +129,9 @@ try {
 
   await page.getByText('整理下一次发布', { exact: true }).hover();
   assert.equal(await page.locator('.task-list-delete').count(), 0);
-  await page.getByText('整理下一次发布', { exact: true }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /详情/ }).click();
+  await page.getByText('整理下一次发布', { exact: true }).dblclick();
   await details.getByRole('button', { name: '从 Palboo 移除', exact: true }).waitFor();
-  await details.getByRole('button', { name: '返回', exact: true }).click();
+  await details.getByRole('button', { name: '关闭任务详情', exact: true }).click();
 
   await command({
     op: 'create',
@@ -181,6 +180,9 @@ try {
   assert.equal(await list('todo').locator('[data-list-task]:visible').count(), 0);
   assert.ok(await entry('doing').isVisible());
   await page.reload();
+  await entry('todo').waitFor();
+  assert.equal(await entry('todo').getAttribute('aria-expanded'), 'false');
+  await entry('todo').click();
   await list('todo').getByText('完善大纲交互', { exact: true }).waitFor();
   assert.equal(await list('todo').locator('[data-list-task]').count(), 2);
   assert.equal(await list('todo').locator('[data-level="3"]').count(), 0);
@@ -254,8 +256,7 @@ try {
   const custom = state.store.columns.find((c) => c.title === '等待确认');
   assert.equal(await list(custom.id).locator('.board-list-name').innerText(), '等待确认');
   assert.equal(await list('todo').locator('.board-list-name').innerText(), '准备做');
-  await page.getByText('等待设计反馈', { exact: true }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /详情/ }).click();
+  await page.getByText('等待设计反馈', { exact: true }).dblclick();
   const moveDialog = page.getByRole('dialog', { name: '任务详情' });
   await moveDialog.getByLabel('分组', { exact: true }).selectOption(custom.id);
   await moveDialog.getByRole('button', { name: '保存', exact: true }).click();
@@ -286,9 +287,9 @@ try {
   await page.getByRole('checkbox', { name: '恢复任务：等待设计反馈', exact: true }).click();
   await page.getByRole('button', { name: '返回待办', exact: true }).click();
   const removedId = legacy.id;
-  await page.getByText('等待设计反馈', { exact: true }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /详情/ }).click();
+  await page.getByText('等待设计反馈', { exact: true }).dblclick();
   await details.getByRole('button', { name: '从 Palboo 移除', exact: true }).click();
+  await details.waitFor({ state: 'detached' });
   await page.getByText('等待设计反馈', { exact: true }).waitFor({ state: 'detached' });
   assert.equal(
     (await api('tasks/state')).store.tasks.some((task) => task.id === removedId),

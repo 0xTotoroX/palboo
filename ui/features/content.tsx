@@ -1,7 +1,7 @@
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Feature identity, business envelope, guarded transport, reading state and optional header slot.
- * [OUTPUT]: Shared feature views, delegation setup, guarded business actions and scoped model recovery.
+ * [OUTPUT]: Shared feature views, delegation setup, guarded actions and scoped model and board recovery.
  * [POS]: Fixed feature composition; persistence and validation remain in existing services.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { useCallback, useRef } from 'react';
@@ -10,8 +10,6 @@ import { GitHistoryFeature, type GitProjection, type GitSession } from './git-hi
 import { SitesView } from './sites/view';
 import type { SiteState } from '../shared/web-library';
 import type { BotReply } from './bots/messages';
-import { ProgressOutline } from './task-progress/view';
-import type { ProgressState } from './task-progress/state';
 import { Board } from './board/app';
 import { TerminologyView, type TermData } from './terminology';
 import type { TaskRequest, TaskState } from './board/api';
@@ -68,6 +66,7 @@ export function FeatureContent({
   update,
   headerActions,
   refreshIdentity,
+  lastBoardRead,
   gitSession,
   inlinePluginSetup,
   hasNotice = false,
@@ -76,6 +75,7 @@ export function FeatureContent({
   inlinePluginSetup?: boolean;
   headerActions?: HTMLElement;
   refreshIdentity?: () => Promise<void>;
+  lastBoardRead?: number;
   gitSession?: GitSession;
   id: FeatureId;
   reading: Reading;
@@ -180,30 +180,14 @@ export function FeatureContent({
     ) : (
       <p className="feature-placeholder">{tr('正在读取术语…')}</p>
     );
-  if (id === 'task-progress')
-    return (
-      <ProgressOutline
-        state={value as ProgressState | null}
-        reading={reading.progress ?? (reading.progress = [])}
-        disclosure={(reading.progressDisclosure ??= {})}
-        locked={locked || !connected}
-        guide={(data) =>
-          operation(async () => {
-            const scope = value?.scope;
-            if (!scope) return null;
-            await call<ProgressState>('action', { data: { ...data, scope } });
-            // Apply only a fresh host-validated read. An action can finish after switching chats.
-            return true;
-          }, true)
-        }
-      />
-    );
   if (id === 'board')
     return (
       <Board
         headerActions={headerActions}
         locked={locked}
         suppliedState={value as TaskState | null}
+        lastReadAt={lastBoardRead}
+        refreshSource={refreshIdentity}
         connectionError={
           connected ? undefined : tr('服务暂时没有响应，请检查 Palboo 是否正在运行。')
         }

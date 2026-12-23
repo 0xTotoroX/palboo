@@ -1,6 +1,6 @@
 import { tr } from './i18n.js';
 /* [INPUT]: Authenticated feature transport and shared business DTOs.
- * [OUTPUT]: Persisted edge navigation, workspace icon mapping and placement, main ownership, default fonts, recursive split geometry with optional visible membership/row collapse flags and revisioned named layout presets and transient view, preset and quick-prompt draft/disclosure contracts.
+ * [OUTPUT]: Persisted edge navigation, workspace icon mapping and placement, temporary landing time, main ownership, default fonts, recursive split geometry with optional visible membership/row collapse flags and revisioned named layout presets and transient view, preset and quick-prompt draft/disclosure contracts.
  * [POS]: Presentation boundary. [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import type { BoardView } from '../features/board/app';
 export const titles = {
@@ -9,9 +9,6 @@ export const titles = {
   },
   get board() {
     return tr('任务清单');
-  },
-  get 'task-progress'() {
-    return tr('长任务进度');
   },
   get next() {
     return tr('下一步建议');
@@ -48,7 +45,6 @@ export type FeatureId = keyof typeof titles;
 export const featureIcons: Record<FeatureId, string> = {
   outline: 'feature-outline',
   board: 'feature-board',
-  'task-progress': 'feature-progress',
   next: 'feature-next',
   prompts: 'feature-prompts',
   model: 'feature-model',
@@ -63,7 +59,6 @@ export const defaultFontSizes: Record<FeatureId, number> = {
   next: 16,
   prompts: 16,
   board: 15,
-  'task-progress': 15,
   model: 14,
   terms: 14,
   bots: 14,
@@ -84,6 +79,7 @@ export type ModelPresetDraft = {
   name: string;
   selection: { model: string; reasoning: string; speed: string };
   creating: boolean;
+  replaceSelection?: boolean;
 };
 export type Reading = {
   git?: {
@@ -104,8 +100,6 @@ export type Reading = {
   selected?: number;
   previewTop?: number;
   board?: BoardView;
-  progress?: import('../features/task-progress/state').ModuleReading[];
-  progressDisclosure?: import('../features/task-progress/state').ProgressDisclosure;
   termsFilter?: 'current' | 'favorites' | 'mastered';
   termsSelected?: string;
   quickPromptEditing?: boolean;
@@ -128,7 +122,7 @@ export type Reading = {
 };
 export type Entry = {
   id: FeatureId;
-  modelColumns?: { revision: number; hiddenReasoningLevels: string[] };
+  modelColumns?: { revision: number; hiddenReasoningLevels: string[]; showPersistent?: boolean };
   desktopSupported?: boolean;
   placement: Placement;
   returnPlacement?: Placement;
@@ -183,7 +177,21 @@ export type FeatureState = {
   mainPlacement?: Placement;
   returnPlacement?: Placement;
   pendingPlacement?: Placement | null;
-  mainWindow?: { lease: string; pid?: number | null; size: [number, number] };
+  workbenchRevision?: string;
+  legacyWindowVisible?: boolean;
+  workbenchArrival?: {
+    id: string;
+    placement: Placement;
+    visible?: boolean;
+    landingAt?: number;
+  } | null;
+  mainWindow?: {
+    lease: string;
+    pid?: number | null;
+    size: [number, number];
+    visible?: boolean;
+    busy?: boolean;
+  };
   features: Entry[];
   appearance?: {
     language?: 'system' | 'zh-CN' | 'en';

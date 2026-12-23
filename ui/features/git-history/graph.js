@@ -56,7 +56,7 @@ function orderSideLanes(rows, start, end) {
 
 export function layoutGitHistory(commits, head) {
   const index = new Map(commits.map((commit, i) => [commit.id, i]));
-  // 虚线只连接本页确实存在的当前 HEAD，绝不把列表首项当作 HEAD。
+  // 只为本页确实存在的当前 HEAD 预留主轨。占位只参与布局。
   const lanes = index.has(head) ? [{ id: head, anchor: true }] : [];
   const rows = [];
   let laneCount = 1;

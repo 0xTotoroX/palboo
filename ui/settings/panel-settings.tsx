@@ -12,7 +12,6 @@ import { Input } from './components/ui/input';
 import { NativeSelect } from './components/ui/native-select';
 import { ChoiceField, Field, Toggle, Feedback } from './settings-controls';
 import { Card, ControlGroup } from './components/ui/card';
-import { LauncherSettings } from './launcher-settings';
 import { useFeedbackTarget } from './settings-feedback';
 import { request } from './api';
 import type { AppearanceSettings, PanelPreferences } from '../shared/contracts';
@@ -234,11 +233,6 @@ export function PanelSettings({
               </div>
             </div>
           </Card>
-          <LauncherSettings
-            value={prefs}
-            outsideAvailable={outsideAvailable}
-            hidden={!advanced || page === 'appearance'}
-          />
         </>
       )}
       <Feedback text={error} failed={!!error} target={feedback.target} />

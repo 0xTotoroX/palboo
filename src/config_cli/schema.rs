@@ -1,5 +1,5 @@
 // [INPUT]: Current configuration contracts and supported CLI operations.
-// [OUTPUT]: Offline settings discovery, nested fields, choices and safe examples.
+// [OUTPUT]: Offline settings and task tree operation discovery, nested fields, choices and safe examples.
 // [POS]: Configuration CLI documentation and allowlists; backend remains the validator.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 use super::Scope;
@@ -22,29 +22,18 @@ impl Scope {
                 "tokenMeterEnabled",
                 "chatArchiveEnabled",
                 "gitHistoryEnabled",
-                "taskProgressEnabled",
                 "grokbotEnabled",
                 "grokbotAutoSync",
                 "generationMode",
-                "provider",
-                "model",
-                "baseUrl",
-                "protocol",
-                "apiKey",
-                "clearApiKey",
-                "apiKeyEnv",
+                "codexModel",
+                "nextCodexModel",
+                "promptCodexModel",
+                "terminologyCodexModel",
                 "maxItems",
                 "directionSource",
                 "directionLibrary",
                 "selectedDirections",
-                "jev",
-                "jevConsent",
-                "jevApiKey",
-                "clearJevApiKey",
                 "quickPrompts",
-                "maxInputChars",
-                "maxOutputTokens",
-                "timeoutMs",
             ],
             Self::Appearance => &[
                 "expectedRevision",
@@ -89,6 +78,12 @@ impl Scope {
                 "ids",
                 "archived",
                 "expectedTask",
+                "recompleteParent",
+                "anchorId",
+                "after",
+                "parentId",
+                "column",
+                "nativeParent",
                 "boardEnabled",
                 "viewMode",
                 "displayMode",
@@ -108,6 +103,7 @@ impl Scope {
                 "iCloudConfirmed",
                 "confirmRepair",
                 "confirmBoth",
+                "undoCreation",
                 "confirmNew",
                 "confirmChecked",
                 "choice",
@@ -130,6 +126,7 @@ impl Scope {
                 "id",
                 "names",
             ],
+            Self::CodexUpdatePlan | Self::CrossAgentMemory => &["enabled"],
             Self::AgentDelegation | Self::IcloudBackup => &["expectedRevision", "enabled"],
             Self::WebLibrary => &[
                 "expectedRevision",
@@ -183,6 +180,7 @@ impl Scope {
                 "uncertain",
                 "archive",
                 "reorder",
+                "relocate",
             ],
             Self::Terminology => &[
                 "settings",
@@ -212,7 +210,11 @@ impl Scope {
             Self::Tasks => json!({"op":"createColumn","title":"待确认"}),
             Self::Terminology => json!({"jumpOnClick":false}),
             Self::Performance => json!({"monitoringEnabled":false}),
-            Self::WebLibrary | Self::AgentDelegation | Self::IcloudBackup => {
+            Self::WebLibrary
+            | Self::AgentDelegation
+            | Self::CodexUpdatePlan
+            | Self::CrossAgentMemory
+            | Self::IcloudBackup => {
                 json!({"enabled":true})
             }
         }
@@ -259,6 +261,19 @@ pub(super) fn operation_fields(scope: Scope, op: &str) -> Option<&'static [&'sta
             "title",
             "expectedTitle",
             "requestId",
+        ]),
+        (Scope::Tasks, "relocate") => Some(&[
+            "op",
+            "revision",
+            "id",
+            "expectedTask",
+            "column",
+            "parentId",
+            "listId",
+            "sectionId",
+            "anchorId",
+            "after",
+            "title",
         ]),
         (Scope::Tasks, "refreshHierarchy") => Some(&["op", "revision"]),
         (Scope::Tasks, "deleteColumn") => Some(&["op", "revision", "id"]),
@@ -315,27 +330,26 @@ pub(super) fn schema(scope: Scope) -> Value {
         Scope::Settings => json!({
             "nestedFields":{
                 "directionLibrary[]":["id","name","instruction","enabled"],
-                "quickPrompts[]":["label","prompt"],
-                "jev":keys(crate::jev::Options::default())
+                "quickPrompts[]":["label","prompt"]
             },
             "choices":{
                 "hostRestartPolicy":["ask","force"], "generationMode":["auto","manual"],
                 "quickPromptClickMode":["fill","direct","hybrid"],
-                "directionSource":["auto","manual","smart"], "provider":["codex","api"],
-                "protocol":["responses","chat_completions","anthropic_messages","auto"]
+                "directionSource":["auto","manual"]
             },
             "readCommands":["config catalog models","config get settings"],
             "notes":{
                 "directions":"get 返回 builtInDirections 和 directionLibrary；内置与个人条目通过 id 区分，selectedDirections 数组即顺序",
-                "jev":"对象支持局部更新；首次同意须 --confirm，密钥由 jevApiKey 独立设置",
+                "nextCodexModel":"下一步建议：空字符串跟随当前 Codex 会话，固定 ID 来自 config catalog models",
+                "promptCodexModel":"提示词增强：同上，独立保存",
+                "terminologyCodexModel":"术语库：同上，独立保存",
+                "codexModel":"旧版下一步建议字段，等同于 nextCodexModel",
                 "generation":"只修改生成配置，不触发生成或发送聊天",
-                "taskProgressEnabled":"默认 false。独立开启长任务进度面板。",
                 "gitHistoryEnabled":"默认 true。Git 面板初始未固定。关闭后停用 Git 读取，保留已固定的位置。",
                 "chatArchiveEnabled":"默认 true。关闭后禁止查询、预览和确认并撤销旧预览；重新开启后须重新预览并确认。",
                 "sideChatHandoffEnabled":"默认 true。关闭后隐藏侧聊的带回入口并阻止发起新的带回操作。",
                 "sideChatIndependentEnabled":"默认 true。关闭后隐藏侧聊的独立聊天入口并阻止新建操作。",
-                "quickPrompts":"独立开关、点击模式与仅名称显示；短名称选填，默认展示内容；模式未设置时沿用原 ui.promptClickMode，编辑不取消建议生成",
-                "maxInputChars":"0 表示完整上下文，正数为字符上限"
+                "quickPrompts":"独立开关、点击模式与仅名称显示；短名称选填，默认展示内容；模式未设置时沿用原 ui.promptClickMode，编辑不取消建议生成"
             },
             "examples":[{"chatArchiveEnabled":false},{"sideChatHandoffEnabled":false,"sideChatIndependentEnabled":true},{"grokbotAutoSync":false},{"directionSource":"manual","selectedDirections":["advance","explore"]}],
         }),
@@ -377,6 +391,10 @@ pub(super) fn schema(scope: Scope) -> Value {
             "examples":[{"placement":"sidebar","theme":{"liquidVariant":"clear"}},{"edge":{"edge":"top","screen":"codex","position":0.5,"keepOpen":true}}],
         }),
         Scope::Layout => json!({
+            "workbench":["config workbench state","config workbench show","config workbench hide",
+                "config workbench placement sidebar","config workbench placement overlay","config workbench placement desktop",
+                "config workbench builtin tabs-top","config workbench builtin tabs-left","config workbench builtin two-column",
+                "config workbench custom <id> --expected-revision <revision>"],
             "nestedFields":{"layout":["axis","groups","visible"],"layout.groups[]":["ids","active","weight","collapsed"],"layout.groups[] split":["axis","groups","weight"],"tabs":keys(crate::surfaces::EdgeTabs::default())},
             "choices":{"scope":["all","sidebar","overlay","desktop"],"move.id":crate::features::IDS,"unpin.id":[crate::features::GIT_HISTORY],"placement":crate::surfaces::PLACEMENTS,"layout.axis":["auto","vertical","horizontal"]},
             "notes":{"scope":"按保存时的主界面位置确定归属；overlay与desktop共用悬浮预设，sidebar独立，旧all归入侧栏。可省略scope，指定时须与归属一致", "main-preset-update":"按id修改name，保留布局及归属；复用预设修订", "main-preset-save":"保存命名布局；带id覆盖已有预设需--confirm。name为1–40字，layout为完整布局及visible功能组合", "main-preset-apply":"按当前placement应用id指定的预设，不移动功能或更改业务开关；保存/应用均校验expectedLayout", "main-preset-rename":"按get layout返回的layoutPresets[].id修改name", "main-preset-delete":"按id删除需--confirm，保留当前布局", "expectedRevision":"预设操作使用get layout的layoutPresetsRevision；省略时读取当前版本，显式旧版本拒绝", "unpin":"取消固定 git-history，保留布局及命名预设。用 move 指定 placement 可重新固定。","main-placement":"主界面仅 sidebar / overlay / desktop；move 将单个功能移到 edge 或主界面","main-layout":"完整替换所选形式的布局；嵌套分栏、合并标签及 collapsed 折叠行均可保存；整组布局及叶子分组均可用 tabPosition=left 保存左侧标签，缺省为顶部；expectedLayout 为 get 返回的原布局或 null","edge-tabs":"tabs.order 为图标顺序；tabs.selected 为选中功能；未提供的字段保留；expected 对比 get 返回的 edgeTabs"},
@@ -385,14 +403,14 @@ pub(super) fn schema(scope: Scope) -> Value {
         Scope::ModelControl => json!({
             "nestedFields":{"patch":keys(crate::model_control::Preferences::default()),"patch.presets[]":["id","name","selection","agent","catalogPin"],"patch.agentOrganizations.<agent>":["modelColumnWidth","pinned","modelOrder","groups","modelOverrides","groupOrder","expandedGroups"],"patch.presets[].selection":["model","reasoning","speed"],"patch.groups[]":["id","name"],"patch.modelOverrides.<model-id>":["manufacturer","groupId"]},
             "choices":{"patch.presets[].selection.speed":crate::model_control::Selection::SPEEDS},
-            "notes":{"models":"实际模型/推理档来自 config get model-control 的 snapshot；未连接时可能为空，不使用示例名称代替真实模型 id","showUsage":"旧版额度显示字段，仅用于配置兼容","collections":"pinned/pinnedAgents/modelOrder/groups/groupOrder/presets/expandedGroups 为完整列表；modelOverrides 与 agentOrganizations 为完整字典，非 Codex 的分组按 CLI 标识独立保存；删除常用、分组、预设需 --confirm"},
-            "examples":[{"patch":{"modelColumnWidth":240}}],
+            "notes":{"models":"实际模型/推理档来自 config get model-control 的 snapshot；未连接时可能为空，不使用示例名称代替真实模型 id","showPersistent":"默认显示持续模式入口，仅对支持的模型生效。关闭后隐藏快切末列和开发版拨盘的 ∞，保留当前选择和预设。","showUsage":"旧版额度显示字段，仅用于配置兼容","collections":"pinned/pinnedAgents/modelOrder/groups/groupOrder/presets/expandedGroups 为完整列表；modelOverrides 与 agentOrganizations 为完整字典，非 Codex 的分组按 CLI 标识独立保存；删除常用、分组、预设需 --confirm"},
+            "examples":[{"patch":{"modelColumnWidth":240}},{"patch":{"showPersistent":false}}],
         }),
         Scope::Tasks => json!({
             "choices":{"viewMode":["merged","expanded"],"displayMode":["board","list"],"target":["column","task"]},
             "nestedFields":{"fields":["title","notes","priority","due","column","completed","parentId","calendarId"],"fields.due":["year","month","day","hour","minute","timeZone"]},
-            "notes":{"editHierarchy":"createList/createSection 提供 listId、title、requestId。createList 可选 targetGroupId：缺省跟随列表，null 在账户顶层。renameGroup 可使用提醒事项连接器 1.0.0 或更新版本、同账户可写列表 listId 和群组 groupId。renameGroup/renameList/renameSection 需 expectedTitle/title，deleteList/deleteSection 需 expectedTitle 和 --confirm。已有分区需 sectionId。refreshHierarchy 回读 Apple 目录。","fields":"create/update 支持局部字段；due 可为 null；parentId 可为 null 或一级任务 ID（子任务不能再嵌套）；priority 0/1/5/9 对应无/高/中/低，保留旧 0–9","collapse":"target 为 column 或 task，collapsed 为布尔值","deleteColumn":"删除自定义分组并保留 todo/done，原有任务移回默认分组，需 --confirm","guards":"update/remove/archive 自动携带 expectedTask，避免覆盖并发任务修改","syncScope":"allLists=true 包含全部实际列表，默认列表用于未指定列表的新建任务。新任务可用 fields.calendarId 指定原生列表；已关联事项在所属列表更新。普通读取不申请 Apple 权限"},
-            "examples":[{"op":"modules","boardEnabled":true},{"op":"syncScope","allLists":true},{"op":"view","viewMode":"expanded"},{"op":"create","fields":{"title":"Review draft","notes":"Check the outline","priority":5,"parentId":null}},{"op":"collapse","target":"column","id":"todo","collapsed":true},{"op":"deleteColumn","id":"<column-id>"}],
+            "notes":{"undoCreation":"deleteBoth 的可选附加保护，仅限已核实本机创建、没有附件与子项的提醒。","recompleteParent":"仅用于撤销单个子项的恢复。update 需带原父项 id 和原先随父完成的子项编号 children，且其他子项必须仍已完成。","relocate":"id 指定待办。parentId 为目标主任务，或 null 提升为根任务。可指定 listId 与 sectionId，或本地 column、同级 anchorId 和 after。已同步事项原地移动并核对同一账户。","editHierarchy":"createList/createSection 提供 listId、title、requestId。createList 可选 targetGroupId：缺省跟随列表，null 在账户顶层。群组操作需全部列表和同账户可写参考列表 listId。createGroup 需 title、requestId、可写 iCloud 账户和连接器 1.3.0 或更新版本。renameGroup 支持连接器 1.0.0 起。deleteGroup 需 1.3.0 或更新版本且仅删除空群组。已有群组需 groupId。改名需 expectedTitle/title，deleteGroup/deleteList/deleteSection 需 expectedTitle 和 --confirm。已有分区需 sectionId。refreshHierarchy 回读 Apple 目录。","fields":"create/update 支持局部字段；due 可为 null；parentId 可为 null 或一级任务 ID（子任务不能再嵌套）；priority 0/1/5/9 对应无/高/中/低，保留旧 0–9","collapse":"target 为 column 或 task，collapsed 为布尔值","deleteColumn":"删除自定义分组并保留 todo/done，原有任务移回默认分组，需 --confirm","guards":"update/remove/archive 自动携带 expectedTask，避免覆盖并发任务修改","syncScope":"allLists=true 包含全部实际列表，默认列表用于未指定列表的新建任务。新任务可用 fields.calendarId 指定原生列表；已关联事项在所属列表更新。普通读取不申请 Apple 权限"},
+            "examples":[{"op":"relocate","id":"<task-id>","parentId":"<parent-id>"},{"op":"relocate","id":"<task-id>","listId":"<calendar-id>","parentId":null},{"op":"modules","boardEnabled":true},{"op":"syncScope","allLists":true},{"op":"view","viewMode":"expanded"},{"op":"create","fields":{"title":"Review draft","notes":"Check the outline","priority":5,"parentId":null}},{"op":"collapse","target":"column","id":"todo","collapsed":true},{"op":"deleteColumn","id":"<column-id>"}],
         }),
         Scope::Terminology => json!({
             "nestedFields":{"entries[]":["id","name","english","definition","aliases","category","example","source"]},
@@ -415,6 +433,14 @@ pub(super) fn schema(scope: Scope) -> Value {
             "choices":{"enabled":[true,false]},
             "notes":{"enabled":"当前环境开启时首次备份，随后最多每24小时导出变化的便携设置。个人内容、密钥和自由文本不会写入 iCloud。恢复须手动选择文件、预览并确认。"},
             "readOnly":["folder","lastSuccess","lastFile","error"]
+        }),
+        Scope::CrossAgentMemory => json!({
+            "choices":{"enabled":[true,false]},
+            "notes":{"enabled":"新对话查阅 Antigravity 历史时优先使用 Palboo 插件。关闭只移除 Palboo 规则。","available":"本机存在技能入口且未被禁用，开启时由 Codex 再次核实。"},
+            "readOnly":["available"]
+        }),
+        Scope::CodexUpdatePlan => json!({
+            "notes":{"enabled":"同步本机 Codex 步骤清单开关与新对话规则，关闭时保留其他指令。"}
         }),
         Scope::AgentDelegation => json!({
             "notes":{"enabled":"控制 Palboo 新派活与续问，Grok Bot 和长任务进度有各自的入口","expectedRevision":"以最近的 config get agent-delegation 为准"},

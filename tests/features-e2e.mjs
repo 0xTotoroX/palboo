@@ -1,9 +1,10 @@
 /* [INPUT]: Matching debug binary, private Chromium, legacy edge placement and explicit --native AppKit probe.
- * [OUTPUT]: Real HTTP/CDP ownership, capability-gated recovery, draft handoff and task independence.
+ * [OUTPUT]: Real HTTP/CDP ownership, native pickup geometry and all six placement directions, native wake from hidden, draft handoff and task independence.
  * [POS]: Isolated end-to-end acceptance; no real chat, model requests or EventKit writes.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
 import { nativeGeometryProbe } from './native-app.mjs';
+import { checkDesktopMotion, checkPlacementMotion } from './placement-motion.mjs';
 import assert from 'node:assert/strict';
 // Independent fixture encoding checks the installed adapter contract.
 function cacheFile(key) {
@@ -262,6 +263,14 @@ try {
     assert.equal((await state()).mainWindow.pid, null);
     record('headless legacy edge restore keeps the model open without a native window process');
   }
+  const controls = (body) => api('workbench', body);
+  const menuState = () => controls({ op: 'state' });
+  const blocked = await fetch(`${base}/api/workbench`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ op: 'hide' }),
+  });
+  assert.equal(blocked.status, 401, 'an unauthenticated caller cannot hide the workbench');
   // The remaining ownership and Bot cases use the original fixture with Stepwise disabled.
   const disabling = Date.now();
   await api('settings', { enabled: false });
@@ -364,7 +373,9 @@ try {
     assert.equal(outlineLease.pid, lease.pid, 'all main features share one native process');
     const windows = await wait(() => {
       const rows = JSON.parse(
-        execFileSync(helper, ['windows', String(lease.pid)], { encoding: 'utf8' }),
+        execFileSync(helper, ['windows', String(lease.pid), '--background-only'], {
+          encoding: 'utf8',
+        }),
       );
       return rows.some((w) => w.kCGWindowBounds.Width >= 320) && rows;
     }, 'native feature window visible');
@@ -376,6 +387,24 @@ try {
     report.windows = windows;
     assert.ok(windows.some((w) => w.kCGWindowBounds.Width >= 320));
     record('actual Wry window loaded the feature page and completed readiness');
+    const windowVisible = () =>
+      JSON.parse(
+        execFileSync(helper, ['windows', String(lease.pid), '--background-only'], {
+          encoding: 'utf8',
+        }),
+      ).some((w) => w.kCGWindowBounds.Width >= 320);
+    await wait(async () => {
+      const menu = await menuState();
+      return menu.visible && !menu.busy;
+    }, 'main window visible receipt');
+    await controls({ op: 'hide' });
+    await wait(() => !windowVisible(), 'hide native workspace without moving');
+    assert.equal((await menuState()).visible, false);
+    assert.equal((await state()).mainWindow.pid, lease.pid);
+    await controls({ op: 'show' });
+    await wait(windowVisible, 'restore the same native workspace');
+    assert.equal((await entry('board')).owner, moved.owner);
+    record('native menu hide/show confirmed by WindowServer with one unchanged owner');
     const revealed = await api('features', { op: 'reveal', id: 'board' });
     assert.equal(revealed.features.find((e) => e.id === 'board').owner, moved.owner);
     assert.equal(
@@ -399,9 +428,11 @@ try {
       );
       assert.equal((await state()).scopeAllowed, true);
       assert.ok(
-        JSON.parse(execFileSync(helper, ['windows', String(lease.pid)], { encoding: 'utf8' })).some(
-          (w) => w.kCGWindowBounds.Width >= 320,
-        ),
+        JSON.parse(
+          execFileSync(helper, ['windows', String(lease.pid), '--background-only'], {
+            encoding: 'utf8',
+          }),
+        ).some((w) => w.kCGWindowBounds.Width >= 320),
         `desktop stays visible in ${kind}`,
       );
       assert.equal((await entry('board')).owner, moved.owner);
@@ -413,7 +444,32 @@ try {
       });
     }
     record('new-chat and Dots keep the same native workspace visible');
+    // Capture only geometry from the synthetic host, including the destination
+    // that the real backend passes before it retires the native lease.
+    await page.evaluate(() => {
+      const panel = window.__companionFloatingPanel;
+      const read = panel.panelWindowAnchor;
+      panel.panelWindowAnchor = (destination) => {
+        const rect = read(destination);
+        if (destination) window.returnAnchor = { destination, rect };
+        return rect;
+      };
+    });
   }
+  const checkLanding = async (destination) => {
+    await page.locator(`.csw-workbench[data-inline-menu="${destination}"]`).waitFor();
+    const { expected, actual } = await page.evaluate(() => ({
+      expected: window.returnAnchor,
+      actual: window.__companionFloatingPanel.panelWindowAnchor(),
+    }));
+    assert.equal(expected?.destination, destination);
+    assert.ok(expected.rect && actual, 'the returning window has a visible host destination');
+    for (const key of ['x', 'y', 'width', 'height'])
+      assert.ok(
+        Math.abs(expected.rect[key] - actual[key]) < 1,
+        JSON.stringify({ destination, expected, actual }),
+      );
+  };
   await api('features', { op: 'move', id: 'board', placement: 'overlay' });
   await wait(async () => {
     const e = await entry('board');
@@ -433,6 +489,7 @@ try {
 
   record('round trip restores the original unsaved task snapshot and draft');
   if (native) {
+    await checkLanding('overlay');
     for (const id of ['outline', 'next', 'model']) {
       if (id === 'next') {
         const settings = await api('settings');
@@ -459,7 +516,9 @@ try {
       await wait(
         () =>
           JSON.parse(
-            execFileSync(helper, ['windows', String(lease.pid)], { encoding: 'utf8' }),
+            execFileSync(helper, ['windows', String(lease.pid), '--background-only'], {
+              encoding: 'utf8',
+            }),
           ).some((w) => w.kCGWindowBounds.Width >= 320),
         `${id} native visible`,
       );
@@ -468,6 +527,7 @@ try {
         const e = await entry(id);
         return e.placement === 'sidebar' && !e.pending;
       }, `${id} returned`);
+      await checkLanding('sidebar');
       assert.equal(
         (await state()).mainWindow.pid,
         null,
@@ -1328,6 +1388,121 @@ try {
   record(
     'Palboo Bot owner/composer guards, main-chat-only input, scoped MCP result and disable cleanup',
   );
+  await api('features', { op: 'main-placement', placement: 'overlay' });
+  await wait(
+    async () => (await state()).mainPlacement === 'overlay',
+    'restore overlay for menu test',
+  );
+  await controls({ op: 'show' });
+  const modelBeforeMenu = await entry('model');
+  const menu = await menuState();
+  assert.equal(menu.placement, 'overlay');
+  assert.equal(menu.visible, true);
+  assert.ok(menu.revision);
+  assert.deepEqual(
+    menu.groups.map((g) => g.kind),
+    ['placement', 'builtin'],
+  );
+  assert.deepEqual(
+    menu.groups[0].options.map((o) => o.id),
+    ['overlay', 'sidebar', 'desktop'],
+  );
+  assert.equal(menu.groups[0].options.find((o) => o.checked).id, 'overlay');
+  assert.equal('features' in menu || 'mainWindow' in menu, false);
+  const beforeVisibility = await state();
+  await controls({ op: 'dock', foreground: true });
+  await wait(async () => !(await menuState()).visible, 'Dock hides the foreground overlay');
+  const cliMenu = (...args) =>
+    JSON.parse(
+      execFileSync(artifact.binary, ['--data-dir', directory, 'config', 'workbench', ...args], {
+        env,
+        encoding: 'utf8',
+      }),
+    );
+  assert.equal(cliMenu('state').visible, false);
+  cliMenu('show');
+  await wait(async () => (await menuState()).visible, 'show restores overlay');
+  await controls({ op: 'dock', foreground: false });
+  assert.equal((await menuState()).visible, true);
+  assert.deepEqual((await state()).features, beforeVisibility.features);
+  const choose = async (kind, id) =>
+    controls({ op: 'choose', kind, id, expectedRevision: (await menuState()).revision });
+  await choose('builtin', 'tabs-left');
+  await wait(async () => (await state()).layouts.overlay?.tabPosition === 'left', 'native layout');
+  await assert.rejects(
+    () =>
+      controls({
+        op: 'choose',
+        kind: 'builtin',
+        id: 'two-column',
+        expectedRevision: menu.revision,
+      }),
+    /变化/,
+  );
+  const dots = page.locator('[data-window-menu]');
+  await dots.click();
+  assert.equal(
+    await page.locator('[data-preset="tabs-left"]').getAttribute('aria-checked'),
+    'true',
+  );
+  await page.locator('[data-preset="tabs-top"]').click();
+  await wait(
+    async () => (await menuState()).groups[1].options.find((o) => o.checked)?.id === 'tabs-top',
+    'window layout reflected in status',
+  );
+  await checkPlacementMotion(page, (position) => choose('placement', position));
+  record(
+    'one live surface resizes with the chat, reverses from its current frame, and honors reduced motion',
+  );
+  await wait(async () => (await state()).mainPlacement === 'sidebar', 'move via workspace menu');
+  await page.waitForFunction(() => window.__companionFloatingPanel.state.dockStatus === 'open');
+  if (native) {
+    report.desktopMotion = await checkDesktopMotion(page, {
+      state,
+      wait,
+      probe: helper,
+      directory,
+      choose: (position) => choose('placement', position),
+    });
+    record('native workbench moves between both embedded surfaces and the desktop without a fade');
+  }
+  await controls({ op: 'hide' });
+  await wait(async () => !(await menuState()).visible, 'hide sidebar');
+  if (native) {
+    const probe = helper;
+    await choose('placement', 'desktop');
+    const hiddenPID = await wait(async () => {
+      const f = await state();
+      return f.mainPlacement === 'desktop' && !f.pendingPlacement && f.mainWindow.pid;
+    }, 'desktop receives a hidden workspace');
+    const visibleWindows = () =>
+      JSON.parse(
+        execFileSync(probe, ['windows', String(hiddenPID), '--background-only'], {
+          encoding: 'utf8',
+        }),
+      ).filter((w) => w.kCGWindowBounds.Width >= 320);
+    assert.equal((await menuState()).visible, false);
+    assert.equal(visibleWindows().length, 0);
+    await controls({ op: 'dock', foreground: false });
+    await wait(() => visibleWindows().length === 1, 'Dock shows one desktop window');
+    await controls({ op: 'dock', foreground: true });
+    await wait(() => !visibleWindows().length, 'Dock hides only the desktop workbench');
+    assert.equal((await state()).mainWindow.pid, hiddenPID);
+    // Exercise the path where WebKit has gone idle in the hidden window.
+    // No desktop poll or focus from the test should bring it forward.
+    await delay(1200);
+    assert.equal(visibleWindows().length, 0);
+  }
+  await choose('placement', 'overlay');
+  await wait(async () => (await state()).mainPlacement === 'overlay', 'change hidden location');
+  await page.waitForFunction(() => window.__companionFloatingPanel.state.layoutMode === 'capsule');
+  assert.equal((await menuState()).visible, false);
+  await controls({ op: 'show' });
+  await wait(async () => (await menuState()).visible, 'show after move');
+  assert.equal((await entry('model')).owner, modelBeforeMenu.owner);
+  record(
+    'Dock visibility, CLI reveal, status and workspace menu placement/layout agree without touching edge owners',
+  );
   const recoverySettings = await api('settings');
   const enabledViews = {
     outline: recoverySettings.answerOutlineEnabled,
@@ -1373,20 +1548,25 @@ try {
         (placement === 'sidebar' ? 'workbench' : 'capsule'),
       placement,
     );
-    await page.locator('[data-palboo-launcher] .csw-launcher-face').click();
+    const expectedPlacement = !native && placement === 'desktop' ? 'sidebar' : placement;
+    if (placement !== expectedPlacement) await choose('placement', expectedPlacement);
+    await controls({ op: 'show' });
     await wait(async () => {
       const f = await state();
       return expectedReopened.every((id) =>
         f.features.some((e) => e.id === id && e.open && !e.pending),
       );
-    }, `launcher reopens closed ${placement} views`);
-    await page.waitForFunction(() =>
-      [...document.querySelectorAll('[data-palboo-features-root]')].some(
-        (e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0,
-      ),
-    );
+    }, `workbench menu reopens closed ${placement} views`);
+    if (expectedPlacement === 'desktop')
+      await wait(async () => (await state()).mainWindow.visible, 'visible desktop');
+    else
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll('[data-palboo-features-root]')].some(
+          (e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0,
+        ),
+      );
     const recovered = await state();
-    assert.equal(recovered.mainPlacement, placement === 'desktop' ? 'sidebar' : placement);
+    assert.equal(recovered.mainPlacement, expectedPlacement);
     if (!native) assert.equal(recovered.mainWindow.pid, null);
     assert.deepEqual(
       recovered.features
@@ -1407,7 +1587,7 @@ try {
   }
   assert.deepEqual((await api('tasks/state')).store, recoveryTasks);
   record(
-    `launcher reopens closed ${recoveryPlacements.join(', ')} views; disabled tools, edge owners and tasks are retained`,
+    `workbench menu reopens closed ${recoveryPlacements.join(', ')} views; disabled tools, edge owners and tasks are retained`,
   );
   if (!recoverySettings.popoutSupported) {
     const before = await state();

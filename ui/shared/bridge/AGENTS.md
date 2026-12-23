@@ -8,7 +8,7 @@ requests 请求桥供共享胶囊调用后台白名单操作；不再独立识�
 
 成员清单：
 
-- [requests.js](requests.js)：共享胶囊与 src/requests.rs 的异步请求边界；window.__companionDesktopRequest 请求及完成、销毁回调。
+- [requests.js](requests.js)：共享胶囊与 src/requests.rs 的异步请求边界；window.__companionDesktopRequest 请求及完成、销毁回调。模型收藏仅供开发版已连接宿主读取和追加当前组合。
 
 [PROTOCOL]: 变更时更新本文，然后检查父级 AGENTS.md。
 

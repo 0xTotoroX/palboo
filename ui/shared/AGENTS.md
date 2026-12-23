@@ -8,13 +8,14 @@
 - `locales/en.js`：共享英文产品文案，包含侧聊卡片名称、快照轮次/角色与范围，以及本地备份、恢复和集中反馈；用户聊天和草稿原样保留。
 - `use-input-modality.ts`：设置、官网预览和独立看板共用输入方式记录，最后一处卸载时释放键盘与指针监听。
 
-- `demo-state.ts`：设置与网站共用的完整合成投影和带修订校验的内存任务适配器；可显式复制传入的本地任务快照；不传seed时只用示例数据，原快照不变，网站不读取本地数据。术语示例共用sampleTerms，不读取真实聊天、配置凭据或调用模型。未知动作拒绝，不回落到业务服务；示例原文随语言切换，访客编辑保留。
+- `demo-state.ts`：设置与网站共用的完整合成投影和带修订校验的内存任务适配器，模拟父子完成、恢复及移动；可显式复制传入的本地任务快照；不传seed时只用示例数据，原快照不变，网站不读取本地数据。术语示例共用sampleTerms，不读取真实聊天、配置凭据或调用模型。未知动作拒绝，不回落到业务服务；示例原文随语言切换，访客编辑保留。
 
-- `features.ts`：按语言读取的功能名称及共享图标映射、默认字号与旧偏移回退、owner、递归分栏与标签组布局（叶子可选 collapsed，缺省展开）、传输与临时阅读状态类型，closing/disable-ready 用于关闭前捕获；贴边快切的 Entry.modelColumns 携带显示偏好修订和隐藏列，Reading.modelPresetDraft 保存预设新增/改名的 ID、名称、原始选择及 creating，仅用于内存交接。
+- `features.ts`：按语言读取的功能名称及共享图标映射、默认字号与旧偏移回退、owner、递归分栏与标签组布局（叶子可选 collapsed，缺省展开）、传输与临时阅读状态类型，closing/disable-ready 用于关闭前捕获；贴边快切的 Entry.modelColumns 携带显示偏好修订、普通隐藏列和持续入口开关，Reading.modelPresetDraft 保存预设新增/改名的 ID、名称、原始选择及 creating，仅用于内存交接。
 - `contracts.ts`：设置、字体、上下文、投影和受限命令类型。PanelSnapshot 的可选 outlineSourceAvailable 表示当前关联存在已解析的正文根。设置外观快照携带逐页隐藏预览的选择，按页标题、分组、行标签和说明提供可选排版读数。presentationError 区分保存成功后的窗口失败；侧边聊天生命周期、完整带回/独立命令及失败草稿恢复仅暴露同页内存接口，不增加输入框入口。接力采集支持可选的规范化文字历史，供本地分页与云端当前分支的完整/历史截止范围共用。
 - `constants.js`：注入实例 DOM 标识、尺寸、时间和开发存储键；轮次选择器兼容本地/云端容器，候选由 codex/context 按角色归属排除重复正文子单元。
 - `performance.js`：默认无计时器的同步工作计时；采样建立12秒租约，断开/停用/过期清理长任务观察器。每项记录次数、总耗时、独占耗时、峰值和达到50毫秒的次数；总忙碌时间不重复计入嵌套工作。宿主页 JS 内存与长任务单列，不视为 Palboo 独占。
 - `scroll.js`：功能预览与容器共用的滚动读写，保留隐藏标签和尺寸变化时被浏览器夹紧的阅读意图。
+- `outline-reading.js`：主聊天、独立 Chat 和设置预览共用的停滚判断与回复可见范围计算。监听限于当前聊天的滚动区，目录定位时暂停选取。PanelSnapshot 的 outlinePinnedTurnKey 为空时自动跟随，手动固定时传递轮次编号。
 - `text.js`：错误文案去除 Error 前缀、翻译已知产品提示并保留原始有效原因；文本归一化、数值限制与 HTML/属性转义的纯函数。
 - `preview-conversation.ts`：设置、官网与设备画面共用的合成问答、短段落和编号条目，并提供大纲预览用的历史回答样本；无真实聊天或配置。
 - `preview-frame.css`：设置与独立介绍页共用的单层预览外框、内容容器及提示词示例输入样式；颜色由消费方注入，包含聊天左右分栏、窄屏堆叠和共享消息输入框；普通功能高度自适应，设置整体场景16:9，介绍页设备场景独立约束比例与外部控件。
@@ -55,7 +56,7 @@ features.ts 增加 terms、默认14px字号与术语筛选/选择阅读状态，
 AppearanceSettings 增加可选 settingsTheme（codex/light/dark/null），只控制设置页，旧后台缺省兼容浏览器偏好；功能显示名调整不改变 FeatureId。
 
 - `select-picker.css` 为标记的下拉框共用原生选择菜单皮肤，读取承载的表面、文字与边界颜色。较早浏览器沿用原生选择行为。
-- `composer-drag.ts` 保存内嵌拖放、原编辑器身份和源按钮，为桌面功能提供受认证的拖放适配。内嵌使用自定义 MIME，跨窗口使用标准 HTML 携带一次性编号；任务文字和委派资料经本机连接暂存。
+- `composer-drag.ts` 保存内嵌拖放、原编辑器身份和源按钮，为桌面功能提供受认证的拖放适配。内嵌使用自定义 MIME，跨窗口使用标准 HTML 携带一次性编号，写入前移除清单内部拖动标记。待办正文与可选引导语分开传递，内容和委派资料经本机连接暂存。 图片随任务传递本地任务、远端事项、修订及附件 ID，剪贴板不携带原图。
 - `next-drag.js`：推荐复制拖放的 MIME 与纯身份载荷（实例、视图、聊天、建议版本、条目索引）；不包含正文、不持久化。
 
 Reading.quickPromptDraft/quickPromptEditing/quickPromptSaved保存快捷指令编辑与确认结果，quickPromptExpanded按条目身份保存临时全文开合，供窗口交接和内容重绘保留草稿；不写业务配置，提交仍带原configurationRevision。
@@ -98,3 +99,5 @@ LayoutPreset.scope 为可选，缺省及旧 all 归入侧栏，overlay 与 deskt
 `host-fonts.ts`：不含 React 或认证凭据的文档字体加载器，消费有效字体族与 HostFontSource；本机 PostScript 别名走 local()，可确认的 App 字形按需读取。按字体族保留加载状态，普通轮询/未变备用字体不重复请求；替换或销毁取消请求、删除自有 FontFace，迟到结果不注册。PopoutBridge 只新增可选的受限 hostFonts 读取契约。
 
 - `web-library.ts`：网站条目、多个文件夹摘要/授权与独立修订 DTO，保留旧单目录字段兼容，不含访问凭证和笔记正文。features 的 sites 显示名为“阅读与网页 / Notes & Web”，设置导航、功能开关及预览共用；保留 feature-sites 图标和临时 siteSearch；contracts 的 webLibraryEnabled 允许独立启停。
+
+`features.ts` 描述工作台位置交接、窗口显隐与菜单状态的临时回执。workbenchArrival 中 visible 缺省时保留开合意愿，landingAt 是独立窗口收回时可选的动效起始时间（Unix 毫秒）。模型预设草稿用 replaceSelection 区分主动替换与单独改名。位置和预设选项使用共享语言，启动器读取同一份标题和勾选状态。

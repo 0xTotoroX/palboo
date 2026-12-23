@@ -1,6 +1,6 @@
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Local MCP notifications and the unique current Codex composer.
- * [OUTPUT]: Identity-checked local delegation drafts and Grok follow-up drafts from current calls or a fresh catalog reply, with composer focus.
+ * [OUTPUT]: Display-only roster for handoff, identity-checked local delegation drafts and Grok follow-up drafts from current calls or a fresh catalog reply, with composer focus.
  * [POS]: Host adapter; no remote requests, reply consumption, submission or timers.
  * [PROTOCOL]: Keep ui/codex/AGENTS.md and runtime/AGENTS.md in sync. */
 import { createBotTracker } from './bots-state.js';
@@ -63,6 +63,51 @@ export function installBots({
     }
     target = next;
     return next;
+  }
+  // 交接只借用已经显示过的名单，不访问输入框，也不转交回复、调用记录或输入凭证。
+  function preview(allowLocal, allowBots) {
+    if (disposed || !isEnabled()) return null;
+    const local = allowLocal && localEnabled();
+    const remote = allowBots && botEnabled();
+    const localAgents = local
+      ? agents.map(({ id, name, available }) => ({ id, name, available }))
+      : [];
+    const bots = remote
+      ? catalog.bots
+          .filter((bot) => !bot.hidden)
+          .map(({ id, name, available, avatar }) => ({
+            id,
+            name,
+            available,
+            avatar: avatar && { shape: avatar.shape, color: avatar.color },
+            occupied: false,
+            current: null,
+          }))
+      : [];
+    if (!localAgents.length && !bots.length) return null;
+    const visible = new Set(bots.map((bot) => bot.id));
+    const sidebar =
+      remote && catalog.sidebar
+        ? {
+            version: 1,
+            groups: catalog.sidebar.groups
+              .map(({ id, kind, name, botIds }) => ({
+                id,
+                kind,
+                name,
+                botIds: botIds.filter((bot) => visible.has(bot)),
+              }))
+              .filter((group) => group.botIds.length),
+          }
+        : undefined;
+    return {
+      target: null,
+      localEnabled: local,
+      botEnabled: remote,
+      localAgents,
+      bots,
+      catalog: { revision: '', stale: true, sidebar },
+    };
   }
   function read() {
     const next = current();
@@ -261,6 +306,7 @@ export function installBots({
     return { ok: true };
   }
   const api = {
+    preview,
     read,
     fill,
     syncAccess,

@@ -1,4 +1,4 @@
-/* [INPUT]: 已核对的本地或账号隔离的 Work 独立会话 ID、选定范围内的可见问答、宿主正文滚动区。
+/* [INPUT]: 已核对的本机路由或账号隔离的 Work 独立会话 ID、选定范围内的可见问答、宿主正文滚动区。
  * [OUTPUT]: 按会话保存并恢复的只读历史消息，挂在原生新消息之前。
  * [POS]: Palboo 正文投影；不伪造原生轮次、编辑草稿或处理发送。
  * [PROTOCOL]: 变更时核对 ui/codex/AGENTS.md。 */
@@ -6,8 +6,9 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { nativeScope, loadedRuntime } from './side-chat-native.js';
+import { localThreadHost, nativeScope, loadedRuntime } from './side-chat-native.js';
 import {
+  cloudConversationState,
   cloudReferenceField,
   cloudReferenceTarget,
   transcriptKey,
@@ -109,9 +110,7 @@ export function installSideTranscripts(getRuntime = loadedRuntime) {
     if (!value?.conversationId || value.workSideChat || value.placement === 'side') return null;
     const id = value.conversationId;
     if (value.routeKind === 'chatgpt-thread') return cloudReferenceTarget(runtime, scope, id);
-    const key = runtime.c.tl5a?.exports?.qX;
-    return value.routeKind === 'local-thread' &&
-      (value.hostId ?? (key && scope.get(key, id))) === 'local'
+    return value.routeKind === 'local-thread' && localThreadHost(runtime, scope) === 'local'
       ? { kind: 'local', id }
       : null;
   }
@@ -238,7 +237,7 @@ export function installSideTranscripts(getRuntime = loadedRuntime) {
           targetAt(root)?.id === target.id &&
           !armed.has(sourceKey)
         ) {
-          const mapping = scope.get(runtime.c.MrGp.exports.Jv, target.id);
+          const mapping = scope.get(cloudConversationState(runtime).Jv, target.id);
           if (!Object.values(mapping ?? {}).some((n) => n.message?.author?.role === 'user'))
             registerCloudReference(runtime, scope, target.id, reference);
           armed.add(sourceKey);

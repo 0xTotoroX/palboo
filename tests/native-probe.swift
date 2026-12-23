@@ -1,5 +1,5 @@
 // [INPUT]: 合成背景颜色文件，或指定测试进程的窗口信息/测试截图。
-// [OUTPUT]: 只读事件权限、原生背景窗口、指定 PID 的窗口几何/透明度轨迹及截图平均颜色。
+// [OUTPUT]: 只读事件权限、原生背景窗口、指定 PID 的后台焦点校验、窗口几何/透明度轨迹及截图平均颜色。
 // [POS]: native-check.mjs 的 macOS 验收辅助程序，编译缓存限当前工作树，按探针源码、工具链与 SDK 隔离。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -127,6 +127,11 @@ if CommandLine.arguments[1] == "permissions" {
     RunLoop.main.run()
 } else if CommandLine.arguments[1] == "windows" {
     let pid = Int(CommandLine.arguments[2])!
+    if CommandLine.arguments.contains("--background-only"),
+       let active = NSWorkspace.shared.frontmostApplication, Int(active.processIdentifier) == pid {
+        fputs("Synthetic window unexpectedly took keyboard focus\n", stderr)
+        exit(2)
+    }
     let rows = CGWindowListCopyWindowInfo(.optionOnScreenOnly,kCGNullWindowID) as! [[String:Any]]
     let own = rows.filter{($0[kCGWindowOwnerPID as String] as? Int)==pid}
     print(String(data:try! JSONSerialization.data(withJSONObject:own),encoding:.utf8)!)

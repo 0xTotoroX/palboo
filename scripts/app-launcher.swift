@@ -1,5 +1,5 @@
 // [INPUT]: 包内 CLI、共享模式记录、各模式既有配置与 AppKit。
-// [OUTPUT]: 原生启停反馈、静默唤起已有会话、私有分段计时和失败重试；沿用共享主窗口，旧胶囊才调用 popout；经本 App 登记窗口与回执 PID；--check 只检查包内程序。
+// [OUTPUT]: 原生启停反馈、状态栏工作台菜单、Dock 显隐与已有会话唤起、私有分段计时和失败重试；沿用共享主窗口，旧胶囊才调用 popout；经本 App 登记窗口与回执 PID；--check 只检查包内程序。
 // [POS]: 统一的可移动 App 入口；正式模式独立运行，开发模式使用已登记的源码与 Node。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 import AppKit
@@ -341,6 +341,8 @@ struct DevelopmentFocus {
 #if !LAUNCHER_TEST
 final class Launcher: NSObject, NSApplicationDelegate {
     let notice = LifecycleNotice()
+    private var workbench: WorkbenchMenu?
+    private var quitting = false
     private static let restartPhases: Set<String> = [
         "tools", "web", "build", "confirmation", "closing", "opening", "host"
     ]
@@ -427,7 +429,9 @@ final class Launcher: NSObject, NSApplicationDelegate {
         case .raiseAlert: activeAlertWindow?.makeKeyAndOrderFront(nil)
         case .showNotice: notice.show()
         case .wait: break
-        case .launch(let silent): begin(reopening: silent)
+        case .launch(let silent):
+            if quitting || (silent && workbench?.reopen() == true) { return false }
+            begin(reopening: silent)
         }
         return false
     }
@@ -462,6 +466,16 @@ final class Launcher: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         notice.setup(live: true)
+        let menu = WorkbenchMenu(notice: notice)
+        menu.activate = { [weak self] pid in
+            guard let self else { return }
+            developmentTarget = pid ?? self.workbench?.connectedHostPID()
+            self.finishDevelopment(generation: self.notice.generation)
+        }
+        menu.quit = { [weak self] in self?.quitWorkbench() }
+        menu.retry = { [weak self] in self?.begin() }
+        menu.details = { [weak self] in self?.details() }
+        workbench = menu
         notice.detailsAction = { [weak self] in self?.details() }
         timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in self?.refresh() }
         begin()
@@ -508,9 +522,33 @@ final class Launcher: NSObject, NSApplicationDelegate {
                         #if LAUNCHER_UI_TEST
                         self.checkStartupCompletion()
                         #else
-                        if launchedDevelopment { self.finishDevelopment(generation: self.notice.generation) }
+                        if launchedDevelopment {
+                            developmentTarget = developmentTarget ?? self.workbench?.connectedHostPID()
+                            self.finishDevelopment(generation: self.notice.generation)
+                        }
                         #endif
                     }
+                }
+            }
+        }
+    }
+    private func quitWorkbench() {
+        guard !starting, !quitting else { return }
+        guard let pid = startupProgress?.backendPID, pid > 0 else {
+            if startupProgress?.outcome == "failed" { NSApp.terminate(nil) }
+            else { workbench?.showError(localized("工作台尚未连接，请稍后重试。", "The workspace is not connected yet. Try again.")) }
+            return
+        }
+        quitting = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            do {
+                _ = try command(bundledCLI(), ["app-mode", "quit", "--expected-pid", String(pid)])
+                DispatchQueue.main.async { NSApp.terminate(nil) }
+            } catch {
+                let message = error.localizedDescription
+                DispatchQueue.main.async { [weak self] in
+                    self?.quitting = false
+                    self?.workbench?.showError(message)
                 }
             }
         }
@@ -533,6 +571,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         case 1:
             precondition(Date().timeIntervalSince(finishedAt!) >= 1.9, "startup completion was not held")
             print("native startup completion held and dismissed before handoff")
+            checkWorkbenchMenu()
             _ = applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
             startupProgress?.mark("connecting")
             startupProgress?.mark("workspace")
@@ -551,6 +590,44 @@ final class Launcher: NSObject, NSApplicationDelegate {
             print("native reopen needing restart showed progress")
             checkExitUI()
         }
+    }
+    private func checkWorkbenchMenu() {
+        precondition(notice.statusItem.button?.target === workbench)
+        var focus = DockFocus()
+        focus.observe(1, excluding: 1)
+        precondition(!focus.containsWorkspace(bundleID: nil, desktopPIDs: []))
+        focus.observe(2, excluding: 1)
+        focus.observe(1, excluding: 1)
+        precondition(focus.previous == 2 && !focus.containsWorkspace(bundleID: "com.apple.finder", desktopPIDs: []))
+        precondition(focus.containsWorkspace(bundleID: "com.openai.codex", desktopPIDs: []))
+        precondition(!focus.containsWorkspace(bundleID: "com.openai.codex", desktopPIDs: [], hostPID: 4))
+        precondition(focus.containsWorkspace(bundleID: "com.openai.codex", desktopPIDs: [], hostPID: 2))
+        precondition(!focus.containsWorkspace(bundleID: "com.openai.codex", desktopPIDs: [3]))
+        focus.observe(3, excluding: 1)
+        precondition(focus.containsWorkspace(bundleID: "local.palboo.launcher", desktopPIDs: [3]))
+        let sample = WorkbenchSnapshot(visible: true, busy: false, revision: "one", groups: [
+            .init(kind: "placement", label: "Position", options: [
+                .init(id: "overlay", label: "Overlay", checked: false, disabled: false),
+                .init(id: "sidebar", label: "Sidebar", checked: true, disabled: false),
+                .init(id: "desktop", label: "Desktop", checked: false, disabled: true)
+            ]),
+            .init(kind: "builtin", label: "Layout", options: [
+                .init(id: "tabs-top", label: "Tabs", checked: true, disabled: false)
+            ]),
+            .init(kind: "custom", label: "My layouts", options: [
+                .init(id: "abc", label: "Notes", checked: false, disabled: false)
+            ])
+        ])
+        let menu = workbench!.build(sample)
+        precondition(menu.items.first?.title == localized("隐藏工作台", "Hide Workspace"))
+        precondition(menu.item(withTitle: "Sidebar")?.state == .on && menu.item(withTitle: "Desktop")?.isEnabled == false)
+        precondition(menu.item(withTitle: "Tabs")?.state == .on)
+        precondition(menu.item(withTitle: "My layouts")?.submenu?.items.first?.title == "Notes")
+        let paused = workbench!.build(WorkbenchSnapshot(visible: false, busy: true, revision: "two", groups: []))
+        precondition(paused.items.first?.title == localized("显示工作台", "Show Workspace"))
+        precondition(paused.items.first?.isEnabled == false && paused.item(withTitle: "My layouts") == nil)
+        precondition(!notice.panel.isVisible)
+        print("native workbench controls verified without replaying startup")
     }
     private func checkExitUI() {
         for _ in 0..<140 { startupProgress?.mark("build") }

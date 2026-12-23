@@ -1,5 +1,5 @@
 /* [INPUT]: Real launcher adapter in a synthetic host rail with delegated navigation.
- * [OUTPUT]: Official navigation/cleanup and a single Palboo entry without a separate website icon.
+ * [OUTPUT]: Official navigation/cleanup and no injected launcher, preserving existing host buttons.
  * [POS]: Isolated integration test, no real host or plugin calls.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import { test } from 'node:test';
@@ -66,7 +66,7 @@ async function fixture() {
   await page.addScriptTag({ content: result.outputFiles[0].text });
   return { page, browser };
 }
-test('product rail keeps only Palboo without a separate website icon', async () => {
+test('product rail contains neither a Palboo launcher nor a second website icon', async () => {
   const { page, browser } = await fixture();
   try {
     await page.evaluate(() => {
@@ -74,9 +74,9 @@ test('product rail keeps only Palboo without a separate website icon', async () 
       window.sitesOptions = { enabled: true };
       window.refresh();
     });
-    assert.equal(await page.locator('[data-palboo-launcher]').count(), 1);
+    assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
     assert.equal(await page.locator('.palboo-sites-launcher,.palboo-sites-popover').count(), 0);
-    assert.equal(await page.locator('[data-palboo-launcher] .csw-launcher-face').count(), 1);
+    assert.equal(await page.locator('.csw-launcher-face').count(), 0);
   } finally {
     await browser.close();
   }
@@ -211,7 +211,7 @@ test('ambiguous official buttons are not intercepted', async () => {
       .evaluate((n) =>
         n.insertAdjacentHTML('beforeend', '<button aria-label="Palboo">Second</button>'),
       );
-    await page.waitForSelector('[data-palboo-launcher]');
+    await page.waitForFunction(() => window.launcherButton() === null);
     await page.locator('#official').click();
     assert.equal(await page.evaluate(() => window.navigation), 1);
     assert.equal(await page.evaluate(() => window.toggles), 0);
@@ -220,25 +220,20 @@ test('ambiguous official buttons are not intercepted', async () => {
   }
 });
 
-test('default product entry works independently with the plugin button present or absent', async () => {
+test('the product never claims the host plugin button or injects a fallback', async () => {
   const { page, browser } = await fixture();
   try {
     await page.evaluate(() => {
       window.reuseOfficial = false;
       window.refresh();
     });
-    const eye = page
-      .locator('[data-palboo-launcher]')
-      .getByRole('button', { name: 'Palboo', exact: true });
-    await eye.click();
-    assert.equal(await page.evaluate(() => window.toggles), 1);
+    assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
     await page.locator('#official').click();
     assert.equal(await page.evaluate(() => window.navigation), 1);
     await page.locator('#official').evaluate((node) => node.remove());
-    await eye.click();
-    assert.equal(await page.evaluate(() => window.toggles), 2);
-    await eye.click({ button: 'right', modifiers: ['Alt'] });
-    assert.equal(await page.evaluate(() => window.browserSettings), 1);
+    await page.evaluate(() => window.refresh());
+    assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
+    assert.equal(await page.evaluate(() => window.toggles), 0);
   } finally {
     await browser.close();
   }

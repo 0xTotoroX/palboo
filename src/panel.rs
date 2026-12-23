@@ -1,6 +1,6 @@
 // [INPUT]: App、宿主投影、窗口租约与私有 panel 偏好（含下次启动显示/内外位置及独立启停预览选择、逐页预览显隐）。
 // [OUTPUT]: 设置页详略偏好、macOS 15+ arm64 弹出能力与入口校验、Panel、独立胶囊/工作台尺寸、分窗口字体族/跟随/字号偏好及旧统一偏好兼容、兼容分功能字号及分呈现方式的排列/比例偏好、带分栏阅读位置与新建任务草稿接续的弹出/收回/受限命令（含常用提示词填入），以及保留原实例的开发唤起目标。
-// [POS]: 后台系统浮窗管理层，从准备租约起保护窗口快照，原生呈现后隐藏内嵌胶囊；临时坐标不持久化，收回偏好按版本校验并保存。
+// [POS]: 后台系统浮窗管理层，按原生租约确认状态栏显隐，从准备租约起保护窗口快照，原生呈现后隐藏内嵌胶囊；临时坐标不持久化，收回偏好按版本校验并保存。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
 use crate::window_process::WindowProcess;
@@ -451,6 +451,19 @@ pub(crate) fn normalize_backup(value: &mut Value) {
     {
         value["ui"]["material"] = json!("frosted");
     }
+    if let Some(fonts) = value
+        .get_mut("ui")
+        .and_then(|ui| ui.get_mut("fontSizes"))
+        .and_then(Value::as_object_mut)
+    {
+        fonts.remove(crate::features::RETIRED_TASK_PROGRESS);
+    }
+    if let Some(previews) = value
+        .get_mut("hiddenSettingsPreviews")
+        .and_then(Value::as_array_mut)
+    {
+        previews.retain(|item| item.as_str() != Some(crate::features::RETIRED_TASK_PROGRESS));
+    }
 }
 
 pub(crate) fn validate_backup(value: &Value) -> Result<()> {
@@ -494,6 +507,7 @@ pub struct Panel {
     pub presented: bool,
     docking: bool,
     child: Option<WindowProcess>,
+    pub(crate) display: crate::features::workbench::Display,
     restore_attempted: bool,
     heartbeat: Instant,
     test_window: bool,
@@ -508,6 +522,7 @@ impl Panel {
             presented: false,
             docking: false,
             child: None,
+            display: Default::default(),
             restore_attempted: false,
             heartbeat: Instant::now(),
             test_window: allow_fixture && crate::brand::env_os("PALBOO_PANEL_TEST").is_some(),
@@ -519,6 +534,16 @@ impl Panel {
     }
     pub(crate) fn owns_legacy_window(&self) -> bool {
         self.prefs.detached || !self.lease.is_empty()
+    }
+    pub(crate) fn window_pid(&self) -> Option<u32> {
+        self.child
+            .as_ref()
+            .filter(|_| !self.lease.is_empty())
+            .map(WindowProcess::id)
+    }
+    pub(crate) fn presented_window_pid(&self) -> Option<u32> {
+        self.window_pid()
+            .filter(|_| self.presented && !self.docking)
     }
     fn validate_lease(&self, lease: &str) -> Result<()> {
         if self.lease.is_empty() || lease != self.lease {
@@ -694,6 +719,7 @@ impl App {
             let _ = child.kill();
         }
         panel.child = None;
+        panel.display = Default::default();
         panel.ready = false;
         panel.presented = false;
         panel.docking = false;
@@ -846,6 +872,7 @@ impl App {
         panel.ready = false;
         panel.presented = false;
         panel.lease.clear();
+        panel.display = Default::default();
         Ok(json!({"ok":true}))
     }
 
@@ -932,6 +959,7 @@ impl App {
                 panel.presented = false;
                 panel.docking = false;
                 panel.lease.clear();
+                panel.display = Default::default();
             }
             panel.popout_supported && panel.prefs.detached && !panel.restore_attempted
         };
@@ -960,8 +988,9 @@ impl App {
                     | "sites"
                     | "bots"
                     | "agent-delegation"
+                    | "codex-update-plan"
+                    | "cross-agent-memory"
                     | "chat-archive"
-                    | "task-progress"
                     | "git-history"
                     | "lifecycle"
             ),
@@ -2162,6 +2191,15 @@ mod tests {
         app.save_settings_preview("git-history".into(), false)
             .await
             .unwrap();
+        app.save_settings_preview("cross-agent-memory".into(), false)
+            .await
+            .unwrap();
+        app.save_settings_preview("codex-update-plan".into(), false)
+            .await
+            .unwrap();
+        app.save_settings_preview("codex-update-plan".into(), true)
+            .await
+            .unwrap();
         app.save_settings_preview("overview".into(), false)
             .await
             .unwrap();
@@ -2179,7 +2217,7 @@ mod tests {
         let saved = Preferences::read(&app.paths);
         assert_eq!(
             saved.hidden_settings_previews,
-            BTreeSet::from(["git-history".into()])
+            BTreeSet::from(["git-history".into(), "cross-agent-memory".into()])
         );
         assert_eq!(saved.language, "en");
     }

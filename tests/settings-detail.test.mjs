@@ -1,5 +1,5 @@
 /* [INPUT]: Real detail page, navigation, search and form blur handling in synthetic Chromium.
- * [OUTPUT]: Draft/DOM/scroll retention, no navigation saves, nested confirmation and direct links.
+ * [OUTPUT]: Draft/DOM/scroll retention, no navigation saves, nested confirmation, legacy launcher redirects and direct links.
  * [POS]: Isolated browser; no user configuration or credentials.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -22,7 +22,7 @@ import{SettingsSearch}from'./ui/settings/settings-search';
 import{ConfirmationButton}from'./ui/settings/settings-confirmation';
 function App(){const{page,navigate}=useSettingsPage(true);const[draft,setDraft]=useState('原始内容');window.counts??={blur:0,submit:0,delete:0};
 const editor={dirty:false,saving:false,remoteChanged:false,form:{},schedule:()=>window.counts.blur++,save:()=>{window.counts.submit++;return Promise.resolve(null)}};
-return <div className="settings-app"><SettingsSearch navigate={navigate}/><button data-settings-navigation onClick={()=>navigate('overview','#settings-overview')}>功能</button><button data-settings-navigation onClick={()=>navigate('general','#settings-general')}>系统</button><main className="settings-content"><SettingsForm editor={editor} notify={()=>{}} active><section data-settings-page="general" hidden={page!=='general'}><SettingsDetail id="settings-limits" title="上下文与连接细节"><label htmlFor="timeout">超时草稿</label><input id="timeout" required value={draft} onChange={e=>setDraft(e.target.value)}/><button type="button">普通操作</button><ConfirmationButton title="删除测试内容？" confirmLabel="确认删除" description="合成测试" onConfirm={async()=>{window.counts.delete++;return true}}>删除测试</ConfirmationButton><div style={{height:1200}}>滚动测试区域</div></SettingsDetail></section><section data-settings-page="overview" hidden={page!=='overview'}><SettingsDetail id="library" title="词库管理"><label htmlFor="term">术语草稿</label><input id="term" defaultValue="词条"/></SettingsDetail></section><button type="submit">提交测试</button></SettingsForm></main></div>}
+return <div className="settings-app"><SettingsSearch navigate={navigate}/><button data-settings-navigation onClick={()=>navigate('overview','#settings-overview')}>功能</button><button data-settings-navigation onClick={()=>navigate('general','#settings-general')}>系统</button><main className="settings-content"><SettingsForm editor={editor} notify={()=>{}} active><section data-settings-page="general" hidden={page!=='general'}><SettingsDetail id="fixture-diagnostics" title="连接诊断示例"><label htmlFor="fixture-draft">诊断草稿</label><input id="fixture-draft" required value={draft} onChange={e=>setDraft(e.target.value)}/><button type="button">普通操作</button><ConfirmationButton title="删除测试内容？" confirmLabel="确认删除" description="合成测试" onConfirm={async()=>{window.counts.delete++;return true}}>删除测试</ConfirmationButton><div style={{height:1200}}>滚动测试区域</div></SettingsDetail></section><section data-settings-page="overview" hidden={page!=='overview'}><SettingsDetail id="library" title="词库管理"><label htmlFor="term">术语草稿</label><input id="term" defaultValue="词条"/></SettingsDetail></section><button type="submit">提交测试</button></SettingsForm></main></div>}
 const root=createRoot(document.getElementById('root'));
 root.render(<App/>);
 function Directory(){
@@ -43,7 +43,7 @@ window.openFixtureRoute=(url,saved)=>{
   })
 ).outputFiles[0].text;
 const css = await readFile('ui/settings/settings-controls.css', 'utf8');
-async function fixture(hash = 'settings-model') {
+async function fixture(hash = 'settings-general') {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1360, height: 850 } });
   page.setDefaultTimeout(4000);
@@ -62,14 +62,14 @@ async function fixture(hash = 'settings-model') {
 test('detail navigation keeps one native form, drafts, history, focus and reading position', async () => {
   const { browser, page } = await fixture();
   try {
-    const open = page.getByRole('button', { name: '上下文与连接细节', exact: true });
+    const open = page.getByRole('button', { name: '连接诊断示例', exact: true });
     const back = page.getByRole('button', { name: '返回设置', exact: true });
-    const detail = page.getByRole('region', { name: '上下文与连接细节', exact: true });
-    const input = page.locator('#timeout');
+    const detail = page.getByRole('region', { name: '连接诊断示例', exact: true });
+    const input = page.locator('#fixture-draft');
     const counts = () => page.evaluate(() => window.counts);
     await open.click();
     await detail.waitFor();
-    assert.equal(new URL(page.url()).hash, '#settings-general/settings-limits');
+    assert.equal(new URL(page.url()).hash, '#settings-general/fixture-diagnostics');
     assert.equal(await open.isVisible(), false);
     assert.equal(await page.locator('dialog[open]').count(), 0);
     await input.fill('未完成的输入');
@@ -124,7 +124,7 @@ test('Escape returns from the visible detail at first focus or after render and 
   const { browser, page } = await fixture();
   t.after(() => browser.close());
   for (const [parent, title, id] of [
-    ['系统', '上下文与连接细节', 'settings-limits'],
+    ['系统', '连接诊断示例', 'fixture-diagnostics'],
     ['功能', '词库管理', 'library'],
   ]) {
     await page.getByRole('button', { name: parent, exact: true }).click();
@@ -190,16 +190,19 @@ test('settings entry routes resolve fields, legacy pages and saved pages indepen
     'terminology',
     'sites',
     'board',
-    'task-progress',
     'agent-delegation',
-    'chat-archive',
+    'codex-update-plan',
+    'cross-agent-memory',
     'git-history',
+    'chat-archive',
   ];
   const cases = [
-    ['#settings-model/timeout', 'general'],
-    ['#settings-model/%74imeout', 'general'],
-    ['#settings-features/api-key-env', 'general'],
+    ['#settings-model/timeout', 'next'],
+    ['#settings-model/%74imeout', 'next'],
+    ['#settings-features/api-key-env', 'next'],
     ['#settings-model/quick-prompt-label', 'prompts'],
+    ['#settings-limits', 'next'],
+    ['?open=model', 'next'],
     ['#settings-app-mode', 'general'],
     ['#settings-app-update', 'general'],
     ['#settings-app-development', 'general'],
@@ -211,6 +214,8 @@ test('settings entry routes resolve fields, legacy pages and saved pages indepen
     ['#settings-features', 'overview'],
     ['#settings-surfaces', 'overview'],
     ['#settings-appearance', 'overview'],
+    ['#settings-launcher', 'overview'],
+    ['#settings-appearance/launcher-click-action', 'overview'],
     ['#settings-overview', 'overview'],
     ['?open=sites', 'sites'],
     ['?open=layout-presets', 'overview'],
@@ -243,10 +248,10 @@ test('settings entry routes resolve fields, legacy pages and saved pages indepen
   }
 });
 test('initial links and search open the right detail page and retain its fields', async () => {
-  const { browser, page } = await fixture('settings-model/timeout');
+  const { browser, page } = await fixture('settings-general/fixture-draft');
   try {
-    await page.getByRole('region', { name: '上下文与连接细节', exact: true }).waitFor();
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'timeout');
+    await page.getByRole('region', { name: '连接诊断示例', exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'fixture-draft');
     await page.getByRole('button', { name: '返回设置', exact: true }).click();
     const search = page.getByRole('searchbox', { name: '搜索设置' });
     await page.getByRole('button', { name: '搜索设置', exact: true }).click();
@@ -257,10 +262,10 @@ test('initial links and search open the right detail page and retain its fields'
     await page.getByLabel('术语草稿').fill('保留词条');
     await page.getByRole('button', { name: '返回设置', exact: true }).click();
     await page.getByRole('button', { name: '搜索设置', exact: true }).click();
-    await search.fill('超时草稿');
+    await search.fill('诊断草稿');
     await search.press('Enter');
-    await page.getByRole('region', { name: '上下文与连接细节', exact: true }).waitFor();
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'timeout');
+    await page.getByRole('region', { name: '连接诊断示例', exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'fixture-draft');
     assert.equal(await page.evaluate(() => window.counts.submit), 0);
   } finally {
     await browser.close();
@@ -311,17 +316,17 @@ test('form blur schedules only an editable source leaving for an ordinary destin
 test('manual submit reveals invalid hidden detail fields without discarding their draft', async () => {
   const { browser, page } = await fixture();
   try {
-    await page.getByRole('button', { name: '上下文与连接细节', exact: true }).click();
-    await page.getByLabel('超时草稿').fill('');
+    await page.getByRole('button', { name: '连接诊断示例', exact: true }).click();
+    await page.getByLabel('诊断草稿').fill('');
     await page.getByRole('button', { name: '返回设置', exact: true }).click();
     await page.getByRole('button', { name: '功能', exact: true }).click();
     await page.getByRole('button', { name: '提交测试', exact: true }).click();
-    await page.getByRole('region', { name: '上下文与连接细节', exact: true }).waitFor();
-    assert.equal(new URL(page.url()).hash, '#settings-general/timeout');
-    assert.equal(await page.getByLabel('超时草稿').inputValue(), '');
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'timeout');
+    await page.getByRole('region', { name: '连接诊断示例', exact: true }).waitFor();
+    assert.equal(new URL(page.url()).hash, '#settings-general/fixture-draft');
+    assert.equal(await page.getByLabel('诊断草稿').inputValue(), '');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'fixture-draft');
     assert.equal(await page.evaluate(() => window.counts.submit), 0);
-    await page.getByLabel('超时草稿').fill('有效草稿');
+    await page.getByLabel('诊断草稿').fill('有效草稿');
     await page.getByRole('button', { name: '返回设置', exact: true }).click();
     await page.getByRole('button', { name: '提交测试', exact: true }).click();
     assert.equal(await page.evaluate(() => window.counts.submit), 1);

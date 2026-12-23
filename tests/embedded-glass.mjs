@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 真实 Chromium、合成背景、正式与开发构建入口。
- * [OUTPUT]: B 版 Regular/Clear 像素与共享偏好同步、实时背景更新、几何/清理及正式构建回归。
+ * [OUTPUT]: B 版 Regular/Clear 像素与共享偏好同步、实时背景更新、换位期间贴图复用、几何/清理及正式构建回归。
  * [POS]: 可单独运行的浏览器测试；不读取用户聊天，不替代真实宿主验收。
  * [PROTOCOL]: 变更时核对 AGENTS.md。
  */
@@ -191,6 +191,19 @@ try {
     assert.equal(await page.locator('feImage').getAttribute('href'), mapBefore);
   }
   record('Regular/Clear share the B lens map; switching updates blur without rebuilding geometry');
+  const popover = page.locator('.csw-popover');
+  for (const width of [440, 360, 320]) {
+    await popover.evaluate((el, size) => {
+      el.dataset.placementMotion = 'overlay';
+      el.style.width = size + 'px';
+    }, width);
+    await settle();
+    assert.equal(await page.locator('feImage').getAttribute('width'), '480');
+  }
+  await popover.evaluate((el) => delete el.dataset.placementMotion);
+  await settle();
+  assert.equal(await page.locator('feImage').getAttribute('width'), '320');
+  record('Placement changes keep the previous lens map until the final dimensions settle');
   await page.locator('.csw-popover').evaluate((el) => {
     el.style.width = '100px';
     el.style.height = '36px';

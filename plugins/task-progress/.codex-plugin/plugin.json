@@ -1,7 +1,7 @@
 {
   "name": "task-progress",
-  "version": "0.5.1",
-  "description": "Delegate local agents, consult existing Grok Bots and report task progress in Palboo.",
+  "version": "0.6.2",
+  "description": "Delegate to local agents, consult Grok Bots, look up local conversation history and manage Palboo settings.",
   "license": "GPL-3.0-only",
   "author": {
     "name": "Palboo"
@@ -9,7 +9,7 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Palboo",
-    "shortDescription": "Agents, bots and task progress",
+    "shortDescription": "Agents, bots and Palboo settings",
     "developerName": "Palboo",
     "category": "Productivity",
     "composerIcon": "./assets/icon.png",

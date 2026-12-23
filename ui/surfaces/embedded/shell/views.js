@@ -11,7 +11,7 @@ import {
 } from '../../workspace/legacy-content.js';
 /*
  * [INPUT]: 独立功能视图、外壳状态、交互和设置视图。
- * [OUTPUT]: 同步停靠位置后组合渲染紧凑胶囊及唯一展开工作台，业务内容委托 workspace/legacy-content；侧栏收起复用胶囊并清理编排，宿主暂时让位保留节点。
+ * [OUTPUT]: 同步停靠位置后渲染唯一工作台，先标记换位再同步材质，业务内容委托 workspace/legacy-content；侧栏收起复用胶囊并清理编排，宿主暂时让位保留节点。
  * [POS]: 视图组合层，设置请求由 codex/runtime/settings-sync 负责。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -197,13 +197,7 @@ function statusToneForView(expression) {
     if (!runtimeState.settingsLoaded) return 'busy';
     if (/失败|错误|不可用/i.test(runtimeState.settingsStatus)) return 'error';
     if (outlineEnabled() && !stepwiseEnabled()) return 'ready';
-    if (
-      stepwiseEnabled() &&
-      runtimeState.settings.baseUrlConfigured &&
-      runtimeState.settings.model &&
-      runtimeState.settings.apiKeyConfigured
-    )
-      return 'ready';
+    if (stepwiseEnabled() && runtimeState.settings.available) return 'ready';
     return 'idle';
   }
   return statusTone(expression);
@@ -252,7 +246,7 @@ function renderFloat(options = {}) {
     installStyle();
     installFloat();
     shellState.root.style.removeProperty('display');
-    syncFeatureDock();
+    const playPlacement = syncFeatureDock();
     const docked = featurePlacement() === 'sidebar' && shellState.dockStatus === 'open';
     if (!docked && shellState.root.parentNode !== document.body)
       document.body.append(shellState.root);
@@ -277,10 +271,14 @@ function renderFloat(options = {}) {
       shellState.root.style.display = 'none';
       return;
     }
-    applyMaterial({ animate: false });
+    if (!playPlacement) applyMaterial({ animate: false });
     applyPosition(dockLayout);
     installPanelDrag();
     if (!options.preserveMorph && !shellState.morphAnimation) settleMorph(shellState.open ? 1 : 0);
+    if (playPlacement) {
+      playPlacement();
+      applyMaterial({ animate: false });
+    }
     syncEyeTracking();
     return;
   }

@@ -15,7 +15,7 @@
 
 The list shows the current local chat’s repository, branch, and commit graph. Select a commit to see changed files and line counts on a separate detail page. If the repository has multiple worktrees, select the repository and branch label to see how far each is ahead or behind, then open a comparison to see the commits unique to each side. Going back restores your place in the list.
 
-Keep Palboo in a sidebar, float it over the page, move it to the desktop, or tuck it into an edge/notch panel. Drag to arrange your workspace and choose matte, frosted, or liquid materials. The launcher menu marks the current location. Desktop windows can stay on top while appearing in Mission Control and moving between desktops.
+Move one workspace between the in-app overlay, chat sidebar, and desktop window. An edge or notch panel can stay open alongside it. Drag to arrange your workspace and choose matte, frosted, or liquid materials. Desktop windows can stay on top while appearing in Mission Control and moving between desktops.
 
 Desktop windows use native macOS traffic-light controls and reuse the existing Palboo App, Dock position, and icon. Close returns the workspace to the chat; yellow minimizes it while keeping its contents; green maximizes it on the current desktop and restores its previous size on the next click. All three controls stay available, and the selected material is preserved.
 
@@ -25,7 +25,7 @@ Desktop windows use native macOS traffic-light controls and reuse the existing P
 | **Saved prompts**         | Manage reusable prompts independently; choose fill, send, or click-to-fill/double-click-to-send.                                        |
 | **Response outline**               | Follow original headings, or use a few paragraph links when headings are absent. Local parsing, with no model calls.                    |
 | **Terminology**           | Explain terms in context; collect favorites and mark terms as mastered.                                                                 |
-| **Task list**            | Editable outline (Apple group, list, task, and subtask) with `Tab`/`Shift+Tab` indenting, completion strike-through motion, completed history recovery, custom groups, and Apple Reminders sync. |
+| **Task list**            | Editable Apple groups, lists, optional sections, tasks and subtasks with `Tab`/`Shift+Tab` indenting, completion strike-through motion, completed history recovery, custom groups, and Apple Reminders sync. |
 | **Model switching**       | Switch Codex models, reasoning levels, and supported speeds, including Ultra Fast. Save presets.         |
 | **Prompt enhancement**    | Refine a draft before sending, with the option to restore the original.                                                                 |
 | **Grok Bot**              | Find your Bots and start a consultation in the current chat.                                                                            |
@@ -34,7 +34,9 @@ Desktop windows use native macOS traffic-light controls and reuse the existing P
 | **Git** | Browse commits, inspect changed files, and compare worktrees for the current local chat. |
 | **Agent delegation** | Send tasks to a local agent and follow up in the same Codex chat. Choose a local agent or Grok Bot in the Agent delegation panel. |
 
-In ordinary Chat mode, use the outline icon beside **Copy / Read aloud** under a completed reply. It opens a local outline for that reply; older replies remain selectable and scrolling keeps the cached outline visible. It leaves the draft unchanged and never sends a message. With model switching enabled, choose a ChatGPT model directly in the Palboo panel in the desktop app’s ordinary Chat or in the official Chat webview. Palboo confirms the selection against the active chat’s own model menu. Work and local Codex use their own model lists. The new-chat scope setting also applies to empty chats.
+With **Response outline** open, pause scrolling to see the outline of the reply that takes up the most space on screen. At the bottom of the chat, Palboo favors the latest reply. Click the outline icon beside **Copy** and **Read aloud** to pin a reply while you scroll or receive new answers. Choose **Resume auto-follow** or switch chats to release the pin. Palboo builds the outline locally and leaves your draft untouched.
+
+With model switching enabled, choose a ChatGPT model directly in the Palboo panel in the desktop app’s ordinary Chat or in the official Chat webview. Palboo confirms the selection against the active chat’s own model menu. Work and local Codex use their own model lists. The new-chat scope setting also applies to empty chats.
 
 A right-side Side Chat has two actions beside Outline under completed replies. Hover each icon for its name:
 
@@ -53,13 +55,13 @@ Requires **macOS 14+ on Apple Silicon** and the **Codex / ChatGPT desktop app**.
 2. Open it and drag **Palboo** into **Applications**.
 3. Open Palboo. It asks first if Codex needs to restart to connect.
 
-The DMG contains the complete App. Everyday use needs no terminal commands, Node.js, or Rust. Optional Agents and model services use your existing installations and accounts.
+The DMG contains the complete App. Everyday use needs no terminal commands, Node.js, or Rust. Optional Agents and Codex models use your existing installations and accounts.
 
 **Manual updates:** in **General → App updates**, choose **Check for updates**, then **Update and restart**. Palboo verifies and replaces the complete App, keeps your settings, and restores the previous App if installation or startup fails. Codex stays running. Checks and downloads happen only when requested; save unfinished settings first. Development mode allows checks; switch to release mode to install.
 
-**Local backup:** open **Backup & restore** under **General** or, in advanced mode, **System**. Choose **Export** or **Restore**. Copy between local environments appears when another environment is registered. Each environment keeps its own data directory. Preview the destination and replacement scope before applying; Palboo saves a local recovery point and can undo the last restore if its files have not changed afterward. The service reloads without restarting Codex or reloading the settings page; save unfinished edits in feature windows first. Task/terminology data and API keys are optional; exports containing keys require a password of at least 10 characters. Restoring data pauses Reminders sync and leaves unfinished terminology jobs for manual retry. Machine folders and keys are not selected for restore by default. Active destinations need this backup API; older destinations must be updated or stopped first. Enable **iCloud automatic backup** to save a first copy, then check daily and save changed preferences. These copies contain settings such as switches and layouts and exclude personal content, URLs and secrets. Select a copy in **Restore from a file** to preview and confirm manually.
+**Local backup:** open **Backup & restore** under **General** or, in advanced mode, **System**. Choose **Export** or **Restore**. Copy between local environments appears when another environment is registered. Each environment keeps its own data directory. Preview the destination and replacement scope before applying; Palboo saves a local recovery point and can undo the last restore if its files have not changed afterward. The service reloads without restarting Codex or reloading the settings page; save unfinished edits in feature windows first. Task and terminology data are optional. Encrypted exports use a password of at least 10 characters. Restoring data pauses Reminders sync and leaves unfinished terminology jobs for manual retry. Machine folders are excluded by default. Active destinations need this backup API; older destinations must be updated or stopped first. Enable **iCloud automatic backup** to save a first copy, then check daily and save changed preferences. These copies contain settings such as switches and layouts and exclude personal content, URLs and secrets. Select a copy in **Restore from a file** to preview and confirm manually.
 
-Backups cover Palboo preferences and optional Palboo-owned data, including terminology import originals. They do not include external note contents, chats, provider logins, environment-variable values, runtime tokens, logs or caches. API key export includes keys saved by Palboo. Current connection/program paths, pause state and local consent remain with the destination. Local recovery points are private files in its `backups/` directory and may contain its original API keys. Exported encrypted backups use the age format; keep their password separately. Settings feedback uses one fixed area, so results and errors do not shift the form.
+Backups cover Palboo preferences and optional Palboo-owned data, including terminology import originals. They do not include external note contents, chats, provider logins, environment-variable values, runtime tokens, logs or caches. Backups skip retired credentials, including when restoring older archives. Current connection/program paths, pause state and local consent remain with the destination. Local recovery points are private files in its `backups/` directory. Exported encrypted backups use the age format; keep their password separately. Settings feedback uses one fixed area, so results and errors do not shift the form.
 
 **Startup and exit feedback:** in advanced mode, under **Features → Startup and exit feedback**, choose automatic popups, menu bar only, or hidden. Borderless notifications show real steps, per-step timing and an energy meter. They appear in the center of the usable area on ChatGPT’s display and follow its theme. Before ChatGPT opens, they use the last locally cached colors. Clicking Palboo in the Dock brings back an already running workspace without a startup popup. Associated exit is reported complete only after the background processes have stopped; failures remain available with details. The in-settings preview uses sample steps and does not start or stop apps.
 
@@ -79,7 +81,7 @@ The published v1.2.0 and earlier do not contain this updater. Install the first 
 
 ## Agent delegation
 
-When you first open **Agent delegation** in the workbench, it offers to install the plugin if needed. You can also open **Agent delegation → Install plugin** in Settings. Palboo installs one Codex plugin with the `palboo` skill, the Grok Bot MCP server and goal progress support. Palboo checks enabled installations at startup and installs newer bundled versions. Start a new Codex chat after installation. Features are grouped into **Chat & models**, **Reading & comprehension**, **Tasks & collaboration**, and **History**. Use the **Agent delegation** switch in **Overview** to pause both kinds of new requests. Under **Features → Agent delegation**, turn Antigravity, Grok, and Grok Bot on or off individually. The same manager is available via `palboo plugin install`, `palboo plugin update` and `palboo plugin status`.
+When you first open **Agent delegation** in the workbench, it offers to install the plugin if needed. You can also open **Agent delegation → Install plugin** in Settings. Palboo installs one Codex plugin with the `palboo` skill, the Grok Bot MCP server and settings support. Palboo checks enabled installations at startup and installs newer bundled versions. Start a new Codex chat after installation. Features are grouped into **Chat & models**, **Reading & comprehension**, **Tasks & collaboration**, and **History**. Use the **Agent delegation** switch in **Overview** to pause both kinds of new requests. Under **Features → Agent delegation**, turn Antigravity, Grok, and Grok Bot on or off individually. The same manager is available via `palboo plugin install`, `palboo plugin update` and `palboo plugin status`.
 
 Type `@Antigravity review this change` or select a target to insert `@Name` at the cursor. The desktop workbench can also drag tasks or delegation targets into the Codex draft. A line with one target and a task is scoped to that line, whether the name comes before, within or after the task. Put the name on its own line to delegate the following lines up to a blank line or another target. Use separate lines to assign tasks to different targets. The current chat handles tasks outside those ranges.
 
@@ -89,27 +91,58 @@ In Codex, ask “Have Antigravity review this change,” then follow up in the s
 
 For Grok, register `~/.config/palboo/agent-adapters/grok.json` with `{"command":["grok","agent","--no-leader","stdio"]}`. Existing requests and responses remain available. If upgrading from Palboo Agents, remove `agent-delegation@palboo-local` after installing the Skill. [Architecture and adapters](src/agent_runtime/AGENTS.md) · [Read historical conversations](src/agent_runtime/HISTORY.md)
 
+## Task list
+
+### Editing and keyboard shortcuts
+
+Click an editable name to rename it. Double-click to open a branch or task details. Right-click a task for editing and clipboard actions. In `./Project/Release`, click “Release” to rename the list or double-click “Review release notes” to edit its notes. Read-only lists and recurring reminders cannot be renamed here.
+
+| Focus | Action |
+|---|---|
+| Path | Click `./` for the overview, an ancestor to go back to that level, or the current name to edit it. Click “…” to show hidden levels. |
+| Group, list, section, task or subtask name | Press Return to edit, or `⌘ Return` to open a branch or task details. When renaming, Return or leaving the field saves. Esc cancels. Click Save after editing notes or other fields in details. |
+| Disclosure icons | Click the icon to expand or collapse. On group or list icons, use `↑ ↓` to move and `← →` to collapse or expand. |
+| Row + | Hover or focus a row. Add a list under a group, a task under a list or section, or one level of subtasks under a task. In a list-level input, click Make section or type two hashes and a space. |
+| New task input | Return saves and continues. `⌘ Return` saves and stops. Return on an empty line exits. Esc discards this line. |
+| Hierarchy and order | On a new line or eligible task title button, `Tab` nests under the preceding parent in the same section. `Shift Tab` promotes. These keys change existing tasks immediately. Where supported, `⌥ ↑` and `⌥ ↓` reorder siblings. |
+| Completion | Click the circle or press Space on a focused circle. Completing a parent also completes its open children. Restoring it brings back only those children. The branch icon toggles subtasks. The toolbar expands or collapses the current scope. |
+| Dragging | Drop a task on the highlighted center of another root task to nest it. Drop on a list or section heading to move it there. Use insertion lines to reorder siblings. A parent with children cannot be nested. Moving between Apple lists requires a synced individual item, two writable lists in the same account and native hierarchy support. |
+| Clipboard | Right-click a task or focus its title. Copy the title and notes with `⌘C`, cut with `⌘X` and paste at the current level with `⌘V`. Choose Paste as subtask on a parent to nest the item. Cut moves the original on paste. For plain text, the first line becomes the title and the rest become notes. |
+| Undo and redo | Use the context menu, `⌘Z` or `⇧⌘Z`. Text fields retain system editing shortcuts. The panel keeps up to 30 recent task edits, completions, moves and additions in memory. Undoing a synced addition requires confirmation before deletion from both apps. External changes, attachments and catalog operations may prevent undo. |
+
+Use `⌘`-click on task titles to select or deselect individual tasks. `Shift`-click another title to select a range. Drag any highlighted title into the composer to add just the selected tasks in list order. Press `Esc` to clear the selection. Dragging an unselected parent still includes its subtasks. Palboo uses Markdown headings for lists (`##`) and sections (`###`), keeping task titles and notes as written. If your draft already contains text, Palboo appends the headings and tasks without an introduction. You choose when to send.
+
+### Apple Reminders sync
+
 Open Settings → Task list to connect Apple Reminders. The Palboo package includes the independently versioned Reminders Connector. Click Connect in its setup window, grant access, then refresh and select a writable list. Palboo and Volair discover the same signed service and reuse its existing authorization. The connector can also be updated from its own signed archive. [Reminders Connector releases](https://github.com/0xTotoroX/reminders-connector/releases)
 
-When **All lists** is selected in Apple Reminders sync settings, the checklist opens on Project when available. Use the group menu to view another group or all lists. All groups continue syncing. Right-click a group to create a list or rename the group. Click the arrow to collapse a list, or the list name to rename it. The plus beside each list adds a task there. Click a task or subtask title to edit it. Right-click a task for details or to add a subtask. Indentation is local to Palboo. Codex chats share this setting within the current Palboo data environment. The local Reminders Connector supplies groups and sections. Confirmed Apple deletions propagate to Palboo. Items with pending local edits remain available for review. Enable automatic deletion of empty Apple sections in task list settings to remove sections after confirming they contain no reminders, including completed ones.
+With Reminders Connector 1.4.0 (build 18) or later, press ⌘V while creating a task or subtask or editing a title in a synced list. Previews appear below the line. Click one to remove it. Press Return to save or Esc to cancel. Editing an existing title also saves on blur. A single edit can include up to 16 images totaling 8 MB. Click the photo icon or double-click a task to focus it. Edit the title and notes, paste images, or use the + and thumbnail controls. Click outside to close the panel and reopen the same task to continue. Save in the upper right submits the fields and image changes together. Dragging tasks into chat also attempts to attach their images. Check the draft before sending. Supported lists sync new subtasks and Tab or Shift+Tab changes with Apple. An existing local parent link can be synced from its row. Drag a single title above or below a sibling in the same section, or focus the title and press Option+Up or Option+Down. Ordinary edits remain available with older connectors or missing system features.
+
+When **All lists** is selected in Apple Reminders sync settings, the checklist opens with all groups visible. All groups continue syncing. Existing local indentation is preserved. Codex chats share this setting within the current Palboo data environment. The local Reminders Connector supplies groups and sections. Confirmed Apple deletions propagate to Palboo. Items with pending local edits remain available for review. Enable automatic deletion of empty Apple sections in task list settings to remove sections after confirming they contain no reminders, including completed ones.
 
 With Reminders Connector 1.0.0 or later, open **Task list → Manage Apple lists and sections** to browse, create, rename, or delete them. Choose a group when creating a list, including an empty group. Edits in Apple appear under the same IDs in Palboo. Manual deletion requires an empty list or section. Completed reminders count as contents. In all-lists mode, enable automatic empty-list cleanup to remove writable lists from Apple and Palboo after five continuous minutes with zero reminders. The default destination and lists with pending local tasks are protected. With Reminders Connector 1.1.0 or later, the same setting also removes Apple groups after five continuous minutes without any lists or child groups.
 
 With Reminders Connector 1.2.0 or later, enable **Also delete Apple lists containing only completed reminders** to count only incomplete reminders during those five minutes. Completed reminders are deleted with the list.
 
-## Codex long-task progress
+## Codex Step Checklist
 
-Open **Long Task Progress** in Palboo and set a Codex goal with `/goal`. The current chat uses the Palboo skill to report milestones for that goal. Pausing keeps its progress, and resuming continues the same record. Completed or cleared goals disappear from the panel.
+Enable **Codex Step Checklist** under **Tasks & collaboration**. Palboo enables the local Codex `update_plan` tool and adds a separate rule to your global instructions. New chats use the native checklist for tasks with three or more major steps. Quick questions and short tasks skip it.
 
-You can defer or edit a module’s next step in Palboo. The agent reads it back before acting. Work already in progress requires separate cancellation. The panel follows the current Codex project and lists its active runs across chats. Each run shows the number of completed steps. Finishing a run removes its progress from local storage. The checklist and Apple Reminders sync handle ordinary tasks. To remove the plugin, run `codex plugin remove task-progress@palboo-local`. [Trigger behavior and verification](plugins/task-progress/AGENTS.md)
+Turning it off disables the tool and removes only the Palboo rule. Check the setting with `palboo config get codex-update-plan`.
+
+## Cross-Agent Memory Boost
+
+Install or update the Palboo plugin in Codex and enable it, then turn on **Cross-Agent Memory Boost** under **Overview → Tasks & collaboration**. When you ask about a past Antigravity chat, Codex can use the bundled read-only lookup script.
+
+The Palboo background service manages a local Codex instruction. Turning the switch off removes only that rule. Use `palboo config get cross-agent-memory` to check availability and status. The older standalone skill remains supported.
 
 ## Get started
 
-1. **Open the workbench:** click the eyes in Codex's left rail. Right-click for settings. Opening settings again in the same chat reuses its tab. Opening settings from another chat closes the previous settings tab once the new one is ready and discards unsaved edits in the old tab.
+1. **Open the workspace** by clicking Palboo in the Dock. Click again with the workspace in front to hide it. Open Settings from the Palboo menu in the macOS menu bar or the **…** menu in the workspace. Opening settings again in the same chat reuses its tab. Opening settings from another chat closes the previous settings tab once the new one is ready and discards unsaved edits in the old tab.
 2. **Choose your tools:** choose the workbench location and preset in **Overview**. Use the list below to enable features and choose their placement. Select a name for its preview and settings. Use **Window materials** in advanced mode to customize the finish, and choose the language under **General** with advanced settings enabled.
-3. **Set up suggestions:** in **Model service**, use your Codex CLI login or a model API, then test the connection. Choose manual or automatic generation in **Follow-up suggestions**.
+3. **Set up suggestions:** choose a model in **Follow-up suggestions**, **Prompt enhancement**, or **Terminology**. Each page loads the available Codex catalog and defaults to **Follow current Codex chat**. **Test connection** sends a fixed sample through your Codex CLI. Choose manual or automatic generation in **Follow-up suggestions**.
 
-The sidebar groups pages under Interface, Features and System. Ordinary mode keeps Model service and Backup & restore in General. Advanced mode lists them alongside General and Codex connection under System. Development builds also show Development source. On narrow screens, select the page title to open the two-column menu. Library, model group, and layout preset management open in the same settings area; **Back to settings** retains your draft.
+The sidebar groups pages under Interface, Features and System. Ordinary mode keeps Backup & restore in General. Advanced mode gives Backup & restore and Codex connection their own pages under System. Development builds also show Development source. On narrow screens, select the page title to open the two-column menu. Library, model group, and layout preset management open in the same settings area; **Back to settings** retains your draft.
 
 Suggestions fill the composer by default. If you already have a draft, Palboo appends to it without sending.
 
@@ -122,17 +155,19 @@ Grok Bot **Recent messages** opens a directory of previews. Select a preview to 
 
 | Action                                                 | Result                                     |
 | ------------------------------------------------------ | ------------------------------------------ |
-| Double-click the eyes or press `Alt+Enter`             | Move between the chat and desktop.         |
+| Press `Alt+Enter` in the workspace             | Move between the chat and desktop.         |
 | Drag a heading or tab to another panel's edge / center | Split the layout / group features as tabs. |
-| Click a stacked panel's active icon                    | Fold or reopen that panel.                 |
-| Double-click a heading or tab                          | Focus the panel; press `Esc` to restore.   |
+| Click a stacked panel's active icon                    | Fold the panel or restore its split size. |
+| Double-click a heading or tab, or press `Shift+Enter` on a tab | Toggle focus. `Esc` also restores the split. |
 | Drag an edge or divider                                | Resize the workspace or its panels.        |
 
-Hover over the left-rail eyes for chat, desktop, and settings actions. Single-click, double-click, and right-click actions are configurable in **Overview → Layout & position → More window options**.
+Click Palboo in the macOS menu bar to show or hide the workspace. Under **Workspace position**, choose **In-app overlay**, **Chat sidebar**, or **Desktop window**. A checkmark shows the current position. Moving a hidden workspace keeps it hidden. Startup and shutdown notifications have their own preferences.
 
-The **…** menu in the sidebar, page overlay, and desktop window groups **System presets** and **Custom presets**; the desktop also offers **Always on top**. All settings open inside ChatGPT's built-in browser, and **Manage presets…** goes directly to preset management in the full settings page. Use **Top tabs** or **Left tabs** to group all open workspace features into one tab bar. The **Two columns** preset groups reading tools on the left and action tools on the right. Merging a tab into a group keeps its row or column. Dragging a divider to merge a group into a single tab also keeps the group’s original direction. Reorder tabs by dragging between them or using Alt with the direction keys. **Undo layout** restores the previous arrangement in the current workspace. Save and switch feature combinations, splits, tab position, tab order, and divider proportions; manage presets under **Layout & position → Layout presets**. Switching preserves drafts and reading position. Presets use features already open in the main workspace and leave pinning and appearance unchanged.
+The menu bar and the **…** menu in each location share the same positions, system presets, and applicable custom presets. Use **…** to save or manage layouts. The desktop window also offers **Always on top**. All settings open inside ChatGPT's built-in browser, and **Manage presets…** goes directly to preset management in the full settings page. Use **Top tabs** or **Left tabs** to group all open workspace features into one tab bar. The **Two columns** preset groups reading tools on the left and action tools on the right. Merging a tab into a group keeps its row or column. Dragging a divider to merge a group into a single tab also keeps the group’s original direction. Reorder tabs by dragging between them or using Alt with the direction keys. **Undo layout** restores the previous arrangement in the current workspace. Save and switch feature combinations, splits, tab position, tab order, and divider proportions; manage presets under **Layout & position → Layout presets**. Switching preserves drafts and reading position. Presets use features already open in the main workspace and leave pinning and appearance unchanged.
 
-Palboo docks at the far right of the entire tab pane. Switching tabs, including file previews and webpages, preserves the main chat’s line breaks and reading position. The outline follows the main chat when viewing a non-chat tab, or the selected chat when both panes show chats. In a narrow window, the eyes button opens the sidebar over the chat.
+Palboo docks at the far right of the entire tab pane. Switching tabs, including file previews and webpages, preserves the main chat’s line breaks and reading position. The outline follows the main chat when viewing a non-chat tab, or the selected chat when both panes show chats. In a narrow window, opening the workspace from the Dock or menu bar places the sidebar over the chat.
+
+Drag the left edge of the Palboo sidebar to resize it. At its narrowest, drag another half of that width to the right to close it. Before releasing, pull back to the minimum width to reopen it. If you release while closed, the eyes button restores the width you started with.
 
 The sidebar, page overlay, and desktop window each keep their layout; switching positions preserves drafts and reading position. Older embedded workspaces open in the shared workspace with their saved position and layout preferences. Saved prompts use their own feature tab. An edge/notch panel can coexist with the main workspace, follow Codex's display, or stay on a chosen display. Hover or press `Command+Shift+M` to expand it. Palboo is available in new chats and Dots and keeps the workspace’s open or closed state when switching chats. Actions that need a response become available after a reply.
 
@@ -147,7 +182,6 @@ Palboo settings use their own layout, system type, shared control sizes, and Cha
 
 - **Explore:** discover directions from the current exchange.
 - **Choose directions:** search twelve built-in directions or your own, then drag to reorder selections (`Alt+Up/Down` also works).
-- **Smart selection:** let Jev assess candidates before your generation model writes suggestions. This experimental option needs separate credentials and consent.
 
 For local Work chats, Stepwise reads the latest completed question and final answer from the linked chat’s local record. It can use the page when that record is unavailable. Follow uses the most recently active chat, and Lock keeps the chat you selected.
 
@@ -173,9 +207,11 @@ Export includes personal additions, favorites, and mastered terms. Reset deletes
 <details>
 <summary>Models, Bots, and connections</summary>
 
-- **Model switching** controls the current Codex input target, independently of Stepwise's model. Codex supplies the models, reasoning levels, and speed options. Choose columns under **Settings → Model switching → Visible reasoning levels** or select **Show all**. A hidden active level appears beside the model name. Presets still apply their saved levels.
+- **Model switching** controls the current Codex input target, while auxiliary features can follow that chat or use a fixed menu model. Codex supplies the models, reasoning levels, and speed options. Choose columns under **Settings → Model switching → Visible reasoning levels** or select **Show all**. A hidden active level appears beside the model name. Presets still apply their saved levels. Use the bookmark to save a setup and the pencil to rename, replace, or delete a preset. Presets blend into the current workbench background. In development mode, they also appear above the composer at the bottom of the conversation. They hide when you scroll up. In the Work/Codex model list, hover over a model and click a level on the dial to set both the model and reasoning effort. Drag the handle outward to reveal supported speeds. Click a visible arc to select both speed and effort, or click **Standard** or a lightning icon above an arc to change only the speed. Click the model name to return to the native compact menu.
+- Click a dot in the **∞** column after Ultra to use Persistent mode on a supported model. Click the selected dot again to restore the previous reasoning level. **Settings → Model switching → Show Persistent mode ∞** is on by default. Turning it off hides the column and the ∞ option on the development dial. Your current selection and saved presets stay unchanged.
 - Click the lightning bolt to toggle Standard and Fast. On models that support Ultra Fast, double-click to enter it and click once to return to Standard. Right-click or press Down on the button to choose a speed.
-- With the existing Codex login selected, **Model service** uses the same available model catalog as quick switching. Reading the catalog leaves the chat’s model unchanged and works with quick switching disabled. Connection or catalog failures are shown and can be retried.
+- **Auxiliary features** use the same Codex menu catalog as quick switching, even when quick switching is disabled. In follow mode Palboo reads the source Codex chat’s model at the start of each request. Ordinary ChatGPT menu options are excluded. An unconfirmed selection or a model the CLI rejects results in an error.
+- The old shared Codex choice carries over to all three features, which can each override it. Upgrading a legacy custom API setup requires a separate Codex selection in each feature before it can generate. Follow-up suggestions read the complete latest question and answer. Prompt enhancement reads the current draft. Previous Smart selection preferences use automatic exploration. Your direction library and manual selections carry over.
 - **Grok Bot** is optional and off by default. Connect the provider in **Agent delegation → Grok Bot → Connect Grok Bot**. Palboo manages the MCP server and skill. The panel shortcut opens the Grok Bot app, including when profiles are stale. Consultations append to the composer without sending; closing the panel does not stop remote Bot work.
 - When the connected ChatGPT app quits, the Palboo backend and windows close.
 - Enable **Advanced settings** in **General** to use **Codex connection**. You can pause integration while retaining settings, tasks, and drafts. Optional monitoring runs only with advanced settings on and the monitor in view.
@@ -239,6 +275,8 @@ npm run install:dev
 `npm run install:local` builds a complete App using the same structure as the DMG and retains the compatible CLI. Updates preserve data. Existing Dev Dock entries move to Palboo; the old Dev App is archived.
 
 Local installation preserves the installed signing identity, or uses the single available Apple development identity on first setup. Missing or ambiguous identities stop the update; without a certificate, first installation uses an ad hoc signature. Switching from ad hoc signing may require one new macOS file-access confirmation. Development startup reuses verified web assets and the existing program when sources, build tools and output are unchanged.
+
+For automated testing, use the headless suites by default. To check compatibility with the installed ChatGPT desktop app, run `node tests/isolated-chatgpt.mjs` in a separate checkout. It opens a hidden instance with a fresh profile and its own Palboo backend, checks background text input, then closes both. The focus behavior has been verified with ChatGPT 26.1204.51411 (36969). A different build requires a fresh focus check. For edit-and-test cycles on macOS, `node --watch-path=ui --watch-path=src tests/isolated-chatgpt.mjs` reruns the check after source changes.
 
 After opening Codex through Palboo:
 
@@ -306,6 +344,8 @@ Names and files (up to 8 MB) wait for the current chat's Agent on your next mess
 
 The current preset and management entry sit with the main workspace layout in **Layout & position**. Presets saved in the sidebar appear there. Page overlays and desktop windows share their saved presets. Each form keeps its own active layout. Legacy General presets appear in the sidebar.
 
+Run `palboo config workbench state` to inspect visibility, position, and available presets. Use `show` and `hide` to change visibility, `placement sidebar` to move to the chat sidebar, or `builtin tabs-left` to switch to left tabs.
+
 Agents can manage layout presets too: `config get layout` reads presets and the current layout; `config schema layout` lists fields and examples for `main-preset-save`, `main-preset-apply`, `main-preset-update`, `main-preset-rename`, and `main-preset-delete`. Execute them with `config set layout --json`. Overwriting and deleting require `--confirm`, with the same revision and layout checks as the UI.
 
 Use `--data-dir` to target another installation. The CLI does not start or restart Codex. Omitted fields and credentials are retained; arrays, maps, and layout trees replace the full collection. Reads redact secrets. Pass credentials through a file or stdin.
@@ -316,6 +356,6 @@ Use `--data-dir` to target another installation. The CLI does not start or resta
 
 ## Privacy
 
-Configuration stays local. Suggestions and optional semantic term detection send relevant context to your chosen model service. Jev receives the latest exchange only after consent; glossary tasks go to the current chat's Agent on your next deliberate send. When you delegate with Palboo Agents, the selected agent receives the task and supplied context and uses its own account and tools. The plugin keeps the submitted text, session ID, and returned text locally so you can reopen a task or continue it later. Host updates may affect compatibility.
+Configuration stays local. Follow-up suggestions, prompt enhancement and optional semantic term analysis send their relevant content through the Codex CLI, using its own account and routing. Glossary tasks go to the current chat's Agent on your next deliberate send. When you delegate with Palboo Agents, the selected agent receives the task and supplied context and uses its own account and tools. The plugin keeps the submitted text, session ID, and returned text locally so you can reopen a task or continue it later. Host updates may affect compatibility.
 
 [GPL-3.0-only](LICENSE) · [Licensing and third-party notices](LICENSING.md)

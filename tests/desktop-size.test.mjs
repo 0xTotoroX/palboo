@@ -1,5 +1,5 @@
 /* [INPUT]: Desktop resize listener, native minimum dimensions and the host handoff anchor.
- * [OUTPUT]: The resize listener persists the last ordinary viewport and the host reports a validated handoff destination.
+ * [OUTPUT]: The resize listener persists the last ordinary viewport and the host rejects invalid lifted frames and validates explicit and legacy handoff destinations.
  * [POS]: Pure synthetic resize events, paired with the Rust main-size persistence regression; no native window.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -113,12 +113,12 @@ test('native resize persists the last compatible content size iff ordinary at de
   }
 });
 
-test('window handoff prefers the rail and projects only usable host geometry into screen coordinates', () => {
+test('window handoff uses the requested surface on return and keeps the legacy rail fallback', () => {
   const source = readFileSync(
     new URL('../ui/codex/runtime/presentation.js', import.meta.url),
     'utf8',
   );
-  const entry = source.match(/^function panelWindowAnchor\(\) \{[^]*?^\}/m)?.[0];
+  const entry = source.match(/^function panelWindowAnchor\(destination = null\) \{[^]*?^\}/m)?.[0];
   assert.ok(entry, 'host geometry entry is present');
   const rect = (left, top, width, height) => ({
     left,
@@ -149,8 +149,38 @@ test('window handoff prefers the rail and projects only usable host geometry int
     screenY: 0,
     shellLayout: () => ({ ...layout, anchor: { x: chip.left, y: chip.top }, chip }),
     launcherButton: () => launcher && { getBoundingClientRect: () => launcher },
+    dockReturnRect: () => dock,
+    desktopPickup: () => undefined,
   };
   const anchor = vm.runInNewContext(entry + '\npanelWindowAnchor', environment);
+  Object.assign(shellState, { layoutMode: 'capsule', open: false });
+  Object.assign(environment.window, { outerWidth: 1024, outerHeight: 768 });
+  assert.deepEqual(structuredClone(anchor('overlay')), { x: 100, y: 70, width: 450, height: 500 });
+  assert.deepEqual(structuredClone(anchor('sidebar')), { x: 640, y: 50, width: 320, height: 600 });
+  environment.desktopPickup = () => rect(649, 62, 302, 576);
+  assert.deepEqual(structuredClone(anchor('sidebar')), { x: 649, y: 62, width: 302, height: 576 });
+  environment.document.hidden = true;
+  assert.deepEqual(structuredClone(anchor('sidebar')), { x: 640, y: 50, width: 320, height: 600 });
+  environment.document.hidden = false;
+  for (const invalid of [rect(0, 0, 0, 0), rect(-2, 12, 330, 501), rect(870, 100, 400, 610)]) {
+    environment.desktopPickup = () => invalid;
+    assert.deepEqual(structuredClone(anchor('sidebar')), {
+      x: 640,
+      y: 50,
+      width: 320,
+      height: 600,
+    });
+    assert.deepEqual(structuredClone(anchor('overlay')), {
+      x: 100,
+      y: 70,
+      width: 450,
+      height: 500,
+    });
+  }
+  environment.desktopPickup = () => undefined;
+  environment.dockReturnRect = () => null;
+  assert.equal(anchor('sidebar'), null, 'a missing target uses the safe short transition');
+
   for (const [border, titlebar] of [
     [0, 0],
     [6, 38],

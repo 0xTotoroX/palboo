@@ -1,9 +1,11 @@
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: 原生模型目录和偏好。
- * [OUTPUT]: 模型能力、思考等级顺序与显示偏好、预设、顺序与厂家分组。
+ * [OUTPUT]: 模型能力、完整选择比对、思考档排序、两处预设标签的显示规则、顺序与厂家分组。
  * [POS]: 快切与设置共用的纯分类逻辑，不执行切换或保存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 export type Selection = { model: string; reasoning: string; speed: string };
+export const sameModelSelection = (a?: Selection | null, b?: Selection | null) =>
+  !!a && !!b && a.model === b.model && a.reasoning === b.reasoning && a.speed === b.speed;
 export type Model = {
   id: string;
   label: string;
@@ -12,9 +14,17 @@ export type Model = {
   ultrafast?: boolean;
 };
 const reasoningOrder = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
-export function reasoningLevels(models: Model[]) {
+export function reasoningLevels(models: Model[], showPersistent = false) {
   const levels = models.flatMap((model) => (model.reasoning.length ? model.reasoning : ['']));
-  return [...new Set(levels)].sort((a, b) => reasoningOrder.indexOf(a) - reasoningOrder.indexOf(b));
+  const columns = new Set(levels);
+  const persistent = columns.delete('persistent');
+  const rank = (level: string) => {
+    const i = reasoningOrder.indexOf(level);
+    return i < 0 ? reasoningOrder.length : i;
+  };
+  const sorted = [...columns].sort((a, b) => rank(a) - rank(b));
+  if (showPersistent && persistent) sorted.push('persistent');
+  return sorted;
 }
 export const modelLabel = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 export const modelSpeeds = ['standard', 'fast', 'ultrafast'] as const;
@@ -43,6 +53,7 @@ export type AgentOrganization = {
 export type ModelPreferences = AgentOrganization & {
   enabled: boolean;
   hiddenReasoningLevels?: string[];
+  showPersistent?: boolean;
   pinnedAgents?: string[];
   agentOrganizations?: Record<string, AgentOrganization>;
   presets: {
@@ -67,7 +78,7 @@ export type ModelState = {
   };
   preferences: ModelPreferences;
 };
-// 闪电已区分 Fast 与普通预设；只在相同标记内对名称消歧，不合并收藏。
+// 按速度分别给重名预设编号，保留已保存的名称和选择。
 const presetNameKey = (name: string) => name.trim().normalize('NFC').toLowerCase();
 const presetSpeedKey = (speed?: string) =>
   speed === 'fast' || speed === 'ultrafast' ? speed : 'standard';
@@ -77,6 +88,14 @@ const presetNameLimit = (name: string, suffix = '') => {
   while (encoder.encode(chars.join('') + suffix).length > 256) chars.pop();
   return chars.join('').trimEnd() + suffix;
 };
+export function modelPresetTag(preset: ModelPreferences['presets'][number], models: Model[]) {
+  const { name, selection } = preset;
+  const modelName = models.find((m) => m.id === selection.model)?.label || selection.model;
+  // 旧预设只存名称。沿用添加时的截断和编号规则，其他名称直接作标签。
+  const suffix = name.match(/ (?:[2-9]|[1-9]\d+)$/)?.[0] ?? '';
+  const showDetails = name === modelName || name === presetNameLimit(modelName, suffix);
+  return { preset, modelName, showDetails };
+}
 export function uniquePresetName(
   name: string,
   existing: readonly { name: string; selection?: Pick<Selection, 'speed'>; agent?: string }[],

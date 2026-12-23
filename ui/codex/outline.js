@@ -2,7 +2,7 @@ import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 本机 Markdown 与当前回答 DOM、context 的统一最新轮次身份与上下文、窗口投影和大纲状态。
  * [OUTPUT]: 可注入宿主读接口的独立大纲控制器及 Work 默认实例，同次扫描复用宿主已核对的轮次与忙碌状态，先量取原生操作行，按已登记的轮次保留按钮并清理副本，每批只构建一次新按钮的图标和固定样式，核对重挂载后点击归属；复用刷新、历史选择和定位、回复操作栏目录入口；虚拟卸载保留只读目录，重挂载核验身份和原文后恢复导航，真实变更使旧刷新失效。自动解析已取得的最新回答时，完成后通知视图。
- * [POS]: Codex 大纲协调；outline-parser 解析原文，features/outline 渲染列表。
+ * [POS]: Codex 大纲协调；outline-reading 判断阅读位置，手动固定优先，outline-parser 解析原文，features/outline 渲染列表。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 
@@ -52,6 +52,7 @@ import { contentSafeBounds } from './appearance.js';
 import { emitSignal } from './runtime/signals.js';
 import { remotePanelAction } from '../surfaces/desktop/legacy/transport.js';
 import { iconSvg } from '../shared/icons/index.js';
+import { visibleReplyKey, watchOutlineReading } from '../shared/outline-reading.js';
 
 const outlineBindings = {
   actionRowForMessage,
@@ -84,6 +85,7 @@ const outlineBindings = {
   collectItems: (message) => outlineCollectItems(message.node),
   readHistoricalMarkdown: (root, id, key, current) => Promise.resolve(undefined),
   decorateReplyButton: (button) => {},
+  canFollowReading: () => true,
   scrollBehavior: () => /** @type {ScrollBehavior} */ ('smooth'),
 };
 
@@ -128,12 +130,89 @@ function createOutlineController(overrides = {}) {
     CONVERSATION_TURN_SELECTOR,
     turnKeyForElement,
     decorateReplyButton,
+    canFollowReading,
     readHistoricalMarkdown,
     collectItems,
     scrollBehavior,
   } = { ...outlineBindings, ...overrides };
   const REPLY_ACTION = 'data-palboo-outline-reply';
   const replyTargets = new WeakMap();
+  let reading = null;
+
+  function releaseReading() {
+    reading?.watch.destroy();
+    reading = null;
+  }
+
+  function selectReply(key, latest, manual) {
+    if (reading) {
+      reading.watch.cancel();
+      reading.awaitingRows = false;
+    }
+    invalidateOutline(null, false, { render: false });
+    outlineState.outlinePinnedTurnKey = manual ? key : '';
+    outlineState.outlineSelectedTurnKey = key === latest ? '' : key;
+    outlineState.outlineHistorical = Boolean(outlineState.outlineSelectedTurnKey);
+    void refreshOutline({ automatic: !manual });
+  }
+
+  function readingKey(scroller = reading.root) {
+    const { root, rows, latest } = reading;
+    const key = visibleReplyKey(root, rows, latest, contentSafeBounds(), scroller);
+    if (!key || key === latest) return key;
+    const source = rows.find((entry) => entry.key === key);
+    return source &&
+      turnKeyForElement(source.turn) === key &&
+      labeledMessageContainer(source.turn, 'assistant') === source.reply
+      ? key
+      : '';
+  }
+
+  function followReading(scroller) {
+    const current = reading;
+    if (
+      outlineState.outlinePinnedTurnKey ||
+      !current ||
+      !isCurrentRuntime() ||
+      !outlineEnabled() ||
+      !canFollowReading() ||
+      !bindingSourceReady() ||
+      chatRoot() !== current.root ||
+      reading !== current
+    )
+      return;
+    const key = readingKey(scroller);
+    // 虚拟列表可能在最后一次滚动后才替换正文，等宿主下一次确认归属再读。
+    current.awaitingRows = !key;
+    if (!key || key === (outlineState.outlineSelectedTurnKey || current.latest)) return;
+    selectReply(key, current.latest, false);
+  }
+
+  function trackReading(root, rows, newest) {
+    if (!root) return releaseReading();
+    if (root !== reading?.root) {
+      releaseReading();
+      reading = {
+        root,
+        watch: watchOutlineReading(root, followReading),
+        // 只在绑定已有阅读位置时主动取一次。单纯卸载末轮不能让旧回答接管。
+        awaitingRows: canFollowReading() && root.scrollHeight > root.clientHeight + 2,
+      };
+    }
+    reading.rows = rows;
+    reading.latest = newest || '';
+    const pinned = outlineState.outlinePinnedTurnKey;
+    if (pinned) {
+      // 手动选中的末轮在下一轮开始后成为历史回答，固定目标不变。
+      if (newest && pinned !== newest && !outlineState.outlineSelectedTurnKey) {
+        outlineState.outlineSelectedTurnKey = pinned;
+        outlineState.outlineHistorical = true;
+      }
+    } else if (reading.awaitingRows && rows.length) {
+      reading.awaitingRows = false;
+      reading.watch.schedule();
+    }
+  }
 
   function selectedOutlineTurn() {
     const key = outlineState.outlineSelectedTurnKey;
@@ -164,6 +243,7 @@ function createOutlineController(overrides = {}) {
   }
 
   function clearOutlineReplyControls() {
+    releaseReading();
     document.querySelectorAll(`[${REPLY_ACTION}]`).forEach((button) => button.remove());
   }
 
@@ -187,6 +267,7 @@ function createOutlineController(overrides = {}) {
     turns = conversationTurnElements(),
     busy = undefined,
     speakersByTurn = null,
+    root = chatRoot(),
   ) {
     // 先读取所有原生操作行的几何，再写入任何按钮，避免每一轮都强制宿主重新布局。
     const rowsByTurn = new Map();
@@ -198,6 +279,7 @@ function createOutlineController(overrides = {}) {
       rowsByTurn.set(turn, entry);
       return entry;
     });
+    trackReading(root, rows, newest);
     // Action bars can carry their own turn key. A cloned button has no registered owner.
     document.querySelectorAll(`[${REPLY_ACTION}]`).forEach((button) => {
       const owner = replyTargets.get(button);
@@ -220,7 +302,7 @@ function createOutlineController(overrides = {}) {
       if (previous) {
         if (previous.parentElement !== row) row.append(previous);
         syncOutlineReplyStyle(previous, row);
-        const pressed = String(outlineState.outlineSelectedTurnKey === key);
+        const pressed = String(outlineState.outlinePinnedTurnKey === key);
         if (previous.getAttribute('aria-pressed') !== pressed)
           previous.setAttribute('aria-pressed', pressed);
         continue;
@@ -236,7 +318,7 @@ function createOutlineController(overrides = {}) {
       }
       const button = /** @type {HTMLButtonElement} */ (buttonTemplate.cloneNode(true));
       button.setAttribute(REPLY_ACTION, key);
-      if (outlineState.outlineSelectedTurnKey === key) button.setAttribute('aria-pressed', 'true');
+      if (outlineState.outlinePinnedTurnKey === key) button.setAttribute('aria-pressed', 'true');
       syncOutlineReplyStyle(button, row);
       button.addEventListener('click', (event) => {
         event.stopPropagation();
@@ -248,10 +330,7 @@ function createOutlineController(overrides = {}) {
           return;
         const latest = latestConversationTurn();
         if (chatBusy() && latest?.turnKey === key) return;
-        resetOutlineFeature();
-        outlineState.outlineSelectedTurnKey = latest?.turnKey === key ? '' : key;
-        outlineState.outlineHistorical = Boolean(outlineState.outlineSelectedTurnKey);
-        void refreshOutline();
+        selectReply(key, latest?.turnKey, true);
         reveal();
         emitSignal('scan', 0);
       });
@@ -261,11 +340,15 @@ function createOutlineController(overrides = {}) {
     return rows;
   }
 
+  // 保留旧浮窗的 outline-latest 命令，解除固定时以当前视口为准，不移动聊天正文。
   function followLatestOutline() {
     if (IS_POPOUT) return remotePanelAction('outline-latest');
-    if (!outlineState.outlineSelectedTurnKey || !bindingSourceReady()) return false;
-    resetOutlineFeature();
-    void refreshOutline();
+    if (!outlineState.outlinePinnedTurnKey || !bindingSourceReady()) return false;
+    const root = chatRoot();
+    if (!root || root !== reading?.root) return false;
+    const key = readingKey();
+    selectReply(key || reading.latest, reading.latest, false);
+    reading.awaitingRows = !key;
     emitSignal('scan', 0);
     return true;
   }
@@ -418,6 +501,7 @@ function createOutlineController(overrides = {}) {
       return true;
     }
     outlineScheduleScrollSettle(element, container);
+    reading?.watch.navigate();
     try {
       container.scrollTo({ top: targetTop, behavior: scrollBehavior() });
     } catch {
@@ -445,6 +529,7 @@ function createOutlineController(overrides = {}) {
         )
       : bounds.max;
     if (Math.abs(container.scrollTop - targetTop) < 0.5) return true;
+    reading?.watch.navigate();
     try {
       container.scrollTo({ top: targetTop, behavior: scrollBehavior() });
     } catch {
@@ -635,9 +720,11 @@ function createOutlineController(overrides = {}) {
       contextMatches(requestContext, { answer: !historical });
     outlineState.outlineStatus = 'pending';
     outlineState.outlineError = '';
-    // A supplied latest answer is parsed in the next microtask, before the browser paints.
-    // A historical selection can wait for a separate host read and needs its pending view.
+    // 自动跟随只解析眼前的页面，手选旧回答才向本机请求该轮的完整 Markdown。
+    const automaticHistory = historical && !outlineState.outlinePinnedTurnKey;
     if (
+      !options.automatic &&
+      !automaticHistory &&
       (historical || !options.message) &&
       (shellState.layoutMode === 'workbench' || shellState.activeTab === 'outline')
     )
@@ -650,6 +737,7 @@ function createOutlineController(overrides = {}) {
         const page = selected?.assistantMessage;
         if (
           page &&
+          !automaticHistory &&
           (!historicalSource ||
             historicalSource.key !== page.turnKey ||
             historicalSource.pageText !== page.text)
@@ -745,21 +833,11 @@ function createOutlineController(overrides = {}) {
   }
 
   function resetOutlineFeature() {
-    historicalSource = null;
-    outlineState.outlineEpoch += 1;
-    outlineState.outlineScrollCleanup?.();
-    outlineState.outlineScrollCleanup = null;
-    outlineClearMarks();
-    outlineState.outlineItems = [];
-    outlineState.outlineRefreshPromise = null;
-    outlineState.outlineMessage = null;
+    releaseReading();
+    invalidateOutline(null, false, { render: false });
     outlineState.outlineSelectedTurnKey = '';
+    outlineState.outlinePinnedTurnKey = '';
     outlineState.outlineHistorical = false;
-    outlineState.outlineSourceHash = '';
-    outlineState.outlineContext = null;
-    outlineState.outlineFingerprint = '';
-    outlineState.outlineStatus = 'idle';
-    outlineState.outlineError = '';
   }
 
   return {

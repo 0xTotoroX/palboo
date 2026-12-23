@@ -81,7 +81,7 @@ test(
             configurationRevision: settings.configurationRevision,
             connection: { status: 'disconnected', targets: [], message: 'fixture' },
             desktop: { hasAnswer: false, headings: 0 },
-            model: { label: 'fixture' },
+            model: { available: true, reason: '' },
             panelPreferences: {
               settingsAdvanced: true,
               revision: 1,
@@ -136,10 +136,6 @@ test(
           settings = {
             ...settings,
             ...patch,
-            jev:
-              patch.jevConsent === undefined
-                ? patch.jev || settings.jev
-                : { ...settings.jev, consent: patch.jevConsent },
             configurationRevision: settings.configurationRevision + 1,
           };
         }
@@ -201,82 +197,73 @@ test(
       await openSettingsPage(page, 'connection');
       await policy.waitFor();
       assert.equal(await policy.inputValue(), 'force');
-      await openSettingsPage(page, 'model');
-      await page.getByRole('main', { name: '模型服务', exact: true }).waitFor();
-      const context = page.getByLabel('输入上下文', { exact: true });
-      await context.selectOption('latest');
-      await until(() => settings.maxInputChars === 0);
-      assert.equal(await page.getByLabel('输入字符上限', { exact: true }).count(), 0);
-      await page.reload();
-      await context.waitFor();
-      assert.equal(await context.inputValue(), 'latest');
-      await context.selectOption('limited');
-      await until(() => settings.maxInputChars === 12000);
-      const input = page.getByLabel('输入字符上限', { exact: true });
-      await input.fill('8000');
+      await openSettingsPage(page, 'next');
+      await page.getByRole('main', { name: '下一步建议', exact: true }).waitFor();
+      const input = page.getByLabel('最多建议数量', { exact: true });
+      await input.fill('2');
       // Typed input stays local until blur or the explicit save button.
-      assert.equal(settings.maxInputChars, 12000);
-      await page.locator('label[for="context-scope"]').click();
-      await until(() => settings.maxInputChars === 8000);
+      assert.equal(settings.maxItems, 4);
+      await page.locator('label[for="max-items"]').click();
+      await until(() => settings.maxItems === 2);
       hold = true;
-      await input.fill('9000');
-      await page.locator('label[for="context-scope"]').click();
+      await input.fill('3');
+      await page.locator('label[for="max-items"]').click();
       await until(() => pending.length === 1);
       await page
         .getByRole('navigation', { name: '设置分类' })
         .getByRole('link', { name: '总览', exact: true })
         .click();
-      await openSettingsPage(page, 'model');
-      assert.equal(await input.inputValue(), '9000');
-      await input.fill('10000');
+      await openSettingsPage(page, 'next');
+      assert.equal(await input.inputValue(), '3');
+      await input.fill('5');
       pending.shift()();
-      await until(() => settings.maxInputChars === 9000);
-      assert.equal(await input.inputValue(), '10000', 'slow save must not erase newer typing');
+      await until(() => settings.maxItems === 3);
+      assert.equal(await input.inputValue(), '5', 'slow save must not erase newer typing');
       assert.equal(pending.length, 0, 'typing alone must not be saved');
-      await page.locator('label[for="context-scope"]').click();
+      await page.locator('label[for="max-items"]').click();
       await until(() => pending.length === 1);
       hold = false;
       pending.shift()();
-      await until(() => settings.maxInputChars === 10000);
+      await until(() => settings.maxItems === 5);
       assert.equal(maxInFlight, 1);
       rejectNext = true;
-      await input.fill('11000');
-      await page.locator('label[for="context-scope"]').click();
+      await input.fill('6');
+      await page.locator('label[for="max-items"]').click();
       await page
         .locator('#settings-feedback-center')
         .getByText('合成保存失败，请重试', { exact: true })
         .waitFor();
-      assert.equal(await input.inputValue(), '11000');
-      assert.equal(settings.maxInputChars, 10000);
+      assert.equal(await input.inputValue(), '6');
+      assert.equal(settings.maxItems, 5);
       await page
         .locator('#settings-feedback-center')
         .getByRole('button', { name: '保存设置', exact: true })
         .click();
-      await until(() => settings.maxInputChars === 11000);
+      await until(() => settings.maxItems === 6);
       hold = true;
-      await input.fill('12000');
-      await page.locator('label[for="context-scope"]').click();
+      await input.fill('4');
+      await page.locator('label[for="max-items"]').click();
       await until(() => pending.length === 1);
-      await input.fill('13000');
-      await page.locator('label[for="context-scope"]').click();
+      await input.fill('1');
+      await page.locator('label[for="max-items"]').click();
       // Allow the second blur debounce to join the active save queue.
       await page.waitForTimeout(300);
       assert.equal(pending.length, 1);
       pending.shift()();
-      await until(() => settings.maxInputChars === 12000 && pending.length === 1);
+      await until(() => settings.maxItems === 4 && pending.length === 1);
       hold = false;
       pending.shift()();
-      await until(() => settings.maxInputChars === 13000);
+      await until(() => settings.maxItems === 1);
       assert.equal(maxInFlight, 1, 'queued saves must use the new revision serially');
       settings = { ...settings, configurationRevision: settings.configurationRevision + 1 };
-      await input.fill('14000');
-      await page.locator('label[for="context-scope"]').click();
+      await input.fill('2');
+      await page.locator('label[for="max-items"]').click();
       await page
         .locator('#settings-feedback-center')
         .getByText('设置已在其他窗口更新，当前编辑已保留。', { exact: false })
         .waitFor();
-      assert.equal(await input.inputValue(), '14000');
-      assert.equal(settings.maxInputChars, 13000);
+      assert.equal(await input.inputValue(), '2');
+      assert.equal(settings.maxItems, 1);
       assert.equal(
         await page.getByRole('button', { name: '保存设置', exact: true }).isDisabled(),
         true,
@@ -284,15 +271,15 @@ test(
       await page.getByRole('button', { name: '重新载入设置', exact: true }).click();
       const reloadDialog = page.getByRole('dialog', { name: '放弃当前草稿并重新载入？' });
       await reloadDialog.getByRole('button', { name: '取消', exact: true }).click();
-      assert.equal(await input.inputValue(), '14000');
+      assert.equal(await input.inputValue(), '2');
       await page.getByRole('button', { name: '重新载入设置', exact: true }).click();
       await reloadDialog.getByRole('button', { name: '确认重新载入', exact: true }).click();
       await reloadDialog.waitFor({ state: 'hidden' });
-      assert.equal(await input.inputValue(), '13000');
+      assert.equal(await input.inputValue(), '1');
       await page.reload();
-      await page.getByRole('main', { name: '模型服务', exact: true }).waitFor();
+      await page.getByRole('main', { name: '下一步建议', exact: true }).waitFor();
       await input.waitFor();
-      assert.equal(await input.inputValue(), '13000');
+      assert.equal(await input.inputValue(), '1');
       await openSettingsPage(page, 'prompts');
       const quick = page.getByLabel('常用提示词 1 内容', { exact: true });
       await quick.fill('请继续推进整体目标');
@@ -341,76 +328,16 @@ test(
         await page.locator('.direction-slot').first().getAttribute('data-settings-list-item'),
         'advance',
       );
-      await source.selectOption('smart');
-      await until(() => settings.directionSource === 'smart');
-      await page.getByRole('button', { name: '方向库', exact: true }).click();
-      await page.getByLabel('启用方向 检查遗漏', { exact: true }).uncheck();
-      await until(() => !settings.directionLibrary.find((d) => d.id === 'gaps').enabled);
-      await closeLibrary();
-      await page.getByLabel('我同意将最近一问一答', { exact: false }).check();
-      await until(() => settings.jev.consent);
-      hold = true;
-      await page.getByLabel('Jev 模型', { exact: true }).fill('jev-fixture');
-      await page.getByRole('heading', { name: '建议生成', exact: true }).click();
-      await until(() => pending.length === 1);
-      await addCustomDirection();
-      await closeLibrary();
-      await page.getByLabel('我同意将最近一问一答', { exact: false }).uncheck();
-      rejectNext = true;
-      hold = false;
-      pending.shift()();
-      await until(() => !settings.jev.consent);
-      assert.equal(settings.directionLibrary.length, 4);
-      assert.equal(await page.getByLabel('方向名称 5', { exact: true }).inputValue(), '');
-      await page.getByRole('button', { name: '方向库', exact: true }).click();
-      await directionLibrary
-        .locator('[data-direction-detail]:not([hidden])')
-        .getByRole('button', { name: /^删除方向/ })
-        .click();
-      await page
-        .locator('.settings-key-dialog[open]')
-        .getByRole('button', { name: '确认删除', exact: true })
-        .click();
-      await closeLibrary();
-      await page.getByLabel('我同意将最近一问一答', { exact: false }).check();
-      await until(() => settings.jev.consent);
-      hold = true;
-      await page.getByLabel('Jev 模型', { exact: true }).fill('jev-second');
-      await page.getByRole('heading', { name: '建议生成', exact: true }).click();
-      await until(() => pending.length === 1);
-      await page.getByLabel('我同意将最近一问一答', { exact: false }).uncheck();
-      await page.getByLabel('我同意将最近一问一答', { exact: false }).check();
-      await source.selectOption('auto');
-      await source.selectOption('smart');
-      await page.waitForTimeout(300); // latest full snapshot joins the existing queue
-      hold = false;
-      pending.shift()();
-      await until(
-        () =>
-          inFlight === 0 &&
-          settings.jev.model === 'jev-second' &&
-          settings.directionSource === 'smart' &&
-          settings.jev.consent,
-      );
-      assert.equal(await source.inputValue(), 'smart');
-      assert.equal(
-        await page.getByLabel('我同意将最近一问一答', { exact: false }).isChecked(),
-        true,
-      );
-      await page
-        .getByLabel('Jev 请求地址', { exact: true })
-        .fill('https://example.test/v1/systemone');
-      await page.getByLabel('Jev 模型', { exact: true }).click();
-      await until(() => !settings.jev.consent);
-      await page.getByLabel('Jev API 密钥', { exact: true }).fill('fixture-judge-secret');
-      await page.getByRole('heading', { name: '建议生成', exact: true }).click();
-      await until(() => saves.at(-1).jevApiKey === 'fixture-judge-secret');
-      await page.waitForFunction(() => document.querySelector('#jev-key')?.value === '');
       await addCustomDirection();
       await closeLibrary();
       await source.selectOption('auto');
       await until(() => settings.directionSource === 'auto');
-      assert.equal(await page.getByLabel('Jev 请求地址', { exact: true }).count(), 0);
+      assert.deepEqual(
+        await source
+          .locator('option')
+          .evaluateAll((options) => options.map((option) => option.value)),
+        ['auto', 'manual'],
+      );
       assert.equal(await page.getByLabel('最多建议数量', { exact: true }).count(), 1);
       // The independent mode patch succeeds while full-form validation reveals the blank draft.
       await directionLibrary.waitFor({ state: 'visible' });
@@ -423,9 +350,7 @@ test(
           ?.evaluate(() => ({
             page: document.querySelector('.settings-app')?.dataset.settingsCategory,
             dialogs: [...document.querySelectorAll('dialog[open]')].map((node) => node.id),
-            input: document.querySelector('#max-input')?.value,
-            scope: document.querySelector('#context-scope')?.value,
-            scopeLabel: !!document.querySelector('label[for="context-scope"]'),
+            input: document.querySelector('#max-items')?.value,
             focused: document.activeElement?.id,
             save: document.querySelector('[data-save-state]')?.dataset.saveState,
           }))
@@ -435,7 +360,7 @@ test(
       console.error('Synthetic settings failure', {
         dom,
         errors,
-        maxInputChars: settings.maxInputChars,
+        maxItems: settings.maxItems,
         inFlight,
         saveCount: saves.length,
       });

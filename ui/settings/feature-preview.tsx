@@ -37,13 +37,10 @@ import pickerStyles from '../shared/select-picker.css?inline';
 import surfaceStyles from '../surfaces/workspace/content.css?inline';
 import workspaceStyles from '../surfaces/workspace/styles.css?inline';
 import contentStyles from '../features/content.css?inline';
-import { ProgressPreview } from './progress-preview';
-import type { ProgressState } from '../features/task-progress/state';
-import progressStyles from '../features/task-progress/styles.css?inline';
 import boardStyles from '../features/board/styles.css?inline';
 import botStyles from '../features/bots/style.css?inline';
 
-type Kind = 'outline' | 'next' | 'prompts' | 'board' | 'task-progress' | 'bots' | 'terms' | 'sites';
+type Kind = 'outline' | 'next' | 'prompts' | 'board' | 'bots' | 'terms' | 'sites';
 export type FeaturePreviewExample = {
   projection?: (explore: boolean) => PanelSnapshot;
   taskRequest?: TaskRequest;
@@ -56,6 +53,7 @@ export type FeaturePreviewExample = {
 export type FeatureOutlineOverride = {
   items: OutlineItem[];
   historical: boolean;
+  pinned: boolean;
   token: string;
   onLatest?: () => void;
 };
@@ -74,7 +72,7 @@ const theme = `
 .feature-view:hover .csw-outline-toolbar,.csw-outline-toolbar:focus-within{opacity:1;pointer-events:auto;transform:none}
 @media(hover:hover) and (pointer:fine){:host{--feature-refresh-opacity:0}:host(:hover),:host(:focus-within){--feature-refresh-opacity:1}}
 `;
-const styles = `${pickerStyles}\n${boardStyles.replaceAll(':root', ':host').replace(/\bbody\s*\{/g, '.board-app {')}\n${workspaceStyles}\n${surfaceStyles}\n${contentStyles}\n${botStyles}\n${progressStyles}\n${theme}`;
+const styles = `${pickerStyles}\n${boardStyles.replaceAll(':root', ':host').replace(/\bbody\s*\{/g, '.board-app {')}\n${workspaceStyles}\n${surfaceStyles}\n${contentStyles}\n${botStyles}\n${theme}`;
 
 function Surface({
   id,
@@ -389,7 +387,6 @@ export function FeaturePreviewContent({
   form,
   view,
   tasks,
-  progress = null,
   bots = null,
   delegation = true,
   sites = null,
@@ -405,7 +402,6 @@ export function FeaturePreviewContent({
   form: EditableSettings | null;
   view: View | null;
   tasks: TaskState | null;
-  progress?: ProgressState | null;
   bots?: BotCatalog | null;
   delegation?: boolean;
   sites?: WebLibrary | null;
@@ -454,6 +450,7 @@ export function FeaturePreviewContent({
   if (outlineOverride) {
     snapshot.outlineItems = outlineOverride.items;
     snapshot.outlineHistorical = outlineOverride.historical;
+    snapshot.outlinePinnedTurnKey = outlineOverride.pinned ? outlineOverride.token : '';
     snapshot.outlineToken = outlineOverride.token;
     snapshot.outlineStatus = 'ready';
     snapshot.outlineError = '';
@@ -484,8 +481,6 @@ export function FeaturePreviewContent({
                 setOpenedSite(id);
               }}
             />
-          ) : id === 'task-progress' ? (
-            <ProgressPreview state={progress} example={mode === 'example'} />
           ) : id === 'board' ? (
             <BoardPreview
               tasks={tasks}

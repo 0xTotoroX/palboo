@@ -1,6 +1,6 @@
 # scripts/ — 开发与分发工具
 
-- `lifecycle-notice.swift`：App 启停与独立预览共用原生提示、语义色解析/末次配色缓存读取、原生材质、逐格能量槽、每步耗时、按宿主显示器可用区域居中及无弹窗模式；最近观察到的宿主屏幕供退出时使用。可见完成停留两秒后以独立期限收起，隐藏状态立即交接；按实际模式仅显示开发版标记；失败保留未完成步骤。窗口移出后才调用交接/退出回调；新流程或异常取消旧关闭任务。真实流程由调用者推进，不执行模拟播放；认证 startup-progress 接续现有后台事件归属，appearance 只保存原提示偏好。
+- `lifecycle-notice.swift`：App 启停与独立预览共用原生提示、语义色解析/末次配色缓存读取、原生材质、仅启动时挂载的 StartupBands 背景、逐格能量槽、每步耗时、按宿主显示器可用区域居中及无弹窗模式；最近观察到的宿主屏幕供退出时使用。可见完成停留两秒后以独立期限收起，隐藏状态立即交接；按实际模式仅显示开发版标记；失败保留未完成步骤。窗口移出后才调用交接/退出回调；新流程或异常取消旧关闭任务。真实流程由调用者推进，不执行模拟播放；认证 startup-progress 接续现有后台事件归属，appearance 只保存原提示偏好。
 - `lifecycle-preview.mjs/swift` 与 `lifecycle-preview-checks.swift`：独立驱动和隔离几何/主题/时序检查；不执行真实启停，--report-theme 输出自有绘制颜色，连接信息保存在短期私有目录并在退出清理。
 > L2 | 父级：[AGENTS.md](../AGENTS.md)
 
@@ -15,7 +15,7 @@ npm 命令进入开发、构建、审计、安装和验证编排工具；具体�
 成员清单：
 
 - `dev-native-mode.mjs` 接收统一 App 的开发模式交接请求，复用原生桌面连接。
-- `package-app.mjs` 用 `copyAgentMarketplace` 按清单打包本机市场和一个 Palboo 插件，聚合 Skill、Grok Bot MCP 与目标进度入口同随 App 签名分发。
+- `package-app.mjs` 用 `copyAgentMarketplace` 按清单打包本机市场和一个 Palboo 插件，聚合 Skill、跨 Agent 记忆查询脚本与 Grok Bot MCP 随 App 签名分发。
 
 - [dev-dock.mjs](dev-dock.mjs)：可选统一目标，将已固定的旧 Dev/Palboo 图标原位指向 Palboo.app，丢弃书签并去重；未固定不新增，其余项目不变。migrateDockItems 在 Foundation 数组上计算替换结果，写入端负责私有备份、并发回读及刷新。
 
@@ -105,3 +105,5 @@ app-launcher 在正式/开发模式的暂停状态只报告恢复入口，不打
 verify 的网页产物检查包含 reader.html，完整验收执行 tests/web-library.mjs，报告在 target/reports/web-library；只使用合成库和独立浏览器配置。
 
 - 完整 DMG 要求独立 Reminders Connector 的签名双架构 ZIP。开发及本机安装可从同级仓库 `reminders-connector/dist/RemindersConnector.zip` 读取，或用 `REMINDERS_CONNECTOR_ARCHIVE` 显式指定。发行构建先查询独立项目的 GitHub Latest 稳定版并写入本次版本锁，放入签名应用及打包报告。提交内的版本锁提供开发默认值和发行下限，构建保持标签源码不变。CI 在发布前复查候选的连接器版本，期间上游更新则要求重新打包。两个应用使用同一版本、构建号与 SHA-256 发布记录；Palboo 在签名前验签并内置，安装应用本身不启动或安装连接器。
+
+- [workbench-menu.swift](workbench-menu.swift) 接管运行中 App 的状态栏按钮。点击时读取当前实例的菜单状态，按修订和运行实例提交位置、预设与显隐选择。Dock 重新唤起时检查点击前的前台进程，排除先收到激活事件的启动器。侧栏和浮层判断 ChatGPT，桌面模式判断独立窗口。多个 ChatGPT 进程同时运行时按开发会话目录、监督进程、可执行路径及启动时间核对目标。设置留在当前 ChatGPT，退出只请求绑定的后台。启停提示按原偏好独立显示。完整 App 的 `PalbooWorkbenchMenuVersion` 供开发安装检查。

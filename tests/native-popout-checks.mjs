@@ -4,6 +4,7 @@
  * [POS]: 显式 --native-popout 的原生交接子流程；探针只注入自有测试窗口，不截图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
+import { workspaceAction } from './workbench-actions.mjs';
 import { nativeGeometryProbe } from './native-app.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -166,7 +167,7 @@ export async function checkNativePopout({
     for (let cycle = 0; cycle < 2; cycle++) {
       latest = null;
       commands = [];
-      await desktop.getByRole('button', { name: 'Palboo', exact: true }).dblclick({ delay: 80 });
+      await workspaceAction(desktop, 'desktop');
       await waitFor(
         () => desktop.evaluate(() => !window.__companionFloatingPanel.state.detachPending),
         'host detach did not finish',

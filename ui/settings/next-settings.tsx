@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: Shared settings editor and appearance preferences.
@@ -12,9 +13,11 @@ import { PanelSettings } from './panel-settings';
 export function NextSettings({
   editor,
   appearance,
+  children,
 }: {
   editor: SettingsEditor;
   appearance?: View['panelPreferences'];
+  children?: ReactNode;
 }) {
   useLocale();
   if (!editor.form || !editor.saved) return null;
@@ -26,7 +29,7 @@ export function NextSettings({
           <PanelSettings value={appearance} section="next" />
         </ControlGroup>
       </Card>
-      <DirectionSettings editor={editor} />
+      <DirectionSettings editor={editor}>{children}</DirectionSettings>
     </div>
   );
 }

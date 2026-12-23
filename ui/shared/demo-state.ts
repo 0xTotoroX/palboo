@@ -1,5 +1,5 @@
 /* [INPUT]: Preview language, synthetic portfolio data or an explicitly supplied task snapshot.
- * [OUTPUT]: Typed example projections/terms and a copy-on-entry, revision-checked task adapter.
+ * [OUTPUT]: Typed example projections/terms and a copy-on-entry, revision-checked task adapter for moves and family completion.
  * [POS]: Shared preview data; never reads files, host state, model endpoints or credentials. Website calls omit task seeds.
  * [PROTOCOL]: Keep shared/AGENTS.md in sync. */
 import { tr } from './i18n.js';
@@ -121,40 +121,28 @@ export function sampleProjection(explore = false): PanelSnapshot {
       promptEnhancementEnabled: true,
       chatArchiveEnabled: true,
       gitHistoryEnabled: true,
-      taskProgressEnabled: false,
       quickPromptsEnabled: true,
       quickPromptClickMode: null,
       quickPromptLabelOnly: false,
       grokbotEnabled: true,
       grokbotAutoSync: true,
       generationMode: 'manual',
-      provider: 'api',
-      protocol: 'auto',
-      model: '',
-      baseUrl: '',
-      apiKeyEnv: '',
       maxItems: 3,
+      codexModel: '',
+      nextCodexModel: '',
+      promptCodexModel: '',
+      terminologyCodexModel: '',
       directionSource: 'manual',
       directionLibrary: [],
       selectedDirections: [],
-      jev: { consent: false, endpoint: '', model: '' },
       quickPrompts: ['继续', '执行'].map((text) => ({ label: tr(text), prompt: tr(text) })),
-      maxInputChars: 0,
-      maxOutputTokens: 1000,
-      timeoutMs: 30000,
       builtInDirections: [],
       directionLibraryLimit: 100,
       popoutSupported: false,
-      apiKeyConfigured: false,
-      storedApiKey: false,
-      jevKeyConfigured: false,
-      storedJevApiKey: false,
-      baseUrlConfigured: false,
       available: true,
       reason: '',
       configurationRevision: 0,
       generationRevision: 0,
-      environmentOverrides: [],
     },
   };
 }
@@ -179,6 +167,85 @@ function task(id: string, fields: Fields): Task {
     conflict: null,
   };
 }
+// Only synthetic/in-memory task copies use these two actions. The running board writes through Rust.
+export function previewCompletion(
+  store: TaskState['store'],
+  row: Task,
+  done: boolean,
+  receipt?: { id: string; children: string[] },
+) {
+  if (row.fields.completed === done) return;
+  const links = (store.completedChildren ??= {});
+  if (done && receipt) {
+    const parent = store.tasks.find((t) => t.id === row.fields.parentId && t.id === receipt.id);
+    if (!parent) throw Error('Stale task family');
+    parent.fields.completed = true;
+    if (receipt.children.length) links[parent.id] = receipt.children;
+  }
+  if (done) {
+    const children = store.tasks.filter(
+      (c) => c.fields.parentId === row.id && !c.fields.completed && !c.archived,
+    );
+    if (children.length) links[row.id] = children.map((c) => c.id);
+    for (const c of children) c.fields.completed = true;
+  } else {
+    for (const c of store.tasks) {
+      if (c.fields.parentId === row.id && links[row.id]?.includes(c.id)) c.fields.completed = false;
+      if (row.fields.parentId === c.id && c.fields.completed) {
+        c.fields.completed = false;
+        delete links[c.id];
+      }
+    }
+    delete links[row.id];
+  }
+}
+
+export function previewRelocate(
+  store: TaskState['store'],
+  data: {
+    id?: string;
+    column?: string;
+    title?: string;
+    parentId?: string | null;
+    anchorId?: string;
+    after?: boolean;
+    listId?: string;
+    sectionId?: string | null;
+  },
+) {
+  const row = store.tasks.find((t) => t.id === data.id);
+  const parent = store.tasks.find((t) => t.id === data.parentId);
+  if (
+    !row ||
+    (data.parentId &&
+      (!parent ||
+        parent === row ||
+        parent.fields.parentId ||
+        store.tasks.some((t) => t.fields.parentId === row.id)))
+  )
+    throw Error('Invalid demo move');
+  row.fields.column = parent?.fields.column ?? data.column ?? row.fields.column;
+  row.fields.parentId = parent?.id ?? null;
+  row.fields.title = data.title ?? row.fields.title;
+  const dest = parent?.remote?.calendarId ?? parent?.fields.calendarId ?? data.listId;
+  if (dest) {
+    row.fields.calendarId = dest;
+    if (row.remote) {
+      row.remote.calendarId = dest;
+      const map = (store.appleSections ??= {});
+      if (data.sectionId) map[row.remote.id] = data.sectionId;
+      else delete map[row.remote.id];
+    }
+  }
+  if (data.anchorId) {
+    const rows = store.tasks.filter((t) => t !== row);
+    const index = rows.findIndex((t) => t.id === data.anchorId);
+    if (index < 0) throw Error('Invalid demo anchor');
+    rows.splice(index + Number(!!data.after), 0, row);
+    store.tasks = rows;
+  }
+}
+
 export function createDemoTasks(seed?: TaskState, exampleViewMode: BoardViewMode = 'merged') {
   let serial = 6;
   let colSerial = 1;
@@ -232,12 +299,14 @@ export function createDemoTasks(seed?: TaskState, exampleViewMode: BoardViewMode
       action?: string;
       listId?: string;
       groupId?: string;
+      sectionId?: string;
       targetGroupId?: string | null;
       expectedTitle?: string;
       target?: 'column' | 'task';
       collapsed?: boolean;
       fields?: Fields;
       before?: string;
+      recompleteParent?: { id: string; children: string[] };
       archived?: boolean;
       viewMode?: BoardViewMode;
       displayMode?: 'board' | 'list';
@@ -254,6 +323,14 @@ export function createDemoTasks(seed?: TaskState, exampleViewMode: BoardViewMode
       let id = list.id;
       if (data.action === 'renameList' && list.title === data.expectedTitle) {
         list.title = title;
+      } else if (data.action === 'renameSection') {
+        const section = list.sections?.find((s) => s.id === data.sectionId);
+        if (!section || section.title !== data.expectedTitle) throw Error(tr('内容已更新，请重试'));
+        section.title = title;
+        id = section.id;
+      } else if (data.action === 'createSection') {
+        id = crypto.randomUUID();
+        (list.sections ??= []).push({ id, title });
       } else if (data.action === 'renameGroup' && account) {
         const group = account.groups.find((item) => item.id === data.groupId);
         if (!group || group.name !== data.expectedTitle) throw Error(tr('内容已更新，请重试'));
@@ -273,14 +350,26 @@ export function createDemoTasks(seed?: TaskState, exampleViewMode: BoardViewMode
       state.store.revision++;
       return { id } as T;
     }
-    if (data.op === 'create' && data.fields?.title.trim()) {
+    if (data.op === 'relocate') previewRelocate(state.store, data);
+    else if (data.op === 'create' && data.fields?.title.trim()) {
       const nextFields = structuredClone(data.fields);
       if (nextFields.parentId) {
         const parent = state.store.tasks.find((t) => t.id === nextFields.parentId && !t.archived);
         if (parent && !parent.fields.parentId) nextFields.column = parent.fields.column;
         else nextFields.parentId = null;
       }
-      state.store.tasks.push(task(`visitor-${serial++}`, nextFields));
+      const item = task(`visitor-${serial++}`, nextFields);
+      if (data.sectionId && nextFields.calendarId) {
+        const list = state.store.appleLists?.find((l) => l.id === nextFields.calendarId);
+        if (!list?.sections?.some((s) => s.id === data.sectionId))
+          throw Error(tr('内容已更新，请重试'));
+        (state.store.pendingSections ??= {})[item.id] = {
+          listId: list.id,
+          sectionId: data.sectionId,
+          review: false,
+        };
+      }
+      state.store.tasks.push(item);
     } else if (data.op === 'update' && data.fields) {
       const item = state.store.tasks.find((item) => item.id === data.id);
       if (!item) throw Error('Unknown demo task');
@@ -295,6 +384,7 @@ export function createDemoTasks(seed?: TaskState, exampleViewMode: BoardViewMode
         if (!parent || parent.fields.parentId || hasChildren) throw Error('Invalid demo parent');
         nextFields.column = parent.fields.column;
       }
+      previewCompletion(state.store, item, nextFields.completed, data.recompleteParent);
       const prevCol = item.fields.column;
       item.fields = nextFields;
       if (nextFields.column !== prevCol && !nextFields.parentId) {

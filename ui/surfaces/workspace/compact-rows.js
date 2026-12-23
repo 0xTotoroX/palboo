@@ -12,6 +12,7 @@ export function compactRows(
   collapsed = [],
   branchMinimums = [],
   columnMinimum = 0,
+  preferred = -1,
 ) {
   if (!weights.length) return [];
   const indices = weights.map((_, i) => i);
@@ -21,15 +22,30 @@ export function compactRows(
   const minimum = header + rowContentMinimum;
   const fixed = new Map([...closed].map((i) => [i, header]));
   const floors = indices.map(
-    (i) => branchMinimums[i] || (!closed.has(i) && columnMinimum) || header,
+    (i) => branchMinimums[i] || (closed.has(i) ? header : columnMinimum || minimum),
   );
   const firstBranch = branchMinimums.findIndex(Boolean);
-  const hasBranches = firstBranch !== -1;
+  const base = indices.reduce((sum, i) => sum + (branchMinimums[i] || header), 0);
+  const keepOpen = !columnMinimum && (firstBranch === -1 || preferred !== -1);
   const available = Math.max(
     height - gap * (weights.length - 1),
-    floors.reduce((sum, floor) => sum + floor, 0) +
-      (hasBranches || columnMinimum ? 0 : minimum - header),
+    columnMinimum
+      ? floors.reduce((sum, floor) => sum + floor, 0)
+      : base + (keepOpen ? rowContentMinimum : 0),
   );
+  let required = floors.reduce((sum, floor) => sum + floor, 0);
+  if (!columnMinimum && required > available) {
+    const candidates = indices
+      .filter((i) => !closed.has(i) && !branchMinimums[i] && i !== preferred)
+      .sort((a, b) => weights[a] - weights[b]);
+    // Only fold an open row when the titles and minimum reading heights cannot all fit.
+    for (const i of candidates) {
+      closed.add(i);
+      fixed.set(i, header);
+      required -= rowContentMinimum;
+      if (required <= available) break;
+    }
+  }
   let sizes;
   for (;;) {
     const open = indices.filter((i) => !fixed.has(i));
@@ -42,16 +58,10 @@ export function compactRows(
       break;
     }
     sizes = weights.map((weight, i) => fixed.get(i) ?? (remaining * weight) / total);
-    const branch = open.find((i) => (branchMinimums[i] || columnMinimum) && sizes[i] < floors[i]);
-    if (branch !== undefined) {
-      fixed.set(branch, floors[branch]);
-      continue;
-    }
-    const leaves = open.filter((i) => !branchMinimums[i] && sizes[i] < minimum - 1e-8);
-    if (columnMinimum || !leaves.length || (!hasBranches && open.length === 1)) break;
-    const smallest = leaves.reduce((a, b) => (sizes[a] <= sizes[b] ? a : b));
-    closed.add(smallest);
-    fixed.set(smallest, header);
+    // Reserve the tightest track first so larger tracks can keep their saved proportions.
+    const tightest = open.reduce((a, b) => (sizes[a] / floors[a] <= sizes[b] / floors[b] ? a : b));
+    if (sizes[tightest] >= floors[tightest] - 1e-8) break;
+    fixed.set(tightest, floors[tightest]);
   }
   return sizes.map((height, i) => ({ height, collapsed: closed.has(i) }));
 }
@@ -73,6 +83,8 @@ export function transferRows(
   if (!amount) return result;
   if (foldAtReadingMinimum) {
     const minimum = header + rowContentMinimum;
+    if (!branchMinimums[receiver])
+      amount = Math.min(room, Math.max(amount, minimum - heights[receiver]));
     // Snap within the pair so the grid does not redistribute a folded row's space.
     if (!branchMinimums[donor] && heights[donor] - amount < minimum) amount = room;
     if (!branchMinimums[receiver] && heights[receiver] + amount < minimum) return result;

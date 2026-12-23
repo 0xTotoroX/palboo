@@ -1,5 +1,5 @@
 /* [INPUT]: Real side-chat modules and isolated synthetic native history/routing.
- * [OUTPUT]: Whole-chat promotion and per-answer cutoff/draft/identity/geometry regressions, including host-cloned actions.
+ * [OUTPUT]: Whole-chat promotion and per-answer cutoff/draft/identity/geometry regressions, including compact host exports and cloned actions.
  * [POS]: No real user conversations, model calls or messages are sent.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test, { before, after } from 'node:test';
@@ -282,17 +282,20 @@ test('cloud history refuses incomplete answers or ambiguous branch keys before c
   }
 });
 
-for (const { cloud, unifiedPanels } of [
+for (const { cloud, unifiedPanels, dedicatedPanel } of [
+  { cloud: false, dedicatedPanel: true },
+  { cloud: true, dedicatedPanel: true },
   { cloud: false, unifiedPanels: false },
   { cloud: true, unifiedPanels: false },
   { cloud: false, unifiedPanels: true },
   { cloud: true, unifiedPanels: true },
 ])
   for (const mode of ['parent', 'independent']) {
-    test(`${unifiedPanels ? 'unified' : 'split'} panel ${cloud ? 'cloud' : 'local'} ${mode} cutoff includes offscreen prefix, excludes later turns and current draft`, async () => {
+    test(`${dedicatedPanel ? 'dedicated' : unifiedPanels ? 'unified' : 'split'} panel ${cloud ? 'cloud' : 'local'} ${mode} cutoff includes offscreen prefix, excludes later turns and current draft`, async () => {
       const page = await fixture({
         cloud,
         unifiedPanels,
+        dedicatedPanel,
         currentAttachment: true,
         draft: 'EXCLUDED SIDE DRAFT',
         destinationDraft: cloud ? 'new saved draft' : '',
@@ -324,6 +327,7 @@ for (const { cloud, unifiedPanels } of [
         await clickReply(page, mode);
         await settle(page);
         const r = await result(page);
+        assert.equal(await page.evaluate(() => window.outstandingReads), 0);
         assert.equal(r.source, 'EXCLUDED SIDE DRAFT');
         assert.equal(
           r.log.some(([k]) => ['close', 'reload'].includes(k)),
@@ -375,6 +379,107 @@ for (const { cloud, unifiedPanels } of [
     });
   }
 
+// ChatGPT 26.1212.21740 shortened the right-panel and composer exports together.
+async function compactLocalPanel(page, change) {
+  await page.evaluate((change) => {
+    const { XXJV, ZU27, V3rO, Sd8U, I1cu } = window.runtime.c;
+    const hide = XXJV.exports.W3;
+    XXJV.exports = { W: (scope) => hide(scope, 'right') };
+    ZU27.exports = { I: ZU27.exports.It };
+    V3rO.exports = { z: V3rO.exports.zd };
+    Sd8U.exports = { P: Sd8U.exports.PR };
+    const { VH: V, kV: T, YH: Y, TQ: p, Rh: I2 } = I1cu.exports;
+    I1cu.exports = { V, T, Y, p, I2 };
+    if (change === 'host') V3rO.exports.z = () => 'remote';
+    if (change === 'inactive') window.activeTab = { ...window.tab, contentInstance: Symbol() };
+    if (change === 'mixed') I1cu.exports = { V, T, Y, p, Rh: I2 };
+    if (change === 'submitting') window.cardSubmitting = true;
+    if (change === 'generation') window.hooks.createAttachment = () => window.cardGeneration++;
+    if (change === 'full-width') document.querySelector('main').hidden = true;
+  }, change);
+}
+
+test('compact local panel brings back only the selected prefix and preserves both drafts', async () => {
+  for (const change of [
+    'visible',
+    'full-width',
+    'host',
+    'inactive',
+    'mixed',
+    'submitting',
+    'generation',
+  ]) {
+    const page = await fixture({ dedicatedPanel: true, draft: 'side draft' });
+    try {
+      await replies(page);
+      await compactLocalPanel(page, change);
+      await clickReply(page, 'parent');
+      await settle(page);
+      const r = await result(page);
+      assert.equal(r.text, 'parent draft');
+      assert.equal(r.source, 'side draft');
+      assert.equal(await page.evaluate(() => window.outstandingReads), 0);
+      noSend(r);
+      if (change === 'visible' || change === 'full-width') {
+        assert.equal(r.cards.length, 1, r.status || change);
+        assert.match(r.cards[0], /opening question[\s\S]*selected question[\s\S]*Repeated answer/);
+        assert.doesNotMatch(r.cards[0], /excluded question|side draft/);
+        assert.equal(await page.locator('aside').isVisible(), false);
+        assert.equal(r.recovery, false);
+      } else {
+        assert.deepEqual(r.cards, [], change);
+        if (change === 'generation') {
+          const created = r.log.find(([k]) => k === 'create-card-file');
+          assert.ok(
+            created && r.log.some(([k, path]) => k === 'remove-card-file' && path === created[1]),
+          );
+          assert.deepEqual(await page.evaluate(() => window.cardFiles), {});
+        } else {
+          assert.ok(!r.log.some(([k]) => k === 'create-card-file'), change);
+        }
+        assert.equal(r.recovery, !['host', 'inactive'].includes(change), change);
+      }
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test('dedicated panel rejects wrong ownership, inactive tabs, foreign hosts and missing navigation before writing', async () => {
+  for (const change of ['panel', 'inactive', 'moved', 'route', 'host', 'no-handler']) {
+    const page = await fixture({ dedicatedPanel: true });
+    try {
+      await replies(page);
+      await page.evaluate((change) => {
+        const modules = window.runtime.c;
+        if (change === 'panel') modules.ZU27.exports.It.panelId = 'bottom';
+        if (change === 'inactive') window.activeTab = { ...window.tab, contentInstance: Symbol() };
+        if (change === 'moved')
+          window.hooks.history = () => {
+            document.querySelector('[role=tabpanel]').dataset.appShellTabPanelController = 'bottom';
+          };
+        if (change === 'route') window.parentScope.pathname = '/local/other';
+        if (change === 'host') modules.V3rO.exports.zd = () => 'remote';
+        if (change === 'no-handler') modules.TL6G.exports.O1.handlers['navigate-to-route'].clear();
+      }, change);
+      await clickReply(page, change === 'moved' ? 'parent' : 'independent');
+      await settle(page);
+      const r = await result(page);
+      assert.equal(r.text, 'parent draft');
+      assert.equal(r.independent, null);
+      assert.deepEqual(r.cards, []);
+      assert.equal(await page.evaluate(() => window.outstandingReads), 0);
+      assert.ok(r.status.includes(change === 'moved' ? '从已完成的回答重新交接' : '当前 ChatGPT'));
+      assert.ok(
+        !r.log.some(([k]) => ['create-card-file', 'thread/start', 'navigate', 'hide'].includes(k)),
+      );
+      noSend(r);
+    } finally {
+      await page.close();
+    }
+  }
+});
+
 test('unified panel requires right-side ownership before and during the handoff', async () => {
   for (const change of ['unknown', 'moved']) {
     const page = await fixture({ unifiedPanels: true });
@@ -406,45 +511,48 @@ test('unified panel requires right-side ownership before and during the handoff'
   }
 });
 
-test('cloud cutoff uses the current host model lookup and streaming order for cached history', async () => {
-  const page = await fixture({ cloud: true, unifiedPanels: true });
-  try {
-    await replies(page);
-    await page.evaluate(() => {
-      const scope = window.native.nativeScope(document.querySelector('[role=tabpanel]'));
-      const turns = window.cloudTurns;
-      window.cloudTurns = null;
-      const cache = {};
-      const order = {};
-      const modules = window.runtime.c;
-      scope.query.getData = (key, id) => key === 'query' && id === 'side-a' && cache;
-      const get = scope.get;
-      scope.get = (key, id) => (key === 'orders' && id === 'side-a' ? order : get(key, id));
-      modules.CKur = { exports: { chatGptConversationQueryById$: 'query' } };
-      modules.zbjM = { exports: { B: 'orders' } };
-      modules.sQ4r = {
-        exports: { Y: (get, id) => get === scope.get && id === 'side-a' && 'work' },
-      };
-      modules.oUDT = {
-        exports: {
-          hd: (data, options) =>
-            data === cache && options.streamingOrders === order && options.modelLookup === 'work'
-              ? turns
-              : null,
-        },
-      };
-    });
-    await clickReply(page, 'parent');
-    await settle(page);
-    const r = await result(page);
-    assert.equal(r.text, 'parent draft');
-    assert.ok(r.parentQuote.includes('selected question'));
-    assert.ok(!r.parentQuote.includes('excluded question'));
-    noSend(r);
-  } finally {
-    await page.close();
-  }
-});
+for (const dedicatedPanel of [false, true])
+  test(`cloud cutoff uses the ${dedicatedPanel ? 'dedicated' : 'unified'} host model lookup and streaming order for cached history`, async () => {
+    const page = await fixture({ cloud: true, unifiedPanels: !dedicatedPanel, dedicatedPanel });
+    try {
+      await replies(page);
+      await page.evaluate(() => {
+        const scope = window.native.nativeScope(document.querySelector('[role=tabpanel]'));
+        const turns = window.cloudTurns;
+        window.cloudTurns = null;
+        const cache = {};
+        const order = {};
+        const modules = window.runtime.c;
+        scope.query.getData = (key, id) => key === 'query' && id === 'side-a' && cache;
+        const get = scope.get;
+        scope.get = (key, id) => (key === 'orders' && id === 'side-a' ? order : get(key, id));
+        modules[modules.ZU27 ? 'pio6' : 'CKur'] = {
+          exports: { chatGptConversationQueryById$: 'query' },
+        };
+        modules.zbjM = { exports: { B: 'orders' } };
+        modules.sQ4r = {
+          exports: { Y: (get, id) => get === scope.get && id === 'side-a' && 'work' },
+        };
+        modules[modules.ZU27 ? 'hOMU' : 'oUDT'] = {
+          exports: {
+            hd: (data, options) =>
+              data === cache && options.streamingOrders === order && options.modelLookup === 'work'
+                ? turns
+                : null,
+          },
+        };
+      });
+      await clickReply(page, 'parent');
+      await settle(page);
+      const r = await result(page);
+      assert.equal(r.text, 'parent draft');
+      assert.ok(r.parentQuote.includes('selected question'));
+      assert.ok(!r.parentQuote.includes('excluded question'));
+      noSend(r);
+    } finally {
+      await page.close();
+    }
+  });
 
 test('native reply controls align beside Outline, use distinct icons and disappear outside the side chat', async () => {
   const page = await fixture({ locale: 'en' });

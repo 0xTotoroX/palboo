@@ -1,5 +1,5 @@
 /* [INPUT]: Real window menu, layout controller and isolated synthetic feature nodes.
- * [OUTPUT]: Preset switching preserves DOM/drafts/scroll; aligned settings fields, menu keyboard, save failure and pin interactions remain usable.
+ * [OUTPUT]: Preset switching preserves DOM/drafts/scroll, overlay header geometry, clipped and zoomed menu hits, keyboard, save failure and pin interactions.
  * [POS]: Browser regression without host data, screenshots or native permissions.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -31,6 +31,13 @@ window.state={mainPlacement:placement,layoutPresetsRevision:1,layouts:{[placemen
 window.requests=[];window.pins=[];window.pinned=true;window.rejectSave=false;
 const items=state.features.map(entry=>{const node=document.createElement('div');node.style.cssText='height:100%;min-height:0';const shadow=node.attachShadow({mode:'open'});shadow.innerHTML='<div data-scroll style="height:100%;overflow:auto"><input aria-label="'+entry.id+'草稿" value="未保存内容"><div style="height:900px">Synthetic content</div></div>';return {...entry,node,active:true}});
 window.originalNodes=items.map(item=>item.node);
+window.installToolbarActions=()=>{
+  for(const item of items){
+    const headerActions=document.createElement('span');
+    headerActions.innerHTML='<button data-refresh></button><button data-search></button>';
+    item.mount={headerActions};
+  }
+};
 const composition=installFeatureLayout(root,{inlineMenu:placement!=='desktop',save:async(surface,next)=>{state.layouts[surface]=next},error:e=>{throw e}});
 const refresh=async()=>{composition.update(items,placement,state.layouts[placement],null,'next',1);menu.update(state,pinned)};
 const request=async input=>{
@@ -43,7 +50,7 @@ const request=async input=>{
  }
  return state;
 };
-const menu=installWindowMenu(root.querySelector('.csw-workbench-controls'),{request,...(placement==='desktop'?{lease:'test',pin:async value=>{pinned=value;pins.push(value)}}:{}),layout:()=>composition.snapshot(),canUndo:()=>composition.canUndo(),undo:()=>composition.undo(),settings:async()=>{window.settingsOpened=true},refresh,isBusy:()=>false});
+const menu=installWindowMenu(root.querySelector('.csw-workbench-controls'),{request,...(placement==='desktop'?{lease:'test',pin:async value=>{pinned=value;pins.push(value)}}:{}),layout:()=>composition.snapshot(),canUndo:()=>composition.canUndo(),undo:()=>composition.undo(),move:target=>window.moved=target,settings:async section=>{window.settingsOpened=true;window.section=section??'general'},refresh,isBusy:()=>false});
 window.refresh=refresh;window.switchSurface=surface=>composition.update(items,surface,state.layouts[placement],null,'next',1);refresh();
 `,
         loader: 'js',
@@ -62,6 +69,177 @@ window.refresh=refresh;window.switchSurface=surface=>composition.update(items,su
     .getByRole('button', { name: placement === 'desktop' ? '窗口操作' : '工作台菜单', exact: true })
     .waitFor();
 }
+
+test('one workspace menu exposes all three destinations separately from layout and settings', async (t) => {
+  const browser = await getBrowser();
+  for (const placement of ['sidebar', 'overlay', 'desktop']) {
+    const page = await browser.newPage({
+      viewport: { width: 360, height: 420 },
+      reducedMotion: 'reduce',
+    });
+    t.after(() => page.close());
+    await fixture(page, placement);
+    const trigger = page.locator('[data-window-menu]');
+    await trigger.click();
+    const positions = page.getByRole('group', { name: '工作台位置' });
+    const current = positions.locator('[aria-checked="true"]');
+    assert.equal(await current.getAttribute('data-window-placement'), placement);
+    assert.equal(await positions.getByRole('menuitemradio').count(), 3);
+    assert.equal(
+      await positions.locator('[data-window-placement=desktop]').isDisabled(),
+      placement !== 'desktop',
+    );
+    await current.click();
+    assert.equal(await page.evaluate(() => window.moved), undefined);
+    await trigger.click();
+    const target = placement === 'overlay' ? 'sidebar' : 'overlay';
+    await positions.locator('[data-window-placement=' + target + ']').click();
+    assert.equal(await page.evaluate(() => window.moved), target);
+    await trigger.click();
+    await page.getByRole('menuitem', { name: '设置…', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.section), 'general');
+    await trigger.click();
+    await page.getByRole('menuitem', { name: '管理预设…', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.section), 'layout-presets');
+    await page.evaluate(() => {
+      changeLocale('en');
+      return refresh();
+    });
+    await trigger.click();
+    assert.equal(
+      await page
+        .getByRole('group', { name: 'Workspace position' })
+        .getByRole('menuitemradio')
+        .count(),
+      3,
+    );
+    await page.keyboard.press('Escape');
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+    assert.deepEqual(await page.evaluate(() => window.requests), []);
+  }
+});
+
+test('the menu and preset form can be clicked beyond a clipped 240px sidebar', async (t) => {
+  const page = await (await getBrowser()).newPage({ viewport: { width: 900, height: 620 } });
+  t.after(() => page.close());
+  await fixture(page, 'sidebar');
+  await page.locator('#root').evaluate((root) => {
+    root.style.cssText +=
+      ';inset:16px 0 auto auto;width:240px;height:450px;overflow:hidden;contain:paint;zoom:1.2';
+  });
+  const trigger = page.locator('[data-window-menu]');
+  const panel = page.locator('.csw-window-menu-panel:popover-open');
+  const check = async () => {
+    await page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+    );
+    assert.equal(await panel.count(), 1);
+    return panel.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      const frame = node.closest('.csw-workbench').getBoundingClientRect();
+      const button = node
+        .closest('.csw-window-menu')
+        .querySelector('[data-window-menu]')
+        .getBoundingClientRect();
+      return {
+        outside: frame.left - box.left,
+        width: box.width,
+        alignment: box.right - button.right,
+        visible:
+          box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight,
+        hit: node.contains(document.elementFromPoint(box.left + 4, box.top + 40)),
+        scroll: [node.scrollWidth - node.clientWidth, node.scrollHeight - node.clientHeight],
+      };
+    });
+  };
+  await trigger.click();
+  const opened = await check();
+  assert.ok(opened.visible && opened.hit && opened.outside > 15);
+  assert.ok(Math.abs(opened.width - 288) < 1 && Math.abs(opened.alignment) < 1);
+  await page.setViewportSize({ width: 650, height: 350 });
+  const short = await check();
+  assert.ok(short.visible && short.hit && short.scroll[1] > 0 && short.scroll[0] === 0);
+  await page.keyboard.press('End');
+  assert.ok(
+    await panel
+      .locator('[data-workbench-settings]')
+      .evaluate((el) => el === document.activeElement),
+  );
+  await panel.locator('[data-save-preset]').click();
+  const saving = await check();
+  assert.ok(saving.visible && saving.hit && saving.outside > 15 && Math.abs(saving.alignment) < 1);
+  const input = page.getByLabel('预设名称', { exact: true });
+  await input.fill('窄栏草稿');
+  await page.setViewportSize({ width: 262, height: 350 });
+  const narrow = await check();
+  assert.ok(narrow.visible && narrow.hit && narrow.scroll[0] === 0);
+  assert.equal(await input.inputValue(), '窄栏草稿');
+  await page.keyboard.press('Escape');
+  assert.equal(await panel.count(), 0);
+  assert.ok(await trigger.evaluate((el) => el === document.activeElement));
+  await page.setViewportSize({ width: 900, height: 620 });
+  await trigger.click();
+  const option = panel.locator('[data-window-placement="overlay"]');
+  assert.ok((await option.boundingBox()).x + 3 < (await page.locator('#root').boundingBox()).x);
+  await option.click({ position: { x: 3, y: 16 } });
+  await page.waitForFunction(() => window.moved === 'overlay');
+  await trigger.click();
+  await page.mouse.click(50, 50);
+  assert.equal(await panel.count(), 0);
+  assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+});
+
+test('only the overlay insets the whole toolbar and reuses the top content gap', async (t) => {
+  const page = await (await getBrowser()).newPage({ viewport: { width: 664, height: 744 } });
+  t.after(() => page.close());
+  const ids = ['sites', 'outline', 'model', 'bots', 'next', 'board', 'git-history'];
+  await fixture(page, 'overlay', ids);
+  await page.evaluate(async (ids) => {
+    installToolbarActions();
+    state.layouts.overlay = { axis: 'vertical', groups: [{ ids, active: 'board', weight: 1 }] };
+    await refresh();
+  }, ids);
+  const geometry = (placement) =>
+    page.evaluate(async (placement) => {
+      switchSurface(placement);
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const root = document.querySelector('.csw-workbench');
+      const frame = root.getBoundingClientRect();
+      function box(selector) {
+        const b = root.querySelector(selector).getBoundingClientRect();
+        return [b.left - frame.left, b.top - frame.top, b.width, b.height];
+      }
+      // An ordinary content area uses this inset across a shadow boundary.
+      const inner = originalNodes[0].shadowRoot.firstElementChild;
+      inner.style.paddingTop = 'var(--csw-feature-body-top,12px)';
+      const contentTop =
+        box('.csw-feature-content')[1] + parseFloat(getComputedStyle(inner).paddingTop);
+      return {
+        hit: box('[data-pane-tab]'),
+        icon: box('[data-pane-tab] svg'),
+        menu: box('[data-window-menu]'),
+        refresh: box('.csw-feature-header-actions > span:not([hidden]) [data-refresh]'),
+        header: box('.csw-feature-pane-head'),
+        contentTop,
+      };
+    }, placement);
+  const overlay = await geometry('overlay');
+  assert.deepEqual(overlay.hit, [16, 16, 28, 28]);
+  assert.deepEqual(overlay.icon, [21, 21, 18, 18]);
+  assert.deepEqual(overlay.menu, [596, 16, 28, 28]);
+  assert.equal(overlay.refresh[1], overlay.menu[1]);
+  const side = await geometry('sidebar');
+  assert.deepEqual(side.hit, [16, 4, 28, 28]);
+  assert.equal(side.menu[1], 4);
+  assert.equal(overlay.contentTop, side.contentTop);
+  assert.equal(overlay.contentTop, 48);
+  await page.setViewportSize({ width: 344, height: 444 });
+  const narrow = await geometry('overlay');
+  assert.ok(narrow.header[3] > 36, 'tabs wrap on a narrow overlay');
+  assert.equal(narrow.menu[1] + 14, narrow.header[1] + narrow.header[3] / 2);
+  assert.equal(narrow.refresh[1], narrow.menu[1]);
+  assert.equal(narrow.hit[1], (await geometry('sidebar')).hit[1] + 12);
+});
 
 test('desktop presets preserve mounted drafts and reading through hide, restore and surface changes', async () => {
   const browser = await getBrowser();
@@ -378,7 +556,7 @@ test('manual merges keep the existing tab strip direction through save, reload a
       page.setDefaultTimeout(4000);
       const members = verticalTabs
         ? ['sites', 'git-history', 'outline']
-        : ['task-progress', 'sites', 'git-history', 'outline'];
+        : ['terms', 'sites', 'git-history', 'outline'];
       const visible = [...members, 'board', ...(extraPane ? ['bots'] : [])];
       const before = {
         axis,
@@ -607,6 +785,8 @@ test('standalone rows still fold when their vertical stack includes a split', as
       (await page.locator('.csw-feature-panes > .csw-feature-split').boundingBox()).height >= 180,
     );
     await page.locator('[data-pane-tab="prompts"]').click();
+    // Single-click activation waits for the double-click window even with reduced motion.
+    await page.locator('section[data-pane="prompts"][data-compact="false"]').waitFor();
     assert.equal(await pane.getAttribute('data-compact'), 'false');
     await page.locator('[data-layout-saving="true"]').waitFor({ state: 'detached' });
     await page.evaluate(() => {

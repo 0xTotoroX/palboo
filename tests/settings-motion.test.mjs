@@ -24,6 +24,7 @@ test(
           contents: `
 import React,{useEffect,useState} from 'react';import{createRoot}from'react-dom/client';
 import{SettingsPreview}from'./ui/settings/settings-preview';
+import{NextSettings}from'./ui/settings/next-settings';
 import{SettingsForm}from'./ui/settings/settings-controls';
 import{ModelSettings}from'./ui/settings/model-settings';
 import{ModelOrganization}from'./ui/settings/model-organization';
@@ -38,7 +39,7 @@ return <div className="settings-app" ref={ref}>
 {Object.entries(scenes).map(([id,name])=><button key={id} onClick={()=>setPage(id)}>{name}</button>)}
 </div>
 <div style={{width:430}}><SettingsPreview page={page} form={editor.form} dirty={editor.dirty} tasks={null} model={null} view={null} live={true}/></div>
-<SettingsForm editor={editor} notify={setNotice} active><ModelSettings editor={editor} simple={false}/></SettingsForm><div role="alert">{notice===editor.saveError?'':notice}</div>
+<SettingsForm editor={editor} notify={setNotice} active><NextSettings editor={editor}><ModelSettings editor={editor} feature="next"/></NextSettings></SettingsForm><div role="alert">{notice===editor.saveError?'':notice}</div>
 <ModelOrganization state={{preferences:{enabled:true,pinned:[],presets:[],groups:[]},snapshot:{models:[]}}} busy={false} save={async()=>true} refresh={async()=>{const r=await fetch('/refresh');return r.ok}}/>
 </div>};createRoot(document.getElementById('root')).render(<App/>);`,
         },
@@ -248,7 +249,7 @@ return <div className="settings-app" ref={ref}>
       assert.match(iconDurations, /0.16s/);
       status = 500;
       await testButton.click();
-      await page.getByText('请检查 API 地址和模型名称，再测试连接。').waitFor();
+      await page.getByText('合成请求失败', { exact: true }).waitFor();
       assert.equal(
         await testButton.locator('[data-action-state]').getAttribute('data-action-state'),
         'idle',
@@ -261,18 +262,8 @@ return <div className="settings-app" ref={ref}>
         await testButton.locator('[data-action-state]').getAttribute('data-action-state'),
         'idle',
       );
-      const arrow = page.getByRole('button', { name: '选择模型', exact: true });
-      const arrowWidth = (await arrow.boundingBox()).width;
-      release = holdResponse();
-      await arrow.click();
-      await arrow.locator('[data-action-state="pending"]').waitFor();
-      release();
-      await arrow.locator('[data-action-state="success"]').waitFor();
-      assert.equal((await arrow.boundingBox()).width, arrowWidth);
-      await page.getByRole('combobox', { name: '模型名称', exact: true }).press('Escape');
-      const input = page.getByRole('combobox', { name: '模型名称', exact: true });
-      await input.fill('new-model');
-      await input.press('Escape');
+      const input = page.locator('#max-items');
+      await input.fill('5');
       const save = page.getByRole('button', { name: '保存设置', exact: true });
       const saveWidth = (await save.boundingBox()).width;
       release = holdResponse();
@@ -282,13 +273,12 @@ return <div className="settings-app" ref={ref}>
       release();
       await save.locator('[data-action-state="success"]').waitFor();
       assert.equal((await save.boundingBox()).width, saveWidth);
-      assert.equal(settings.model, 'new-model');
-      await input.fill('retry-model');
-      await input.press('Escape');
+      assert.equal(settings.maxItems, 5);
+      await input.fill('6');
       status = 500;
       await save.click();
       await page.getByRole('alert').getByText('合成请求失败', { exact: true }).waitFor();
-      assert.equal(await input.inputValue(), 'retry-model');
+      assert.equal(await input.inputValue(), '6');
       assert.equal(
         await save.locator('[data-action-state]').getAttribute('data-action-state'),
         'idle',
@@ -327,8 +317,7 @@ return <div className="settings-app" ref={ref}>
       status = 200;
       generation = true;
       release = holdResponse();
-      await input.fill(settings.model);
-      await input.press('Escape');
+      await input.fill(String(settings.timeoutMs / 1000));
       await testButton.click();
       await pending.waitFor();
       assert.equal(

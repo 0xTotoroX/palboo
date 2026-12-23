@@ -627,6 +627,9 @@ test('malformed, repeating, incomplete or oversized history fails without trunca
       await settled(page);
       assert.equal(await mainText(page), 'parent draft');
       assert.equal(await page.locator('aside').isVisible(), true);
+      assert.equal(await page.evaluate(() => window.outstandingReads), 0);
+      if (mode === 'oversized')
+        assert.match(await page.locator('[role=alert]').innerText(), /过长/);
       assert.equal(await page.evaluate(() => window.composerActionBusy()), false);
     } finally {
       await page.close();

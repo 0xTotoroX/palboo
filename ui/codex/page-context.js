@@ -6,8 +6,9 @@
  */
 export const TAB = '[data-app-shell-tab-panel-controller],[role="tabpanel"][data-tab-id]';
 export const RIGHT_PANEL = '[data-app-shell-focus-area="right-panel"]';
+export const DOTS_SURFACE = '.messaging-root.messaging-embedded';
 export const MAIN_CONTENT =
-  '[data-app-shell-main-content-layout],main[data-app-shell-active-page="true"]';
+  '[data-app-shell-main-pane="true"],[data-app-shell-main-content-layout],main[data-app-shell-active-page="true"]';
 const MAIN = `.app-shell-main-content-frame,[class*="_MainContentFrame_"],${MAIN_CONTENT},${TAB}`;
 const CHAT = 'section[role="dialog"][class*="floatingSurface"]';
 export const CHAT_BOUNDARY = `[role="dialog"],dialog,${TAB}`;
@@ -192,11 +193,7 @@ function chatParts(scope) {
   if (threads.length > 1 || editors.length !== 1) return null;
   const [editor] = editors;
   const thread = threads[0] || null;
-  const kind = editor.closest('.messaging-root.messaging-embedded')
-    ? 'dots'
-    : thread
-      ? 'chat'
-      : 'new-chat';
+  const kind = editor.closest(DOTS_SURFACE) ? 'dots' : thread ? 'chat' : 'new-chat';
   return { thread, editor, kind };
 }
 
@@ -244,6 +241,13 @@ export function foregroundSurface() {
 
 export function contentKind(content) {
   return chatParts(content)?.kind || null;
+}
+
+// An empty Dots view keeps its container when the host remounts the composer.
+export function emptyMainChatSource() {
+  const parts = chatParts(document);
+  if (!parts || parts.thread) return null;
+  return parts.editor.closest(DOTS_SURFACE) || parts.editor;
 }
 
 export function hostPageKind(foreground = foregroundSurface()) {

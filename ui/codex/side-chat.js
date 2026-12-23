@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 右侧侧聊面板、回答操作行、受限宿主适配、共用草稿操作与侧聊消息，以及已同步的宿主设置。
- * [OUTPUT]: 回答行双操作、原聊天接力、新聊天逐条记录，以及写入前失败的安全重试。
+ * [OUTPUT]: 回答行双操作、原聊天接力、新聊天逐条记录，以及写入前失败的分项提示和安全重试。
  * [POS]: 不发送或调用模型；协调独立主聊天、保留草稿的接力及失败内存恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -68,11 +68,10 @@ function failureMessage(operation, error, canCopy, reason = null) {
   if (reason && canCopy) return reason;
   if (canCopy) return '交接未写入。请复制交接文本，确认目标聊天后粘贴。';
   if (error?.message === tr(unreadableParent)) return '请确认原主聊天的输入框可用，再重试。';
-  if (
-    error?.message === tr('侧边聊天内容过长，未截断或关闭原聊天。') ||
-    error?.message === tr('当前宿主不支持此侧聊操作。')
-  )
-    return '这段侧聊无法自动交接。请手动复制所需内容。';
+  if (error?.message === tr('侧边聊天内容过长，未截断或关闭原聊天。'))
+    return '交接内容过长。请选择更早的回答，或手动复制所需内容。';
+  if (error?.message === tr('当前宿主不支持此侧聊操作。'))
+    return 'Palboo 无法在当前 ChatGPT 中完成交接。请手动复制所需内容。';
   return retryFromReply;
 }
 const touches = (nodes, selector) =>

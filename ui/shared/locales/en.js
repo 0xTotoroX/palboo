@@ -1,4 +1,4 @@
-/* [INPUT]: Chinese interface keys, including side-chat snapshot/card labels.
+/* [INPUT]: Chinese interface keys, including board freshness and side-chat snapshot/card labels.
  * [OUTPUT]: English product copy; user-authored content is not translated.
  * [POS]: Shared interface dictionary consumed by shared/i18n.js.
  * [PROTOCOL]: Keep ui/shared/AGENTS.md in sync. */
@@ -63,8 +63,10 @@ export default {
     'Return to the original side chat and try the transfer from a completed reply.',
   '请确认原主聊天的输入框可用，再重试。':
     'Check that the original chat’s composer is available, then try again.',
-  '这段侧聊无法自动交接。请手动复制所需内容。':
-    'This side chat cannot transfer automatically. Copy the text you need manually.',
+  '交接内容过长。请选择更早的回答，或手动复制所需内容。':
+    'The transfer is too long. Choose an earlier reply or copy the text you need manually.',
+  'Palboo 无法在当前 ChatGPT 中完成交接。请手动复制所需内容。':
+    'Palboo cannot complete the transfer in this version of ChatGPT. Copy the text you need manually.',
   '独立聊天已打开。请核对新聊天的正文和草稿。':
     'The independent chat is open. Check its messages and draft.',
   '独立聊天已创建。请在 ChatGPT 的聊天列表中打开并核对。':
@@ -140,6 +142,10 @@ export default {
     'This list is read-only. Check its permissions in Apple Reminders.',
   '无法读取本机待办。请确认 Palboo 正在运行，再打开清单。':
     'Could not load local tasks. Make sure Palboo is running, then reopen the task list.',
+  '本机清单未能刷新。上次确认于 {{time}}，Apple 同步状态待核对。':
+    'Could not refresh local tasks. Last verified at {{time}}. Apple sync is unverified.',
+  '本机清单未能刷新。上次确认于 {{time}}。':
+    'Could not refresh local tasks. Last verified at {{time}}.',
   '无法打开本机待办。请到备份与恢复检查可用备份。':
     'Could not open local tasks. Check for a backup in Backup & restore.',
   '有待办的 Apple 列表不可用，请在清单中核对。':
@@ -336,7 +342,6 @@ export default {
     'Feature windows will reload. Save their edits first; Codex will keep running.',
   '配置已恢复，Palboo 已重新就绪。': 'Settings restored. Palboo is ready.',
   备份与恢复: 'Backup & restore',
-  'API 协议无效': 'Invalid API protocol',
   'Palboo 将重新载入配置，Codex 保持运行。':
     'Palboo will reload its settings. Codex will keep running.',
   '{{count}} 项变化': '{{count}} changes',
@@ -354,11 +359,10 @@ export default {
   任务标识重复或为空: 'Task IDs are empty or duplicated',
   任务清单设置: 'Task list settings',
   关闭提示: 'Dismiss notification',
-  功能与模型服务: 'Features & model service',
+  功能设置: 'Feature settings',
   '加密后的备份超过 128 MB，请取消包含个人数据后重试':
     'The encrypted backup exceeds 128 MB. Retry without personal data.',
   加密备份损坏: 'The encrypted backup is damaged',
-  '包含 API 密钥': 'Include API keys',
   包含任务与术语数据: 'Include tasks & terminology data',
   '包含密钥时，请设置至少 10 个字符的备份密码':
     'Set a backup password of at least 10 characters to include API keys',
@@ -437,7 +441,6 @@ export default {
   来源和目标不能相同: 'Source and destination must be different',
   '来源版本较新，请先更新当前 Palboo': 'The source is newer. Update the current Palboo first.',
   模型分组与预设: 'Model groups & presets',
-  模型来源无效: 'Invalid model provider',
   '正在导出…': 'Exporting…',
   '正在恢复配置，请等待本地服务重新就绪':
     'Restoring settings. Wait for the local service to be ready.',
@@ -564,6 +567,9 @@ export default {
   笔记路径: 'Note path',
   清除搜索: 'Clear search',
   全部折叠: 'Collapse all',
+  全部展开: 'Expand all',
+  '展开群组：{{title}}': 'Expand group: {{title}}',
+  '收起群组：{{title}}': 'Collapse group: {{title}}',
   定位当前笔记: 'Reveal current note',
   '属性无法解析，显示原文': 'Unable to parse properties; showing source',
   复制代码: 'Copy code',
@@ -653,6 +659,15 @@ export default {
   全部标签在顶部: 'All tabs at top',
   全部标签在左侧: 'All tabs on left',
   内置预设: 'Built-in presets',
+  工作台位置: 'Workspace position',
+  内部悬浮: 'In-app overlay',
+  独立窗口: 'Desktop window',
+  '设置…': 'Settings…',
+  '工作台状态已变化，请重新打开菜单。': 'The workspace changed. Reopen the menu.',
+  '工作台正在切换，请稍后重试。': 'The workspace is moving. Try again shortly.',
+  '工作台尚未就绪。': 'The workspace is not ready.',
+  '请先在设置中启用工作台功能。': 'Enable a workspace feature in Settings first.',
+  '请先打开聊天页面。': 'Open a chat first.',
   系统预设: 'System presets',
   自定义预设: 'Custom presets',
   顶部标签: 'Top tabs',
@@ -762,8 +777,8 @@ export default {
   '服务暂时没有响应，请检查 Palboo 是否正在运行。':
     'The service is not responding. Check that Palboo is running.',
   '文件上传失败，请检查文件大小和连接。': 'Upload failed. Check the file size and connection.',
-  '尚未连接 Palboo。请右键点击左栏的 Palboo 图标，重新打开设置。':
-    'Palboo is disconnected. Right-click the Palboo icon in the sidebar to reopen settings.',
+  '尚未连接 Palboo。请从 macOS 状态栏的 Palboo 菜单重新打开设置。':
+    'Palboo is disconnected. Reopen Settings from the Palboo menu in the macOS menu bar.',
   '请重新打开「布局与位置」。': 'Reopen Layout & position.',
   服务连接暂时中断: 'Service connection interrupted',
   本地服务已停止: 'The local service has stopped',
@@ -883,7 +898,6 @@ export default {
   恢复上一版本: 'Restore previous version',
   可选建议: 'Suggestions',
   '正在读取模型…': 'Loading models…',
-  '没有匹配的模型，可直接输入模型 ID。': 'No matching models. You can enter a model ID directly.',
   '已连接 Codex': 'Connected to Codex',
   桌面连接: 'Desktop connection',
   本地聊天: 'Local chats',
@@ -1113,19 +1127,11 @@ export default {
   方向来源: 'Direction source',
   自动探索: 'Explore',
   我来选择: 'Choose directions',
-  '智能挑选（实验）': 'Smart selection (experimental)',
   最多建议数量: 'Maximum suggestions',
   已选方向: 'Selected directions',
   '方向 {{value1}}：{{value2}}': 'Direction {{value1}}: {{value2}}',
   '移除方向位置 {{value1}}': 'Remove selected direction {{value1}}',
   '请选择至少一个方向后再生成。': 'Choose at least one direction before generating.',
-  智能挑选服务: 'Smart selection service',
-  '我同意将最近一问一答发送到下方 Jev 判断服务。它使用独立密钥和额度；切回其他模式后不再请求。':
-    'I agree to send the latest question and answer to the Jev service below. It uses separate credentials and usage limits; other modes do not call it.',
-  'Jev 请求地址': 'Jev endpoint',
-  'Jev 模型': 'Jev model',
-  '尚未连接：可保存密钥，或在后台环境设置 TYPESAFE_API_KEY。':
-    'Not connected. Save a key here or set TYPESAFE_API_KEY in the backend environment.',
   侧栏: 'Sidebar',
   页面浮层: 'Page overlay',
   桌面窗口: 'Desktop window',
@@ -1229,26 +1235,7 @@ export default {
     'Model settings changed in another window and have been reloaded. Review them before saving.',
   模型切换设置: 'Model switching settings',
   模型切换: 'Model switching',
-  'Jev API 密钥': 'Jev API key',
   'API 密钥': 'API key',
-  '当前使用后台环境变量中的密钥；此处填写仅作为备用。':
-    'The backend environment key takes precedence. A key entered here is a fallback.',
-  密钥已配置: 'Key configured',
-  '更换 Jev 密钥': 'Change Jev key',
-  更换密钥: 'Change key',
-  '输入新密钥，留空保留原密钥': 'Enter a new key, or leave blank to keep the existing key',
-  '输入 API 密钥': 'Enter API key',
-  隐藏新密钥: 'Hide new key',
-  显示新密钥: 'Show new key',
-  取消更换: 'Cancel change',
-  '删除已保存的 Jev 密钥？': 'Delete the saved Jev key?',
-  '删除已保存的 API 密钥？': 'Delete the saved API key?',
-  '请先保存或取消新密钥，再删除已保存的密钥。':
-    'Save or cancel the new key before deleting the saved key.',
-  '删除后可能无法{{value1}}，需要重新填写密钥。此操作不会修改环境变量。':
-    'Deleting the key may prevent {{value1}} until you enter another key. Environment variables will not change.',
-  '删除已保存的 Jev 密钥': 'Delete saved Jev key',
-  删除已保存的密钥: 'Delete saved key',
   模型分组: 'Model groups',
   显示的思考等级: 'Visible reasoning levels',
   '请在「模型切换」设置中勾选这些模型支持的思考等级。':
@@ -1304,43 +1291,43 @@ export default {
   恢复自动: 'Restore automatic',
   '示例模型 {{id}}': 'Example model {{id}}',
   模型切换预览: 'Model switching preview',
-  '当前登录未返回候选，可留空沿用当前模型，或直接输入模型 ID。':
-    'No models returned for this login. Leave blank to use the current model, or enter an ID.',
-  '服务未返回模型列表，可直接输入模型 ID。':
-    'The service returned no model list. Enter a model ID directly.',
-  '模型列表暂不可用，请直接输入模型 ID。':
-    'The model list is unavailable. Enter the model ID directly.',
   '请检查模型额度，稍后再测试。': 'Check your model quota and test again later.',
   '请安装 Codex CLI 后再测试。': 'Install the Codex CLI, then test again.',
-  '请换用当前账号可用的模型，或选择「指定 API」。':
-    'Choose a model available to your account or select Custom API.',
   '请检查 Codex 登录状态和模型名称，再测试连接。':
     'Check your Codex sign-in and model name, then test again.',
   '请检查 API 密钥和模型访问权限，再测试连接。':
     'Check your API key and model access, then test again.',
-  '请检查 API 地址和模型名称，再测试连接。': 'Check your API URL and model name, then test again.',
   '配置已更改，请重新测试。': 'Configuration changed. Run the test again.',
   '测试未完成，请重新验证模型连接。': 'The test did not finish. Test the model connection again.',
   '连接成功 · {{duration}} 秒': 'Connected · {{duration}} s',
   '{{value1}}：{{value2}}': '{{value1}}: {{value2}}',
+  模型: 'Model',
+  辅助生成模型: 'Auxiliary model',
+  '请选择 Codex 模型': 'Choose a Codex model',
+  '跟随当前 Codex 会话': 'Follow current Codex chat',
+  '读取 Codex 模型目录': 'Load Codex models',
+  '旧自定义 API 已停用。请在此功能的设置中明确选择 Codex 模型。':
+    'The legacy API is disabled. Select a Codex model in this feature’s settings.',
+  '暂未读取到 Codex 模型目录。': 'Could not load the Codex model catalog.',
+  未知的模型测试功能: 'Unknown feature for this connection test.',
+  '无法确认来源会话的当前 Codex 模型。请打开对应 Codex 聊天或在此功能的设置中选择菜单模型。':
+    'The source Codex model could not be confirmed. Open its Codex chat or choose a menu model in this feature’s settings.',
+  设置字段无效或已停用: 'This settings field is invalid or retired.',
+  '已选模型不在当前 Codex 模型菜单中，请重新选择':
+    'The selected model is unavailable in the current Codex menu. Choose another model.',
+  '该模型不在当前 Codex 模型菜单中': 'This model is unavailable in the current Codex menu.',
   模型服务: 'Model service',
-  '当前进程环境变量优先：': 'Environment overrides: ',
   '。修改对应字段后需去掉环境覆盖并重启。':
     '. Remove the override and restart for changes to those fields to take effect.',
   模型来源: 'Model source',
   '现有 Codex 登录': 'Existing Codex login',
-  '指定 API': 'Custom API',
-  'API 协议': 'API protocol',
   自动识别: 'Auto-detect',
-  'API 地址': 'API endpoint',
   模型名称: 'Model name',
   沿用当前模型: 'Use current model',
   '模型 ID': 'Model ID',
   选择模型: 'Choose model',
   无法确认当前聊天的模型菜单: 'Could not identify this chat’s model menu.',
   '模型切换结果尚未确认，请刷新核对': 'The model change is unconfirmed. Refresh to check.',
-  '请先保存连接配置，再读取模型列表；也可直接输入模型 ID。':
-    'Save the connection settings before loading models, or enter a model ID directly.',
   等待配置: 'Awaiting configuration',
   '正在测试…': 'Testing…',
   保存并测试: 'Save and test',
@@ -1353,7 +1340,6 @@ export default {
   ' 秒': ' s',
   高级设置: 'Advanced settings',
   连接与密钥: 'Connection & credentials',
-  '密钥环境变量名（可选）': 'Key environment variable (optional)',
   '填变量名，不是密钥。后台读到非空值时优先使用；直接填写 API 密钥可留空。':
     'Enter the variable name, not the key. A non-empty backend value takes precedence. Leave blank if entering the API key directly.',
   输入上下文: 'Input context',
@@ -1362,7 +1348,6 @@ export default {
   '最近一次聊天（完整）': 'Latest exchange (complete)',
   自定义字符上限: 'Custom character limit',
   输入字符上限: 'Input character limit',
-  '输出 token 上限': 'Output token limit',
   '请求超时（秒）': 'Request timeout (seconds)',
   显示与操作: 'Display & actions',
   常用提示词: 'Saved prompts',
@@ -1511,7 +1496,6 @@ export default {
   点击: 'Click',
   方向: 'Directions',
   自选方向: 'Selected directions',
-  智能挑选: 'Smart selection',
   数量: 'Count',
   '最多 ': 'Up to ',
   看板配置: 'Board settings',
@@ -1528,6 +1512,7 @@ export default {
     'Double-click for Ultra Fast. Right-click or press Down to choose a speed.',
   右键或向下键选择速度: 'Right-click or press Down to choose a speed.',
   切换后使用标准速度: 'This choice will switch to Standard speed.',
+  持续模式: 'Persistent mode',
   '请打开带有模型菜单的聊天。': 'Open a chat with a model menu.',
   '无法连接 Codex。请在「设置 → 系统 → Codex 连接」查看状态。':
     'Check the connection in Settings → System → Codex Connection.',
@@ -1634,7 +1619,6 @@ export default {
   'Grok Bot BDK 机器人 名单 同步': 'Grok Bot BDK bots roster sync',
   'prompt 优化 改写 增强 开关': 'prompt enhancement rewrite improve switch',
   'API key 密钥': 'API key credentials',
-  'URL API 地址 接口': 'URL API endpoint address',
   '启动 重启 强制 询问': 'launch restart force ask',
   词库管理: 'Glossary management',
   '词库管理 导入 导出': 'glossary management import export',
@@ -1730,16 +1714,38 @@ export default {
   未分组: 'Ungrouped',
   切换群组: 'Switch group',
   '请处理「{{title}}」中的待办。': 'Please handle the tasks under “{{title}}”.',
+  '请处理以下待办。': 'Please handle the following tasks.',
   全部提醒事项列表: 'All Reminders lists',
   默认列表: 'Default list',
   提醒事项列表只读: 'This Reminders list is read-only',
-  '管理 Apple 列表与分区': 'Manage Apple lists and sections',
+  '管理 Apple 群组、列表与分区': 'Manage Apple groups, lists and sections',
+  群组名称: 'Group name',
+  新建群组: 'New group',
+  群组已移走或删除: 'The group was moved or deleted',
+  '从 Apple 和 Palboo 删除空群组「{{value1}}」？':
+    'Delete the empty group “{{value1}}” from Apple and Palboo?',
   选择管理的列表: 'List to manage',
   新建列表: 'New list',
+  '新建列表：{{title}}': 'New list in {{title}}',
+  '待办已保存，分区待核对': 'Task saved. Check its section.',
+  保留当前位置: 'Keep current location',
+  '原分区已移走、已删除或不可写': 'The section has moved, was deleted, or is read-only.',
+  分区编辑暂不可用: 'Section editing is currently unavailable.',
   所属群组: 'Group',
   与当前列表同组: 'Same group as current list',
   账户顶层: 'Account root',
+  转为分区: 'Make section',
+  转为待办: 'Make task',
+  返回上一级: 'Back one level',
+  大纲路径: 'Outline path',
+  返回总览: 'Back to overview',
+  单击编辑: 'Click to edit',
+  '单击编辑，双击进入': 'Click to edit. Double-click to open.',
+  '单击编辑，双击查看详情': 'Click to edit. Double-click for details.',
+  '展开分区：{{title}}': 'Expand section: {{title}}',
+  '收起分区：{{title}}': 'Collapse section: {{title}}',
   新建分区: 'New section',
+  新建待办: 'New task',
   列表名称: 'List name',
   分区名称: 'Section name',
   '重命名「{{value1}}」': 'Rename “{{value1}}”',
@@ -1860,6 +1866,41 @@ export default {
   重置词库: 'Reset glossary',
   术语处理记录: 'Processing history',
   重试: 'Retry',
+  上移待办: 'Move task up',
+  下移待办: 'Move task down',
+  提升为独立待办: 'Make a top-level task',
+  设为上一项的子任务: 'Make a subtask of the previous task',
+  同步本地父项到提醒事项: 'Sync local parent to Reminders',
+  图片附件: 'Image attachment',
+  '当前待办暂时无法接收图片。': 'This task cannot accept images right now.',
+  '每次最多粘贴 16 张图片，合计不超过 8 MB。': 'Paste up to 16 images totaling 8 MB or less.',
+  '核对当前图片后，继续同步剩余的图片修改？':
+    'Check the current images first. Sync the remaining changes?',
+  '放弃尚未同步的图片修改？已同步的内容会保留。':
+    'Discard pending image changes? Already synced changes will be kept.',
+  '未能确认保存，请保留草稿并核对待办。':
+    'Could not confirm the save. Keep the draft and check the task.',
+  图片待核对: 'Check images',
+  图片待同步: 'Images pending',
+  放弃图片修改: 'Discard image changes',
+  移除待办: 'Remove task',
+  '添加备注…': 'Add a note…',
+  '保存时移除 {{count}} 张图片': 'Images to remove on save: {{count}}',
+  撤销移除: 'Undo removal',
+  '附件已变化，请核对后再保存。': 'Attachments have changed. Review them before saving.',
+  提醒时间: 'Time',
+  清除日期: 'Clear date',
+  清除时间: 'Clear time',
+  '请核对草稿中的图片，有附件未能确认。':
+    'Check the draft. Some image attachments could not be confirmed.',
+  移除图片: 'Remove image',
+  添加图片: 'Add image',
+  '从 Apple 提醒事项中删除这张图片？': 'Remove this image from Apple Reminders?',
+  '部分图片尚不可用，请稍后重试。': 'Some images are not available yet. Try again later.',
+  '请选择不超过 8 MB 的图片。': 'Choose an image up to 8 MB.',
+  '无法读取图片。': 'Unable to read the image.',
+  '图片或层级操作未确认，请刷新核对后重试。':
+    'Could not confirm the image or layout change. Refresh and check before retrying.',
   '移除记录：{{value1}}': 'Remove record: {{value1}}',
   词库筛选: 'Glossary filters',
   只看已掌握: 'Mastered only',
@@ -1942,6 +1983,28 @@ export default {
   '从 Palboo 移除': 'Remove from Palboo',
   '重复 · 只读': 'Recurring · Read only',
   任务详情: 'Task details',
+  '无法移到此处，请核对账户、同步状态和层级。':
+    'Cannot move here. Check the account, sync status and hierarchy.',
+  待办操作: 'Task actions',
+  完成任务: 'Complete task',
+  粘贴: 'Paste',
+  粘贴为子任务: 'Paste as subtask',
+  复制为新待办: 'Duplicate task',
+  剪切: 'Cut',
+  撤销: 'Undo',
+  重做: 'Redo',
+  提升一级: 'Outdent',
+  缩进为子任务: 'Indent as subtask',
+  '撤销新增会同时删除 Apple 提醒事项中的这条待办，确定继续？':
+    'Undoing this addition also deletes the reminder in Apple Reminders. Continue?',
+  '无法访问剪贴板，请在输入框中使用系统复制或粘贴。':
+    'Clipboard unavailable. Use system copy or paste in a text field.',
+  '待办已变化，无法安全撤销或重做。': 'The task changed. Undo or redo is no longer safe.',
+  '待办已变化，请重新剪切。': 'The task changed. Cut it again.',
+  '剪贴板没有可粘贴的文字。': 'The clipboard contains no text.',
+  '移动未确认，请刷新核对原列表和目标列表。': 'Move not confirmed. Refresh and check both lists.',
+  '父任务暂不可修改，请先核对': 'Check the parent task before editing.',
+  '子任务暂不可修改，请先核对': 'Check the subtasks before editing.',
   关闭任务详情: 'Close task details',
   '任务已被移除，请返回清单。草稿已保留。':
     'This task was removed. Return to the task list. Your draft is saved here.',
@@ -2004,6 +2067,7 @@ export default {
   保存模型预设: 'Save model preset',
   重命名模型预设: 'Rename model preset',
   预设名称: 'Preset name',
+  使用当前配置: 'Use current setup',
   所有模型: 'All models',
   关闭所有模型: 'Close all models',
   选择: 'Select',
@@ -2111,6 +2175,7 @@ export default {
   暂无大纲: 'No outline yet',
   查看此回复的大纲: 'View outline for this reply',
   跟随最新回答: 'Follow the latest reply',
+  恢复自动跟随: 'Resume auto-follow',
   复制: 'Copy',
   '作品集第一版要写哪些部分？': 'Which parts should the first portfolio draft cover?',
   先写简介: 'Start with a short intro',
@@ -2227,7 +2292,6 @@ export default {
   更新到: 'Update to',
   安装: 'Install',
   所选来源: 'Selected source',
-  使用智能挑选: 'Use smart selection',
   调用模型: 'Call the model',
   未采到宿主数据: 'No host data sampled',
   '{{count}} 次长任务': '{{count}} long tasks',
@@ -2471,8 +2535,8 @@ export default {
   功能归属已变化: "The feature's window assignment has changed.",
   无法打开设置: 'Could not open settings.',
   已有功能操作正在进行: 'Another feature action is in progress.',
-  '请先双击表情收回旧工作台，再选择独立功能位置；阅读状态会保留':
-    'Double-click the eyes to return the previous workbench, then choose the new feature position. Your reading position will be kept.',
+  '请先在旧工作台按 Alt+Enter 返回聊天，再选择位置。阅读状态会保留。':
+    'Press Alt+Enter in the previous workspace to return to the chat, then choose a position. Your reading position will be kept.',
   该功能不支持此位置: 'This feature does not support that position.',
   当前系统不支持桌面窗口: 'This system does not support desktop windows.',
   请先在设置页开启该功能: 'Enable this feature in settings first.',
@@ -2758,8 +2822,6 @@ export default {
   移到独立窗口: 'Move to desktop',
   悬浮球已关闭: 'Palboo is off',
   仅显示大纲: 'Outline only',
-  尚未配置服务地址或模型: 'Configure a service URL and model',
-  尚未配置密钥: 'Configure an API key',
   模式保存失败: 'Could not save this mode',
   'Bridge 未就绪': 'Bridge is not ready',
   '正在打开设置…': 'Opening settings…',
@@ -3102,12 +3164,12 @@ export default {
   筛选与保护: 'Filters and protection',
   对话操作: 'Conversation actions',
   快切里显示的思考档: 'Reasoning levels in quick switch',
+  '显示持续模式入口 ∞': 'Show Persistent mode ∞',
   '已显示 {{count}} / {{total}}': 'Showing {{count}} / {{total}}',
   至少保留一档: 'Keep at least one level',
   整理模型列表: 'Organize model list',
   仅配置: 'Configure only',
   '仅配置，无总开关': 'Configuration only — no master switch',
-  菜单栏眼睛: 'Menu bar eyes',
   单击: 'Click',
   双击: 'Double-click',
   右键: 'Right-click',
@@ -3128,4 +3190,34 @@ export default {
   收起工作台预览: 'Hide workspace preview',
   显示联动预览: 'Show linked preview',
   收起联动预览: 'Hide linked preview',
+  '跨 Agent 记忆增强': 'Cross-Agent Memory Boost',
+  '无法读取跨 Agent 记忆设置。': 'Could not read cross-agent memory settings.',
+  '未能保存，请检查 Codex 是否已加载跨 Agent 记忆功能，以及全局指令是否可写。':
+    'Could not save. Check that Codex loaded cross-agent memory and can write global instructions.',
+  '请在 Codex 安装或更新 Palboo 插件并启用。':
+    'Install or update the Palboo plugin in Codex and enable it.',
+  '开启后，Palboo 会在本机 Codex 全局指令中加入一条规则。新对话里问起 Antigravity 的历史时，Codex 会优先用 Palboo 插件只读查找。':
+    'Palboo adds a local Codex rule. When you ask about Antigravity history in a new chat, Codex will try the Palboo plugin first for a read-only lookup.',
+  '关闭只移除这条规则。技能仍可单独使用，Palboo 不读取聊天记录。':
+    'Turning this off removes only the rule. The skill remains available independently. Palboo does not read your chats.',
+  '昨天在 Antigravity 里定的发布日是哪天？':
+    'When did we agree to release in Antigravity yesterday?',
+  '定在周五，周四先完成测试。': 'Friday, after testing on Thursday.',
+  'Antigravity · 发布计划': 'Antigravity · Release plan',
+  '周四测完，周五发布。': 'Wrap up testing on Thursday and release on Friday.',
+  'Codex 步骤清单': 'Codex Step Checklist',
+  'Codex 步骤清单演示': 'Codex step checklist demo',
+  整理目标与改动范围: 'Clarify goal and scope',
+  实现修改并补充测试: 'Implement changes and add tests',
+  验证结果并整理说明: 'Verify results and summarize',
+  '第 {{current}} / {{total}} 步': 'Step {{current}} of {{total}}',
+  '已完成 {{total}} / {{total}} 步': 'Completed {{total}} of {{total}}',
+  展开或收起步骤清单: 'Toggle step checklist',
+  '开启后，Palboo 会在本机 Codex 全局指令中加入多步任务规则，新对话生效。关闭时仅移除这段规则并停用步骤清单。':
+    'Palboo adds a multi-step task rule to your local Codex instructions for new chats. Turning this off removes only that rule and disables the checklist.',
+  '多步任务时由 ChatGPT 桌面端原生展示步骤清单，不占用 Palboo 侧栏或独立面板。':
+    'Multi-step tasks display natively in ChatGPT Desktop without taking up a Palboo sidebar or panel.',
+  '无法读取 Codex 步骤清单设置。': 'Could not read the Codex step checklist setting.',
+  '无法确认 Codex 步骤清单设置是否已保存。':
+    'Could not confirm whether the Codex step checklist setting was saved.',
 };

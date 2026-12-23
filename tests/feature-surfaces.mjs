@@ -1,7 +1,8 @@
 /* [INPUT]: Shared workbench fixture and paired host/desktop projections.
- * [OUTPUT]: Outline/board surface and independent task behavior acceptance.
+ * [OUTPUT]: Outline/board surface, non-empty list folding and independent task behavior acceptance.
  * [POS]: Pilot cases; no EventKit access or real chats.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
+import { workspaceAction } from './workbench-actions.mjs';
 import assert from 'node:assert/strict';
 export function featureSurfaceCases({ mode, createPopout, settle, output, bundle }) {
   return [
@@ -31,7 +32,11 @@ export function featureSurfaceCases({ mode, createPopout, settle, output, bundle
               boardEnabled: true,
               syncEnabled: false,
               bindings: { calendarId: '' },
-              tasks: [task],
+              // Keep Todo foldable after the pilot task moves to Doing.
+              tasks: [
+                task,
+                { ...task, id: 'pilot-two', fields: { ...task.fields, title: '留在原列表' } },
+              ],
               inflight: null,
             },
             status: '同步已暂停',
@@ -75,8 +80,7 @@ export function featureSurfaceCases({ mode, createPopout, settle, output, bundle
         await page.getByLabel('显示功能', { exact: true }).selectOption('board');
         const board = page.locator('.csw-board-mount');
         await board.getByText('试点任务', { exact: true }).waitFor();
-        await board.getByText('试点任务', { exact: true }).click({ button: 'right' });
-        await page.getByRole('menuitem', { name: /详情/ }).click();
+        await board.getByText('试点任务', { exact: true }).dblclick();
         await board
           .getByRole('dialog', { name: '任务详情' })
           .getByLabel('分组', { exact: true })
@@ -113,6 +117,11 @@ export function featureSurfaceCases({ mode, createPopout, settle, output, bundle
           .getByRole('textbox', { name: '添加待办', exact: true })
           .waitFor({ state: 'detached' });
         await board.locator('[data-board-entry="todo"]').click();
+        await board.locator('[data-board-entry="todo"][aria-expanded="false"]').waitFor();
+        const folded = await page.evaluate(
+          () => window.__companionFloatingPanel.panelReadingState().taskView.collapsedLists,
+        );
+        assert.equal(folded.length, 1);
         await board.locator('[data-board-list="doing"] .board-list-add').click();
         await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('跨窗口新建草稿');
         assert.equal(await board.isVisible(), true);
@@ -142,10 +151,8 @@ export function featureSurfaceCases({ mode, createPopout, settle, output, bundle
         );
         for (let i = 0; i < 3; i++) {
           await page.evaluate(() => window.__companionFloatingPanel.setOpen(false));
-          await page
-            .getByRole('button', { name: 'Palboo', exact: true })
-            .waitFor({ state: 'visible' });
-          await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+          assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
+          await workspaceAction(page);
           await board.getByText('试点任务', { exact: true }).waitFor();
         }
         const reads = await page.evaluate(() => window.workbenchFixture.taskReads);
@@ -156,6 +163,7 @@ export function featureSurfaceCases({ mode, createPopout, settle, output, bundle
         const { page: desktop, projection } = await createPopout(page, true);
         const desktopBoard = desktop.locator('.csw-board-mount');
         await desktopBoard.getByText('试点任务', { exact: true }).waitFor();
+        await desktopBoard.locator('[data-board-entry="todo"][aria-expanded="false"]').waitFor();
         await desktop.evaluate(() =>
           window.__companionFloatingPanel.panelDisconnected('测试宿主断开'),
         );
@@ -186,16 +194,18 @@ export function featureSurfaceCases({ mode, createPopout, settle, output, bundle
             window.__companionFloatingPanel.setDetached(false, ui, presentation),
           { ui: { ...projection.preferences.ui, layoutMode: 'workbench' }, presentation },
         );
-        assert.ok(
-          presentation.taskView.collapsedLists.some((key) => JSON.parse(key)[1] === 'todo'),
-        );
+        assert.deepEqual(presentation.taskView.collapsedLists, folded);
         assert.equal(presentation.taskView.search, '任务');
         await page.getByLabel('功能显示位置', { exact: true }).selectOption('sidebar');
         await board.getByText('试点任务', { exact: true }).waitFor();
         assert.equal(await taskSearch(board).inputValue(), '任务');
         await settle(page);
         const state = await page.evaluate(() => window.workbenchFixture.taskState);
-        assert.equal(state.store.tasks.length, 1);
+        assert.deepEqual(
+          state.store.tasks.map((item) => item.id),
+          ['pilot-one', 'pilot-two'],
+        );
+        assert.equal(state.store.tasks[1].fields.column, 'todo');
         assert.equal(state.store.tasks[0].fields.completed, true);
         assert.equal(state.store.tasks[0].fields.notes, '同一任务，切换位置');
         assert.equal(presentation.taskView.quickAdd.title, '跨窗口新建草稿');
@@ -229,10 +239,8 @@ export function featureSurfaceCases({ mode, createPopout, settle, output, bundle
         });
         await page.evaluate(bundle);
         await page.waitForFunction(() => window.__companionFloatingPanel?.state.settingsLoaded);
-        await page
-          .getByRole('button', { name: 'Palboo', exact: true })
-          .waitFor({ state: 'visible' });
-        await page.getByRole('button', { name: 'Palboo', exact: true }).press('Enter');
+        assert.equal(await page.locator('[data-palboo-launcher]').count(), 0);
+        await workspaceAction(page);
         await page.getByLabel('显示功能', { exact: true }).selectOption('board');
         await board.getByRole('button', { name: '搜索任务', exact: true }).waitFor();
       },

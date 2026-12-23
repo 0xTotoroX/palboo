@@ -1,5 +1,6 @@
-/* [INPUT]: Task command receipts and task projections. [OUTPUT]: User-facing task feedback.
+/* [INPUT]: Task command receipts and task projections. [OUTPUT]: Separate native operation and base editing feedback. Includes local read recovery.
  * [POS]: Board and Reminders settings presentation. See board/AGENTS.md. */
+import { tr } from '../../shared/i18n.js';
 import type { TaskState } from './api';
 
 export type TaskNotice = {
@@ -43,6 +44,8 @@ const catalogChanged = [
   '列表不可写或已移出同步范围',
 ];
 const knownTaskErrors: Record<string, string> = {
+  '原分区已移走、已删除或不可写': '原分区已移走、已删除或不可写',
+  分区编辑暂不可用: '分区编辑暂不可用',
   请先选择新建任务的默认列表: '请先选择提醒事项列表。',
   请先核对此前未确认的同步操作: reviewSync,
   请先核对此前未完成的同步操作: reviewSync,
@@ -67,9 +70,22 @@ function rawMessage(error: unknown) {
   }
 }
 
-export function taskReadNotice(state: TaskState | null, readFailed: boolean) {
+export function taskReadNotice(state: TaskState | null, readFailed: boolean, confirmedAt?: number) {
   if (state?.error) return state.error === storageError ? knownTaskErrors[storageError] : readLocal;
-  return readFailed && !state ? readLocal : '';
+  if (!readFailed) return '';
+  if (!state) return readLocal;
+  if (!confirmedAt) return '';
+  const time = new Date(confirmedAt).toLocaleString(undefined, {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+  return state.store.syncEnabled
+    ? tr('本机清单未能刷新。上次确认于 {{time}}，Apple 同步状态待核对。', { time })
+    : tr('本机清单未能刷新。上次确认于 {{time}}。', { time });
 }
 
 export function syncSettingsNotice(state: TaskState) {
@@ -105,6 +121,17 @@ export function taskCommandFailure(
 ): TaskNotice {
   const message = rawMessage(error);
   const failed = true;
+  if (message === '待办已变化，无法安全撤销或重做。') return { text: message, failed };
+  if (data.op === 'reviewImages' || data.pastedImages || data.removedImages)
+    return { text: '未能确认保存，请保留草稿并核对待办。', failed };
+  if (data.op === 'relocate') return { text: '移动未确认，请刷新核对原列表和目标列表。', failed };
+  if (
+    typeof message === 'string' &&
+    (message === '子任务暂不可修改，请先核对' || message === '父任务暂不可修改，请先核对')
+  )
+    return { text: message, failed };
+  if (data.op === 'nativeTasks')
+    return { text: '图片或层级操作未确认，请刷新核对后重试。', failed };
   if (typeof message === 'string') {
     if (Object.hasOwn(knownTaskErrors, message)) {
       const text = knownTaskErrors[message];
@@ -162,13 +189,16 @@ export function catalogEditObserved(
       typeof resultId === 'string' &&
       store.appleLists.some(({ id }) => id.toUpperCase() === resultId.toUpperCase())
     );
-  if (data.action === 'renameGroup')
-    return store.appleCatalogAccounts?.some(
-      ({ listIds, groups }) =>
-        typeof data.listId === 'string' &&
-        listIds.includes(data.listId) &&
-        groups.some(({ id, name }) => id === data.groupId && name === data.title),
+  if (['createGroup', 'renameGroup', 'deleteGroup'].includes(String(data.action))) {
+    const account = store.appleCatalogAccounts?.find(
+      ({ listIds }) => typeof data.listId === 'string' && listIds.includes(data.listId),
     );
+    if (!account) return false;
+    const target = data.action === 'createGroup' ? resultId : data.groupId;
+    if (typeof target !== 'string') return false;
+    const group = account.groups.find(({ id }) => id.toLowerCase() === target.toLowerCase());
+    return data.action === 'deleteGroup' ? !group : group?.name === data.title;
+  }
   if (data.action === 'renameList') return list?.title === data.title;
   if (!list?.sections) return false;
   const section = list.sections.find(({ id }) => {

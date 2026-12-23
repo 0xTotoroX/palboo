@@ -65,13 +65,22 @@ button:hover:not([aria-disabled="true"]), .commit:focus { background: var(--tint
   display: grid; grid-template-columns: var(--max-gutter) minmax(0,1fr); align-items: center;
   width: 100%; min-height: 36px; border-radius: 5px;
 }
-.drawing { position: relative; align-self: stretch; pointer-events: none; }
-.drawing > svg { position: absolute; top: 0; left: 0; height: 100%; color: var(--track); }
+.drawing { --node-size: 10px; position: relative; align-self: stretch; pointer-events: none; }
+.drawing:has(> .point.is-head) { --node-size: 11px; }
+.drawing > svg {
+  position: absolute; top: 0; left: 0; height: 100%; color: var(--track);
+  mask-image: radial-gradient(
+    circle at var(--node-x) 50%,
+    transparent calc(var(--node-size) / 2 - 1px),
+    #000 calc(var(--node-size) / 2 - .5px)
+  );
+}
 .point {
   position: absolute; top: 50%; left: var(--node-x); transform: translate(-50%,-50%);
-  width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--muted-ink); background: var(--paper);
+  width: var(--node-size); height: var(--node-size);
+  border-radius: 50%; border: 1.5px solid var(--muted-ink);
 }
-.point.is-head { width: 9px; height: 9px; background: var(--head-ink); border-color: var(--head-ink); }
+.point.is-head { background: var(--head-ink); border-color: var(--head-ink); }
 .copy { min-width: 0; padding: 5px 4px 5px 0; display: flex; align-items: baseline; gap: .15em .45em; flex-wrap: wrap; }
 .subject { min-width: 0; overflow-wrap: anywhere; }
 .ref {

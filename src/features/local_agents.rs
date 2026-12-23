@@ -1,6 +1,7 @@
 // [INPUT]: The Codex plugin registration, delegation policy and the CLI adapter resolver.
-// [OUTPUT]: Plugin first-use state, independent local delegation availability and metadata-only target lists.
+// [OUTPUT]: Plugin first-use state, independent local delegation availability, metadata-only targets and read-only handoff previews.
 // [POS]: Shared by the bots feature and the settings catalog. No vendor process or chat data.
+// [PROTOCOL]: Keep features/AGENTS.md in sync.
 use super::bots;
 use crate::{
     agent_cli::{AgentTarget, discover_targets},
@@ -188,6 +189,30 @@ impl App {
         targets.retain(|agent| choices.permits(&agent.id));
         Ok(targets)
     }
+    // 新窗只取宿主已有的显示名单。目录发现与 Grok Bot 请求留到归属提交后的首次刷新。
+    pub(super) async fn bot_preview(&self, access: Access) -> Value {
+        let local = access.local();
+        let remote = matches!(access, Access::Ready { .. } | Access::Legacy { .. })
+            && self.model.read().await.options.grokbot_enabled;
+        let mut snapshot = Value::Null;
+        if (local || remote)
+            && let Some(client) = self.desktop_client().await
+            && let Ok(value) = client
+                .evaluate_with_timeout(
+                    format!("window.__palbooBots?.preview?.({local},{remote}) ?? null"),
+                    Duration::from_millis(200),
+                )
+                .await
+            && self
+                .desktop_client()
+                .await
+                .is_some_and(|c| std::sync::Arc::ptr_eq(&c, &client))
+        {
+            snapshot = value;
+        }
+        json!({"previewOnly":true, "snapshot":snapshot, "pluginSetup":access.setup()})
+    }
+
     pub(super) async fn bot_view(&self, action: Option<Value>) -> Result<Value> {
         self.bot_view_for_target(action, None).await
     }
@@ -338,6 +363,50 @@ impl App {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[tokio::test]
+    async fn group_preview_does_not_wait_for_agent_discovery_or_authorize_actions() {
+        use crate::features::{Entry, Preference};
+        let (_dir, app) = crate::features::tests::app().await;
+        let (source, target, catalog) = {
+            let mut f = app.features.lock().await;
+            f.local_access = Access::Ready { local: true };
+            let entry = Entry::restored(Preference {
+                open: true,
+                placement: "sidebar".into(),
+                ..Default::default()
+            });
+            let source = entry.owner.clone();
+            f.entries.insert("bots".into(), entry);
+            f.begin_main(&app.paths, "overlay", None, Some(true))
+                .unwrap();
+            let target = f.entries["bots"].pending.as_ref().unwrap().owner.clone();
+            (source, target, f.local_catalog.clone())
+        };
+        // 模拟另一轮名单发现仍持有目录锁。
+        let _busy = catalog.0.lock().await;
+        let read = json!({"op":"read","id":"bots","owner":target});
+        assert!(app.feature_request(read.clone()).await.is_err());
+        app.feature_request(json!({"op":"handoff","id":"bots","owner":source,
+            "pendingOwner":target,"view":{}}))
+            .await
+            .unwrap();
+        let preview =
+            tokio::time::timeout(Duration::from_secs(1), app.feature_request(read.clone()))
+                .await
+                .unwrap()
+                .unwrap();
+        assert_eq!(preview["previewOnly"], true);
+        assert!(preview["snapshot"].is_null());
+        assert!(
+            app.feature_request(json!({"op":"action","id":"bots","owner":target,
+            "data":{"action":"refresh"}}))
+                .await
+                .is_err()
+        );
+        app.features.lock().await.cancel_group();
+        assert!(app.feature_request(read).await.is_err());
+    }
 
     #[test]
     fn delegation_master_restores_the_existing_local_choice() {

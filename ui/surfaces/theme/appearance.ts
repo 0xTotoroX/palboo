@@ -1,4 +1,4 @@
-/* [INPUT]: Per-surface material and host appearance. [OUTPUT]: Shared colors and material styles.
+/* [INPUT]: Per-surface material and host appearance. [OUTPUT]: Shared colors, control tints and material styles.
  * [POS]: Presentation only; used by feature views and container tabs. [PROTOCOL]: Keep AGENTS.md in sync. */
 import { typographyStyle, layoutZoom } from '../../shared/typography';
 import type { CSSProperties } from 'react';
@@ -41,6 +41,14 @@ export function surfaceStyle(appearance: Appearance, native = false): CSSPropert
     material === 'frosted'
       ? `color-mix(in srgb, ${dark ? '#252525' : '#ededed'} 72%, transparent)`
       : 'transparent';
+  // 控件只加衬色。模糊、折射和原生背景统一由外层工作台提供。
+  const liquid = glass && translucent;
+  let controlFill = `color-mix(in srgb, ${ink} 7%, transparent)`;
+  if (material === 'frosted') controlFill = `color-mix(in srgb, ${paper} 28%, transparent)`;
+  if (liquid) {
+    const clear = appearance.surface?.liquidVariant === 'clear';
+    controlFill = dark ? (clear ? '#1212120f' : '#1212123d') : clear ? '#ffffff0f' : '#ffffff47';
+  }
   const typography: Partial<ReturnType<typeof typographyStyle>> = appearance.typographyPreferences
     ? typographyStyle(
         appearance.typography,
@@ -58,6 +66,8 @@ export function surfaceStyle(appearance: Appearance, native = false): CSSPropert
     '--paper': paper,
     '--board-bg': 'transparent',
     '--surface': translucent ? `color-mix(in srgb, ${paper} 28%, transparent)` : paper,
+    '--control-fill': controlFill,
+    '--control-edge': liquid ? '#ffffff66' : `color-mix(in srgb, ${ink} 10%, transparent)`,
     '--ink': ink,
     '--muted': black ? '#999' : colors.muted || (dark ? '#aaa' : '#6f6f6f'),
     '--danger': colors.danger || (dark ? '#f69a91' : '#ac3b38'),

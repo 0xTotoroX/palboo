@@ -1,10 +1,10 @@
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Task snapshot, retained draft, active category columns, and the existing revision-checked task command.
- * [OUTPUT]: Task details with category selection, Palboo-only removal and conflict-safe editing.
- * [POS]: Board-only presentation; never migrates tasks or writes reminder metadata.
+ * [OUTPUT]: Focused task with collapsible children, parent trail and pinned save action.
+ * [POS]: Focused branch. Text and attachment edits share one guarded save.
  * [PROTOCOL]: Keep board/AGENTS.md in sync. */
-import { useEffect, useRef, useId, type ReactNode } from 'react';
+import { useLayoutEffect, useState, useRef, useId, type ReactNode } from 'react';
 import { Icon } from '../../shared/icons/react';
 import { TaskFeedback } from './notice';
 import { readOnlyList, type TaskNotice } from './feedback';
@@ -18,6 +18,12 @@ import {
 } from './api';
 export type TaskDraft = { task: Task; fields: Fields; open: boolean };
 export function TaskDetails({
+  trail,
+  branch,
+  addChild,
+  addingChild,
+  childToggle,
+  pictures,
   draft,
   current,
   columns,
@@ -35,6 +41,12 @@ export function TaskDetails({
   remove,
   removeBoth,
 }: {
+  addChild?: (origin: HTMLButtonElement) => void;
+  addingChild: boolean;
+  childToggle?: ReactNode;
+  trail: ReactNode;
+  branch?: ReactNode;
+  pictures?: ReactNode;
   draft: TaskDraft;
   current?: Task;
   columns?: BoardColumn[];
@@ -55,14 +67,60 @@ export function TaskDetails({
   useLocale();
   const fieldId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  const [expanded, setExpanded] = useState<'date' | 'time' | 'remove' | null>(null);
+  const onLeave = useRef(close);
+  onLeave.current = close;
+  const notes = useRef<HTMLTextAreaElement>(null);
+  const title = useRef<HTMLTextAreaElement>(null);
+  function fitText() {
+    for (const field of [title.current, notes.current]) {
+      if (!field) continue;
+      const scroll = field.scrollTop;
+      field.style.height = 'auto';
+      field.style.height = field.scrollHeight + 'px';
+      field.scrollTop = scroll;
+    }
+  }
+  useLayoutEffect(() => {
     const node = dialog.current;
-    if (draft.open) node?.showModal();
-    else node?.close();
+    if (!node || !draft.open) return;
+    const outside = (event: PointerEvent) => {
+      if (event.button === 0 && !event.composedPath().includes(node)) onLeave.current();
+    };
+    const fit = () => {
+      const box = node.getBoundingClientRect();
+      const zoom = (node as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom || 1;
+      node.style.maxWidth = Math.max(0, (window.innerWidth - box.left) / zoom) + 'px';
+      node.style.maxHeight = Math.max(0, (window.innerHeight - box.top) / zoom) + 'px';
+      fitText();
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    const escape = (event: KeyboardEvent) => {
+      if (
+        event.key === 'Escape' &&
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        !event.composedPath().includes(node) &&
+        (event.target === document.body || event.target === document.documentElement)
+      )
+        onLeave.current();
+    };
+    window.addEventListener('resize', fit);
+    window.addEventListener('keydown', escape);
+    observer.observe(node);
+    window.addEventListener('pointerdown', outside, true);
     return () => {
-      node?.close();
+      observer.disconnect();
+      window.removeEventListener('resize', fit);
+      window.removeEventListener('keydown', escape);
+      window.removeEventListener('pointerdown', outside, true);
     };
   }, [draft.open]);
+  useLayoutEffect(() => {
+    if (!draft.open) return;
+    fitText();
+  }, [draft.open, draft.fields.title, draft.fields.notes]);
   const changed = !!current && JSON.stringify(current) !== JSON.stringify(draft.task);
   const readonly =
     calendarReadOnly ||
@@ -125,26 +183,103 @@ export function TaskDetails({
       due: { year, month, day: d, hour, minute, timeZone: fields.due?.timeZone ?? null },
     });
   }
+  const locked = busy || writeLocked || changed;
+  const canRemove = remove && current && (!calendarReadOnly || current.remoteMissing);
+  const canDeleteBoth = !!removeBoth && !readonly;
+  function dateRow(kind: 'date' | 'time') {
+    const isDate = kind === 'date';
+    const value = isDate ? date : time;
+    const caption = tr(isDate ? '截止日期' : '提醒时间');
+    const disabled = busy || readonly || (!isDate && !date);
+    const open = expanded === kind;
+    const control = fieldId + '-' + kind;
+    return (
+      <div className="task-detail-property" data-disclosure={kind}>
+        <button
+          type="button"
+          className="task-detail-row"
+          aria-expanded={open}
+          aria-controls={control}
+          disabled={disabled}
+          onClick={() => setExpanded(open ? null : kind)}
+        >
+          <Icon name={isDate ? 'task-calendar' : 'task-clock'} />
+          <span>{caption}</span>
+          <span className="task-detail-value">{value || tr('无')}</span>
+          <Icon name={open ? 'chevron-down' : 'chevron-right'} />
+        </button>
+        <div id={control} className="task-detail-input" hidden={!open}>
+          <input
+            type={kind}
+            aria-label={tr(isDate ? '截止日期' : '时间（可选）')}
+            value={value}
+            disabled={disabled}
+            onChange={(e) =>
+              isDate ? updateDue(e.target.value, time) : updateDue(date, e.target.value)
+            }
+          />
+          {value && (
+            <button
+              type="button"
+              disabled={disabled}
+              aria-label={tr(isDate ? '清除日期' : '清除时间')}
+              onClick={() => {
+                if (isDate) updateDue('', '');
+                else updateDue(date, '');
+                setExpanded(null);
+              }}
+            >
+              <Icon name="close" />
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
   return (
     <dialog
       ref={dialog}
       className="task-details"
-      aria-labelledby={`${fieldId}-heading`}
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy) close();
+      aria-label={tr('任务详情')}
+      open
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing) return;
+        if (e.target instanceof Element && e.target.closest('option,select:open')) return;
+        e.stopPropagation();
+        if (expanded) setExpanded(null);
+        else if (!busy) close();
       }}
     >
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!busy && !writeLocked && !readonly && !changed) save();
+      <div
+        className="task-detail-layout"
+        onClickCapture={(event) => {
+          if (
+            expanded &&
+            (event.target as Element)
+              .closest('[data-disclosure]')
+              ?.getAttribute('data-disclosure') !== expanded
+          )
+            setExpanded(null);
         }}
       >
         <header>
-          <h2 id={`${fieldId}-heading`}>{tr('任务详情')}</h2>
-          <button type="button" aria-label={tr('关闭任务详情')} disabled={busy} onClick={close}>
-            <Icon name="close" />
+          <button
+            type="button"
+            className="task-detail-close"
+            aria-label={tr('关闭任务详情')}
+            disabled={busy}
+            onClick={close}
+          >
+            <Icon name="back" />
+          </button>
+          {trail}
+          <button
+            className="primary"
+            onClick={save}
+            type="button"
+            disabled={locked || readonly || !fields.title.trim()}
+          >
+            {busy ? tr('正在保存…') : tr('保存')}
           </button>
         </header>
         <div className="task-details-content" data-feedback-host>
@@ -153,127 +288,149 @@ export function TaskDetails({
             {!operationFeedback && current && !changed && readonly && !needsRecovery && (
               <p role="status">{tr(readOnlyHelp)}</p>
             )}
-            <label htmlFor={`${fieldId}-title`}>
-              <span>{tr('标题')}</span>
-              <input
-                id={`${fieldId}-title`}
-                aria-label={tr('标题')}
-                autoFocus
-                required
-                maxLength={1000}
-                value={fields.title}
-                disabled={busy || readonly}
-                onChange={(e) => change({ ...fields, title: e.target.value })}
-              />
-            </label>
-            <label htmlFor={`${fieldId}-notes`}>
-              <span>{tr('备注')}</span>
+            <div className="task-detail-text">
+              <div className="task-root-heading">
+                {childToggle}
+                <textarea
+                  className="task-detail-title"
+                  ref={title}
+                  rows={1}
+                  aria-label={tr('标题')}
+                  placeholder={tr('标题')}
+                  autoFocus
+                  required
+                  maxLength={1000}
+                  value={fields.title}
+                  disabled={busy || readonly}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === 'Enter' &&
+                      !e.nativeEvent.isComposing &&
+                      e.nativeEvent.keyCode !== 229
+                    ) {
+                      e.preventDefault();
+                      if (!locked && !readonly && fields.title.trim()) save();
+                    }
+                  }}
+                  onChange={(e) =>
+                    change({ ...fields, title: e.target.value.replace(/[\r\n]+/g, ' ') })
+                  }
+                />
+                {addChild && !readonly && (
+                  <button
+                    className="task-add-inside"
+                    type="button"
+                    title={tr('添加子任务')}
+                    aria-label={tr('添加子任务')}
+                    aria-expanded={addingChild}
+                    disabled={locked}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => addChild(e.currentTarget)}
+                  >
+                    <Icon name="plus" />
+                  </button>
+                )}
+              </div>
               <textarea
-                id={`${fieldId}-notes`}
+                ref={notes}
+                className="task-detail-notes"
                 aria-label={tr('备注')}
-                rows={5}
+                placeholder={tr('添加备注…')}
+                rows={1}
                 maxLength={8000}
                 value={fields.notes}
                 disabled={busy || readonly}
                 onChange={(e) => change({ ...fields, notes: e.target.value })}
               />
-            </label>
-            {activeColumns.length > 0 && (
-              <label htmlFor={`${fieldId}-column`}>
-                <span>{tr('分组')}</span>
+            </div>
+            {draft.open && !changed && pictures}
+            {branch}
+            <div className="task-detail-properties">
+              {activeColumns.length > 0 && (
+                <label className="task-detail-row">
+                  <Icon name="folder" />
+                  <span>{tr('分组')}</span>
+                  <select
+                    data-slot="native-select"
+                    aria-label={tr('分组')}
+                    value={effectiveColumn}
+                    disabled={busy || readonly}
+                    onChange={(e) => {
+                      const column = e.target.value;
+                      change({
+                        ...fields,
+                        column,
+                        ...(fields.parentId && column !== effectiveColumn
+                          ? { parentId: null }
+                          : {}),
+                      });
+                    }}
+                  >
+                    {activeColumns.map((col) => (
+                      <option key={col.id} value={col.id}>
+                        {col.title}
+                      </option>
+                    ))}
+                  </select>
+                  <Icon name="chevron-right" />
+                </label>
+              )}
+              {dateRow('date')}
+              {dateRow('time')}
+              <label className="task-detail-row">
+                <Icon name="task-flag" />
+                <span>{tr('优先级')}</span>
                 <select
                   data-slot="native-select"
-                  id={`${fieldId}-column`}
-                  aria-label={tr('分组')}
-                  value={effectiveColumn}
+                  aria-label={tr('优先级')}
+                  value={fields.priority}
                   disabled={busy || readonly}
-                  onChange={(e) => {
-                    const column = e.target.value;
-                    change({
-                      ...fields,
-                      column,
-                      ...(fields.parentId && column !== effectiveColumn ? { parentId: null } : {}),
-                    });
-                  }}
+                  onChange={(e) => change({ ...fields, priority: Number(e.target.value) })}
                 >
-                  {activeColumns.map((col) => (
-                    <option key={col.id} value={col.id}>
-                      {col.title}
-                    </option>
-                  ))}
+                  <option value={0}>{tr('无')}</option>
+                  <option value={fields.priority > 0 && fields.priority < 5 ? fields.priority : 1}>
+                    {tr('高')}
+                  </option>
+                  <option value={5}>{tr('中')}</option>
+                  <option value={fields.priority > 5 ? fields.priority : 9}>{tr('低')}</option>
                 </select>
-              </label>
-            )}
-            <label htmlFor={`${fieldId}-priority`}>
-              <span>{tr('优先级')}</span>
-              <select
-                data-slot="native-select"
-                id={`${fieldId}-priority`}
-                aria-label={tr('优先级')}
-                value={fields.priority}
-                disabled={busy || readonly}
-                onChange={(e) => change({ ...fields, priority: Number(e.target.value) })}
-              >
-                <option value={0}>{tr('无')}</option>
-                <option value={fields.priority > 0 && fields.priority < 5 ? fields.priority : 1}>
-                  {tr('高')}
-                </option>
-                <option value={5}>{tr('中')}</option>
-                <option value={fields.priority > 5 ? fields.priority : 9}>{tr('低')}</option>
-              </select>
-            </label>
-            <div className="task-details-date">
-              <label htmlFor={`${fieldId}-date`}>
-                <span>{tr('截止日期')}</span>
-                <input
-                  id={`${fieldId}-date`}
-                  type="date"
-                  value={date}
-                  disabled={busy || readonly}
-                  onChange={(e) => updateDue(e.target.value, time)}
-                />
-              </label>
-              <label htmlFor={`${fieldId}-time`}>
-                <span>{tr('时间（可选）')}</span>
-                <input
-                  id={`${fieldId}-time`}
-                  type="time"
-                  value={time}
-                  disabled={busy || readonly || !date}
-                  onChange={(e) => updateDue(date, e.target.value)}
-                />
+                <Icon name="chevron-right" />
               </label>
             </div>
           </div>
         </div>
-        <footer>
-          {remove && current && (!calendarReadOnly || current.remoteMissing) && (
-            <button
-              className="task-details-remove"
-              type="button"
-              disabled={busy || writeLocked || changed}
-              onClick={remove}
-            >
-              {tr('从 Palboo 移除')}
-            </button>
-          )}
-          {removeBoth && !readonly && (
-            <button type="button" disabled={busy || writeLocked || changed} onClick={removeBoth}>
-              {tr('删除两端')}
-            </button>
-          )}
-          <button type="button" disabled={busy} onClick={close}>
-            {tr('返回')}
-          </button>
-          <button
-            className="primary"
-            type="submit"
-            disabled={busy || writeLocked || readonly || changed || !fields.title.trim()}
-          >
-            {busy ? tr('正在保存…') : tr('保存')}
-          </button>
-        </footer>
-      </form>
+        {canRemove && (
+          <footer data-disclosure="remove">
+            {canDeleteBoth && expanded === 'remove' ? (
+              <>
+                <button type="button" disabled={locked} onClick={remove}>
+                  {tr('从 Palboo 移除')}
+                </button>
+                <button
+                  type="button"
+                  className="task-details-remove"
+                  disabled={locked}
+                  onClick={removeBoth}
+                >
+                  {tr('删除两端')}
+                </button>
+              </>
+            ) : (
+              <button
+                className="task-details-remove"
+                type="button"
+                disabled={locked}
+                aria-label={tr(canDeleteBoth ? '移除待办' : '从 Palboo 移除')}
+                aria-expanded={canDeleteBoth ? false : undefined}
+                onClick={canDeleteBoth ? () => setExpanded('remove') : remove}
+              >
+                <Icon name="trash" />
+                {tr(canDeleteBoth ? '移除待办' : '从 Palboo 移除')}
+              </button>
+            )}
+          </footer>
+        )}
+      </div>
     </dialog>
   );
 }

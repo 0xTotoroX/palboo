@@ -1,7 +1,7 @@
 import { useLocale } from '../../shared/use-locale';
 import { setLocale, tr } from '../../shared/i18n.js';
 /* [INPUT]: Owner lease, business projection, cancellable request function, optional surface refresh clock and header slot.
- * [OUTPUT]: Shared content, guarded actions, visible Git chat identity reads, context-scoped feedback and draft/reading handoff.
+ * [OUTPUT]: Shared content, guarded actions, visible Git chat identity reads, last verified board read, context-scoped feedback, deferred live agent reads, surface-owned move failures and a committed first desktop frame before handoff.
  * [POS]: Shared by native windows and host Shadow DOM surfaces; no host parsing.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import {
@@ -13,6 +13,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { typographyStyle, layoutZoom } from '../../shared/typography';
 import { readWorkbenchScroll, writeWorkbenchScroll } from './reading.js';
 import { errorMessage } from '../../shared/text.js';
@@ -29,7 +30,6 @@ import {
   modelNotice,
   type ModelNotice,
 } from '../../features/model/feedback';
-import { activeProgressRun, type ProgressRun } from '../../features/task-progress/state';
 import type { GitProjection, GitSession } from '../../features/git-history/feature';
 import type { PanelSnapshot } from '../../shared/contracts';
 import type { ModelState } from '../../features/model/catalog';
@@ -87,7 +87,7 @@ export function FeatureView({
   const body = useRef<HTMLDivElement>(null);
   const gate = useRef(false);
   const restored = useRef(false);
-  const wasMoving = useRef('');
+  const edgeMove = useRef(false);
   const handoffOwner = useRef('');
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<string | ModelNotice>('');
@@ -95,40 +95,13 @@ export function FeatureView({
   const latestValue = useRef<FeatureData | null>(null);
   const operationVersion = useRef(0);
   const errorTarget = useRef<string | null>(null);
-  const update = useCallback(
-    (next: FeatureData) => {
-      if (entry.id === 'task-progress') {
-        if (typeof next.scope !== 'string' || !next.scope)
-          next = { ...next, scope: null, runs: [] };
-        const token = typeof next.scope === 'string' ? next.scope : '';
-        const view = reading.current;
-        const changedProject = !!view.token && view.token !== token;
-        const activeRuns = (next.runs as ProgressRun[]).filter(activeProgressRun);
-        const hasRun = (id: string) =>
-          !changedProject && activeRuns.some((run) => run.runId === id);
-        // Keep mounted module records and active drafts intact when a sibling run finishes.
-        if (view.progress?.some((item) => !hasRun(item.runId)))
-          view.progress = view.progress.filter((item) => hasRun(item.runId));
-        const disclosure = view.progressDisclosure;
-        if (disclosure?.expandedRuns?.some((id) => !hasRun(id)))
-          disclosure.expandedRuns = disclosure.expandedRuns.filter(hasRun);
-        if (disclosure?.firstModuleByRun) {
-          for (const id of Object.keys(disclosure.firstModuleByRun))
-            if (!hasRun(id)) delete disclosure.firstModuleByRun[id];
-        }
-        if (view.token !== token) {
-          reading.current.token = token;
-          reading.current.top = 0;
-          if (body.current) writeWorkbenchScroll(body.current, 0);
-        }
-      }
-      latestValue.current = next;
-      setValue(next);
-    },
-    [entry.id],
-  );
+  const update = useCallback((next: FeatureData) => {
+    latestValue.current = next;
+    setValue(next);
+  }, []);
   const viewActivation = useRef(0);
   const [readActivation, setReadActivation] = useState<number | null>(0);
+  const lastBoardRead = useRef<number | undefined>(undefined);
   const [connection, setConnection] = useState<'connected' | 'failed' | 'retrying'>('connected');
   const connected = connection === 'connected';
   const awaitingRead = readActivation !== viewActivation.current;
@@ -164,8 +137,13 @@ export function FeatureView({
     };
   }, [hasTypography]);
   const active = entry.owner === owner && entry.open && !entry.pending;
-  const locked = !active || !!entry.closing || busy;
-  const progress = entry.id === 'task-progress';
+  const agentTransfer =
+    entry.id === 'bots' &&
+    !!entry.pending &&
+    entry.placement !== 'edge' &&
+    entry.pending.placement !== 'edge';
+  const locked =
+    !active || !!entry.closing || busy || (entry.id === 'bots' && value?.previewOnly === true);
   const git = entry.id === 'git-history';
   const handlesDisconnect = git || entry.id === 'board';
   const pendingFeedback = awaitingRead && !(handlesDisconnect && connection === 'failed');
@@ -253,12 +231,14 @@ export function FeatureView({
     });
   }, [registerReload, active, entry.pending, saveView]);
   useEffect(() => {
-    if (wasMoving.current && !entry.pending && entry.owner === owner) {
-      onHandoffError?.(wasMoving.current);
+    // 贴边单项移动不经过工作台整组通知，仍由原功能报告回退。
+    if (edgeMove.current && !entry.pending && entry.owner === owner)
       setError(tr('未能切换位置，请重试。'));
-    }
-    wasMoving.current = entry.owner === owner ? entry.pending?.owner || '' : '';
-  }, [entry.pending, entry.owner, owner]);
+    edgeMove.current =
+      !!entry.pending &&
+      entry.owner === owner &&
+      (entry.placement === 'edge' || entry.pending.placement === 'edge');
+  }, [entry.pending, entry.owner, entry.placement, owner]);
   useEffect(() => {
     if (!entry.pending) handoffOwner.current = '';
     if (
@@ -279,12 +259,15 @@ export function FeatureView({
             return;
           }
           onHandoffError?.(entry.pending!.owner);
-          setError(errorMessage(e));
+          // 整组失败由工作台统一提示，面板保留各自的业务错误。
+          if (entry.pending!.placement === 'edge' || entry.placement === 'edge')
+            setError(errorMessage(e));
         });
     }
-  }, [entry.pending, entry.owner, owner, call, capture, onState]);
+  }, [entry.pending, entry.owner, owner, call, capture, onState, busy]);
   useEffect(() => {
-    if (pauseGit) return;
+    // 来源停止查目录。整组提交或回退时重建读取，只有真实名单回来才能操作。
+    if (pauseGit || (agentTransfer && entry.owner === owner)) return;
     const host = (body.current?.getRootNode() as ShadowRoot | undefined)?.host;
     const placement = host?.getAttribute('data-placement');
     const edgeModel = entry.id === 'model' && placement === 'edge';
@@ -299,7 +282,7 @@ export function FeatureView({
         : undefined;
     const dockRoot =
       placement === 'sidebar' ? host?.closest<HTMLElement>('[data-companion-stepwise-root]') : null;
-    const requireVisibleRead = !!host || progress;
+    const requireVisibleRead = !!host;
     const visibilityTarget = () => {
       if (document.hidden) return null;
       const slot = dockRoot?.parentElement;
@@ -333,12 +316,6 @@ export function FeatureView({
       if (stopped) return;
       const nowVisible = measuredVisible ?? viewVisible();
       if (requireVisibleRead && (activation || nowVisible !== wasVisible)) {
-        if (progress) {
-          operationVersion.current++;
-          latestValue.current = null;
-          setValue(null);
-          fingerprint = '';
-        }
         // 收回时保留节点和草稿，旧轮询不能恢复提示或解锁快切。
         pendingRead?.abort();
         pendingRead = null;
@@ -384,6 +361,8 @@ export function FeatureView({
         if (requireVisibleRead && nowVisible && connected)
           setReadActivation(viewActivation.current);
         // 写入后的首次回读即使与上次轮询相同，也要接续命令结果或清除读取错误。
+        // 清单内容相同也算成功读回。只记时间，不为轮询重绘列表。
+        if (entry.id === 'board' && value.store && !value.error) lastBoardRead.current = Date.now();
         const nextFingerprint = version + ':' + JSON.stringify(value);
         if (nextFingerprint === fingerprint) {
           if (!ready) {
@@ -407,17 +386,18 @@ export function FeatureView({
           reading.current.token = token;
           if (body.current) writeWorkbenchScroll(body.current, 0);
         }
-        if (connected && !gitHandoff) update(value);
+        if (connected && !gitHandoff) {
+          // A hidden WebKit window may not get a frame until after native
+          // presentation. Commit only its incoming content before signalling ready.
+          if (!ready && entry.pending?.owner === owner && entry.pending.placement === 'desktop')
+            flushSync(() => update(value));
+          else update(value);
+        }
         await onReady?.();
         ready = true;
       } catch {
         if (!controller.signal.aborted && !gate.current && version === operationVersion.current) {
           setConnection('failed');
-          if (progress) {
-            latestValue.current = null;
-            setValue(null);
-            fingerprint = '';
-          }
         }
       } finally {
         if (pendingRead === controller) pendingRead = null;
@@ -489,11 +469,8 @@ export function FeatureView({
     }
     const modelVisibility = () => void refresh(false, true);
     if (edgeModel) host?.addEventListener('edge-model-visibility', modelVisibility);
-    const observeVisibility = progress ? () => void refresh(false, true) : visible;
-    if (progress) window.addEventListener('palboo-chat-context', observeVisibility);
-    document.addEventListener('visibilitychange', observeVisibility);
-    if (git || entry.id === 'board' || entry.id === 'task-progress')
-      window.addEventListener('focus', observeVisibility);
+    document.addEventListener('visibilitychange', visible);
+    if (git || entry.id === 'board') window.addEventListener('focus', visible);
     const unsubscribe = subscribeRefresh?.(visible);
     const timer = subscribeRefresh ? undefined : setInterval(visible, 1500);
     return () => {
@@ -506,10 +483,8 @@ export function FeatureView({
       visibilityChanges?.disconnect();
       afterDockLayout?.disconnect();
       if (edgeModel) host?.removeEventListener('edge-model-visibility', modelVisibility);
-      if (progress) window.removeEventListener('palboo-chat-context', observeVisibility);
-      document.removeEventListener('visibilitychange', observeVisibility);
-      if (git || entry.id === 'board' || entry.id === 'task-progress')
-        window.removeEventListener('focus', observeVisibility);
+      document.removeEventListener('visibilitychange', visible);
+      if (git || entry.id === 'board') window.removeEventListener('focus', visible);
     };
   }, [
     call,
@@ -518,8 +493,8 @@ export function FeatureView({
     subscribeRefresh,
     git,
     gitHandoff,
+    agentTransfer,
     pauseGit,
-    progress,
     gitSession,
     headerActions,
   ]);
@@ -590,7 +565,6 @@ export function FeatureView({
       return null;
     } finally {
       gate.current = false;
-      if (progress) await readAgain.current?.();
       setBusy(false);
       onState();
     }
@@ -651,6 +625,7 @@ export function FeatureView({
         preferences: {
           ...model.preferences,
           hiddenReasoningLevels: entry.modelColumns.hiddenReasoningLevels,
+          showPersistent: entry.modelColumns.showPersistent,
         },
       };
     }
@@ -740,24 +715,23 @@ export function FeatureView({
         )}
       <div
         className="feature-body"
-        aria-busy={!connected}
+        aria-busy={!connected && !(entry.id === 'board' && connection === 'failed')}
         data-reading-key={reading.current.token || entry.id}
         ref={body}
         inert={!active}
       >
         <FeatureContent
-          key={progress ? String(value?.scope ?? '') : entry.id}
+          key={entry.id}
           headerActions={headerActions}
           inlinePluginSetup={entry.placement === 'desktop' || entry.placement === 'edge'}
           refreshIdentity={refreshIdentity}
+          lastBoardRead={lastBoardRead.current}
           gitSession={gitSession}
           hasNotice={!!error || !connected}
           id={entry.id}
           reading={reading.current}
           value={displayValue}
-          locked={
-            locked || ((progress || entry.id === 'outline' || entry.id === 'next') && awaitingRead)
-          }
+          locked={locked || ((entry.id === 'outline' || entry.id === 'next') && awaitingRead)}
           connected={connected}
           call={call}
           operation={operation}

@@ -108,6 +108,91 @@ async function runCases(queue) {
   }
 }
 try {
+  check(
+    'the committed Codex picker provides current capabilities without legacy IPC',
+    async (page) => {
+      await page.evaluate(() => {
+        host.rejectCatalog = true;
+        host.pickerRecords = host.records.slice();
+        const trigger = document.querySelector('button[aria-haspopup="menu"]');
+        const root = { stateNode: {} };
+        root.stateNode.current = root;
+        const owner = {
+          return: root,
+          memoizedProps: {
+            get models() {
+              return host.pickerRecords;
+            },
+            get model() {
+              return host.configs['chat-a'].model;
+            },
+            get reasoningEffort() {
+              return host.configs['chat-a'].reasoning;
+            },
+            selectedServiceTier: null,
+            serviceTierOptions: [{ value: null, iconKind: null }],
+            powerSelections: [],
+            onSelectModel: () => {
+              throw Error('Host operation must use the menu');
+            },
+            onCommitPower: () => {
+              throw Error('Host operation must use the menu');
+            },
+          },
+        };
+        root.child = owner;
+        trigger.__reactFiber$fixture = owner.child = { return: owner, memoizedProps: {} };
+      });
+      const before = await snapshot(page);
+      assert.equal(before.status, 'ready');
+      assert.deepEqual(
+        before.models.map((model) => model.id),
+        ['alpha', 'beta'],
+      );
+      assert.equal(
+        (await page.evaluate(() => window.__palbooModelControl.codexCatalog())).models.length,
+        2,
+      );
+      assert.equal(await page.evaluate(() => host.catalogRequests.length), 0);
+
+      const changed = await apply(page, targetBeta);
+      assert.equal(changed.status, 'success', JSON.stringify(changed.diagnostic));
+      assert.deepEqual(changed.snapshot.current, targetBeta);
+
+      const stale = await page.evaluate(async (selection) => {
+        const api = window.__palbooModelControl;
+        const { target, revision } = await api.snapshot(false);
+        const clicks = host.clicks.length;
+        host.pickerRecords = host.records.slice(1);
+        const result = await api.apply({ target, expectedRevision: revision, selection });
+        return { result, extraClicks: host.clicks.length - clicks };
+      }, targetBeta);
+      assert.equal(stale.result.status, 'failed');
+      assert.equal(stale.extraClicks, 0);
+      assert.deepEqual(
+        stale.result.snapshot.models.map((model) => model.id),
+        ['beta'],
+      );
+
+      await page.evaluate(() =>
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: {
+              type: 'mcp-notification',
+              hostId: 'local',
+              notification: { method: 'account/updated' },
+            },
+          }),
+        ),
+      );
+      assert.equal((await snapshot(page)).models.length, 0);
+      await page.evaluate(() => {
+        host.pickerRecords = host.records.slice();
+      });
+      assert.equal((await snapshot(page)).models.length, 2);
+    },
+    { noCapabilities: true, bridge: true },
+  );
   check('Chat confirms the requested model key after reopening a same-label menu', async (page) => {
     const adapter = readFileSync(
       new URL('../ui/codex/chat-model-picker.js', import.meta.url),
@@ -684,6 +769,138 @@ try {
     },
     { modern: true, defaultRecommendation: true, openPlaceholder: true, speedFlyout: true },
   );
+  check(
+    'Persistent and High presets chain the returned revision across delayed picker and label updates',
+    async (page) => {
+      await page.evaluate(() => {
+        const trigger = document.querySelector('form button');
+        const config = host.configs['chat-a'];
+        config.model = host.records[1].model;
+        config.reasoning = 'high';
+        trigger.textContent = host.records[1].displayName + ' high';
+        trigger.dataset.selectedReasoningEffort = 'high';
+        const root = { stateNode: {} };
+        root.stateNode.current = root;
+        const props = {
+          models: host.records,
+          model: config.model,
+          reasoningEffort: 'high',
+          selectedServiceTier: null,
+          serviceTierOptions: [{ value: null, iconKind: null }],
+          powerSelections: ['high', 'max', 'persistent'].map((reasoningEffort) => ({
+            model: config.model,
+            reasoningEffort,
+          })),
+          onSelectModel() {},
+          onCommitPower() {},
+        };
+        trigger.__reactFiber$test = root.child = { return: root, memoizedProps: props };
+        let timer;
+        new MutationObserver(() => {
+          // 模拟进入持续时短暂缺档，退出时先读到上一档。
+          if (config.reasoning === 'persistent' && !host.holdPicker)
+            props.reasoningEffort = undefined;
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            if (!host.holdPicker) props.reasoningEffort = config.reasoning;
+            trigger.title = host.records[1].displayName + ' · ' + config.reasoning;
+          }, 20);
+        }).observe(trigger, {
+          attributes: true,
+          attributeFilter: ['data-selected-reasoning-effort'],
+        });
+      });
+      let state = await snapshot(page);
+      for (let i = 0; i < 16; i++) {
+        const selection = { ...targetBeta, reasoning: i % 2 ? 'high' : 'persistent' };
+        const result = await page.evaluate(
+          async ({ state, selection }) => {
+            const trigger = document.querySelector('form button');
+            trigger.title = 'Model ' + host.configs['chat-a'].reasoning;
+            return window.__palbooModelControl.apply({
+              target: state.target,
+              expectedRevision: state.revision,
+              selection,
+            });
+          },
+          { state, selection },
+        );
+        assert.equal(result.status, 'success', JSON.stringify(result.diagnostic));
+        assert.deepEqual(result.snapshot.current, selection);
+        state = result.snapshot;
+      }
+      const toggles = () =>
+        page.evaluate(() => host.clicks.filter((c) => c.action === 'persistent').length);
+      assert.equal(await toggles(), 16);
+      await page.evaluate(() => {
+        host.holdPicker = true;
+      });
+      const unconfirmed = await apply(page, { ...targetBeta, reasoning: 'persistent' });
+      assert.equal(unconfirmed.status, 'partial');
+      assert.equal(await toggles(), 17, 'no replay when the committed picker never catches up');
+    },
+    { modern: true, persistent: 'redraw' },
+  );
+  for (const persistent of ['redraw', 'close', 'delayed']) {
+    check(
+      `Persistent beside a regular track switches both ways through menu ${persistent}`,
+      async (page) => {
+        const mode = { ...targetBeta, reasoning: 'persistent' };
+        for (const selection of [
+          mode,
+          mode,
+          targetBeta,
+          { ...targetBeta, reasoning: 'max' },
+          mode,
+        ]) {
+          const result = await apply(page, selection);
+          assert.equal(result.status, 'success', JSON.stringify(result.diagnostic));
+          assert.deepEqual(result.snapshot.current, selection);
+          assert.equal(await page.locator('[role="menu"]').count(), 0);
+        }
+        assert.equal(
+          await page.evaluate(() => host.clicks.filter((e) => e.action === 'persistent').length),
+          3,
+        );
+      },
+      { modern: true, persistent, persistentLabel: persistent === 'close' ? '持续' : 'Persistent' },
+    );
+  }
+  check(
+    'only a matching active Persistent selection can restore the official level',
+    async (page) => {
+      const mode = { ...targetBeta, reasoning: 'persistent' };
+      const exit = { exitPersistent: true };
+      assert.equal((await apply(page, mode, exit)).status, 'failed');
+      assert.equal(await page.evaluate(() => host.triggerEvents), 0);
+      assert.equal((await apply(page, mode)).status, 'success');
+      const restored = await apply(page, mode, exit);
+      assert.equal(restored.status, 'success');
+      assert.deepEqual(restored.snapshot.current, { ...targetBeta, reasoning: 'max' });
+      assert.equal((await apply(page, mode, exit)).status, 'failed');
+      assert.equal(
+        await page.evaluate(() => host.clicks.filter((e) => e.action === 'persistent').length),
+        2,
+      );
+    },
+    { modern: true, persistent: 'close' },
+  );
+  for (const persistent of ['disabled', 'duplicate', 'mixed', 'ignored']) {
+    check(
+      `Persistent ${persistent} never silently succeeds or retries a toggle`,
+      async (page) => {
+        const result = await apply(page, { ...targetBeta, reasoning: 'persistent' });
+        assert.equal(result.status, 'partial');
+        assert.deepEqual(result.snapshot.current, { ...targetBeta, reasoning: 'max' });
+        assert.equal(
+          await page.evaluate(() => host.clicks.filter((e) => e.action === 'persistent').length),
+          persistent === 'ignored' ? 1 : 0,
+        );
+        assert.equal(await page.locator('[role="menu"]').count(), 0);
+      },
+      { modern: true, persistent },
+    );
+  }
   for (const evidence of ['unrelated', 'duplicate', 'invalid']) {
     check(
       `nested Fast control preserves semantic identity checks (${evidence})`,
@@ -703,6 +920,30 @@ try {
         assert.equal(await page.locator('[role="menu"]').count(), 0);
       },
       { modern: true, semanticFastCheckbox: true, semanticFastWrapper: true },
+    );
+  }
+  for (const fastLabel of ['快速', 'Fast']) {
+    check(
+      'two-tier Astra uses the checkbox around its speed glyph (' + fastLabel + ')',
+      async (page) => {
+        for (const speed of ['fast', 'standard']) {
+          const desired = { model: 'alpha', reasoning: 'low', speed };
+          const result = await apply(page, desired);
+          assert.equal(result.status, 'success', result.message);
+          assert.deepEqual(result.snapshot.current, desired);
+        }
+        assert.deepEqual(await page.evaluate(() => host.changes.map((c) => c.speed)), [
+          'fast',
+          'standard',
+        ]);
+      },
+      {
+        modern: true,
+        semanticFastCheckbox: true,
+        nestedFastMarker: true,
+        fastLabel,
+        standardLabel: fastLabel,
+      },
     );
   }
   for (const fastLabel of ['启用快速模式', 'Enable fast mode']) {
@@ -2071,6 +2312,49 @@ try {
       }
       assert.equal(results.length, 52);
     },
+  );
+  check(
+    'back-to-back model writes survive generation changes but reject changed controls',
+    async (page) => {
+      const results = await page.evaluate(async () => {
+        const api = window.__palbooModelControl;
+        let state = await api.snapshot(true);
+        const results = [];
+        for (let i = 0; i < 32; i++) {
+          document.querySelector('header').dataset.streaming = String(i % 2 === 0);
+          const selection = {
+            model: i % 2 ? 'alpha' : 'beta',
+            reasoning: i % 2 ? 'low' : 'high',
+            speed: 'standard',
+          };
+          const result = await api.apply({
+            target: state.target,
+            expectedRevision: state.revision,
+            selection,
+          });
+          state = result.snapshot;
+          results.push([result.status, state.generating, state.current]);
+        }
+        return results;
+      });
+      for (const [i, [status, generating, current]] of results.entries()) {
+        assert.equal(status, 'success');
+        assert.equal(generating, i % 2 === 0);
+        assert.deepEqual(
+          current,
+          i % 2 ? { model: 'alpha', reasoning: 'low', speed: 'standard' } : targetBeta,
+        );
+      }
+      const before = await snapshot(page);
+      const clicks = await page.evaluate(() => {
+        document.querySelector('form button').dataset.selectedReasoningEffort = 'high';
+        return host.triggerEvents;
+      });
+      const refused = await apply(page, targetBeta, { expectedRevision: before.revision });
+      assert.equal(refused.status, 'failed');
+      assert.equal(await page.evaluate(() => host.triggerEvents), clicks);
+    },
+    { modern: true },
   );
   check(
     'generation alone permits next-configuration changes; disabled official controls still refuse',

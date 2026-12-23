@@ -149,6 +149,50 @@ export async function exercisePanels({ page, api, request, waitFor, fixtureOrigi
       await duplicate.evaluate((node) => node.remove());
       await duplicate.dispose();
       await dock.waitFor({ state: 'visible' });
+      const matrix = dock.locator('[data-feature="model"]');
+      const persistent = matrix.locator(
+        '.model-choices [data-model="beta"][data-reasoning="persistent"]',
+      );
+      await persistent.waitFor();
+      await persistent.scrollIntoViewIfNeeded();
+      const heading = dock.locator('.model-persistent-heading');
+      await heading.waitFor();
+      await waitFor(async () => {
+        const [title, cell] = await Promise.all([heading.boundingBox(), persistent.boundingBox()]);
+        return title && cell && Math.abs(title.x + title.width / 2 - cell.x - cell.width / 2) < 1;
+      }, 'Persistent heading aligns with the last column after sidebar remount');
+      assert.equal(await matrix.locator('.model-name [data-reasoning="persistent"]').count(), 0);
+      assert.equal(
+        await dock.locator('[data-reasoning-label]').filter({ hasText: 'Persistent' }).count(),
+        0,
+      );
+      await persistent.click();
+      await waitFor(
+        async () => (await persistent.getAttribute('aria-pressed')) === 'true',
+        'sidebar confirms Persistent after switching models',
+      );
+      assert.deepEqual((await api('state')).snapshot.current, {
+        model: 'beta',
+        reasoning: 'persistent',
+        speed: 'standard',
+      });
+      await persistent.press('Enter');
+      await waitFor(
+        async () =>
+          (await matrix
+            .locator('[data-model="beta"][data-reasoning="max"]')
+            .getAttribute('aria-pressed')) === 'true',
+        'second activation restores the ordinary level from the host',
+      );
+      assert.equal((await api('state')).snapshot.current.reasoning, 'max');
+      await persistent.click();
+      await waitFor(
+        async () => (await persistent.getAttribute('aria-pressed')) === 'true',
+        're-enter Persistent',
+      );
+      record(
+        'sidebar switches model and toggles Persistent in the last column, restoring the host level',
+      );
     }
     await button.click();
     await waitFor(

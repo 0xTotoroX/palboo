@@ -1,7 +1,7 @@
 import { tr } from '../../../shared/i18n.js';
 /*
  * [INPUT]: 胶囊状态、DOM 尺寸、滚动容器与原生窗口偏好。
- * [OUTPUT]: 同轮定位共用边界与锚点，内嵌几何、浮层向入口的整面曲面收放及完成后的外壳切换；保留胶囊位置与原生尺寸同步，停靠开合交由通知协调。
+ * [OUTPUT]: 同轮定位共用边界与锚点，内嵌几何、浮层原位展开 240ms、收起 220ms 及完成后的外壳切换；保留胶囊位置与原生尺寸同步，停靠开合交由通知协调。
  * [POS]: 交互与视图共用的空间计算层。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -139,10 +139,13 @@ function snapRightIfNear(persist = false, animate = false) {
   return true;
 }
 
-function shellLayout() {
+function shellLayout(overlayOnly = false) {
   const bounds = contentSafeBounds();
   const dockRect =
-    !IS_POPOUT && shellState.layoutMode === 'workbench' && shellState.dockStatus === 'open'
+    !overlayOnly &&
+    !IS_POPOUT &&
+    shellState.layoutMode === 'workbench' &&
+    shellState.dockStatus === 'open'
       ? shellState.dockRect
       : null;
   // The dock rect includes host CSS zoom; child layout needs the root's unscaled CSS size.
@@ -483,8 +486,7 @@ function settleMorph(progress, focusTarget = '') {
   }
   if (focusTarget === 'chip' && !expanded) {
     window.requestAnimationFrame(() => {
-      if (isCurrentRuntime(runtimeGeneration))
-        (launcherButton() || shellState.fab)?.focus({ preventScroll: true });
+      if (isCurrentRuntime(runtimeGeneration)) launcherButton()?.focus({ preventScroll: true });
     });
   }
   if (!flushDeferredRender()) syncEyeTracking();
@@ -525,7 +527,7 @@ function startMorph(expanded, focusTarget = '') {
   shellState.fab.setAttribute('aria-expanded', String(expanded));
   const path = overlay
     ? {
-        duration: Math.round((expanded ? 320 : 260) * Math.abs(Number(expanded) - startProgress)),
+        duration: Math.round((expanded ? 240 : 220) * Math.abs(Number(expanded) - startProgress)),
         targetProgress: Number(expanded),
         frames: [],
         panelFrames: [],

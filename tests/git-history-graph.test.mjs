@@ -274,8 +274,32 @@ test('foreign document, scoped CSS, merge details and native keyboard navigation
   const first = frame.locator('[data-commit="other"]');
   const node = frame.locator('[data-commit="merge"]');
   assert.equal(await node.locator('img').count(), 0);
-  assert.equal(await node.locator('.drawing path').count(), 4);
+  assert.equal(await node.locator('.drawing path').count(), 3);
+  assert.equal(await frame.locator('[data-commit="other"] .drawing path').count(), 0);
+  assert.equal(
+    await frame
+      .locator('.drawing path')
+      .evaluateAll((paths) =>
+        paths.every((path) => getComputedStyle(path).strokeDasharray === 'none'),
+      ),
+    true,
+  );
+  assert.equal(await frame.locator('[data-commit="base"] .drawing svg > path').count(), 3);
   assert.equal(await node.locator('.point.is-merge.is-head').count(), 1);
+  for (const [id, size] of [
+    ['merge', 11],
+    ['side', 10],
+  ]) {
+    const graph = frame.locator(`[data-commit="${id}"] .drawing`);
+    assert.deepEqual(
+      await graph.evaluate((drawing) => {
+        const point = drawing.querySelector('.point').getBoundingClientRect();
+        const svg = drawing.querySelector('svg');
+        return [point.width, point.height, getComputedStyle(svg).maskImage !== 'none'];
+      }),
+      [size, size, true],
+    );
+  }
   assert.ok(await frame.getByTitle('Branch · feature/readability').count());
   assert.equal(await frame.locator('[data-commit=side] .ref').count(), 1);
   const starts = await frame

@@ -347,7 +347,11 @@ pub(super) async fn prune_sections(
             if list.writable && store.bindings.includes(&list.id) {
                 for section in tree.sections.get(&list.id).into_iter().flatten() {
                     let key = (list.id.clone(), section.id.clone());
-                    if occupied.contains(&section.id) {
+                    if occupied.contains(&section.id)
+                        || store.pending_sections.values().any(|p| {
+                            !p.review && p.list_id == list.id && p.section_id == section.id
+                        })
+                    {
                         filled.insert(key);
                     } else {
                         empty.insert(key);

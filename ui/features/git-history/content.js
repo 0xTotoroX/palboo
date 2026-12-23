@@ -231,6 +231,7 @@ function crossingMask(doc, width) {
 function drawing(doc, row, head) {
   const box = element(doc, 'span', 'drawing');
   box.setAttribute('aria-hidden', 'true');
+  box.style.setProperty('--node-x', laneX(row.lane) + 'px');
   const svg = doc.createElementNS(svgNS, 'svg');
   // SVG 使用本行的实际像素宽度，剩余图列留白由列表统一分配。
   const width = gutter(row.width);
@@ -240,10 +241,11 @@ function drawing(doc, row, head) {
   svg.setAttribute('fill', 'none');
   svg.setAttribute('stroke', 'currentColor');
   svg.setAttribute('stroke-width', '1.3');
+  const passing = row.passing.filter(({ anchor }) => !anchor);
   const through = doc.createElementNS(svgNS, 'g');
-  if (row.passing.length) svg.append(through);
+  if (passing.length) svg.append(through);
   let mask;
-  function edge(from, to, y1, y2, dotted) {
+  function edge(from, to, y1, y2) {
     const path = doc.createElementNS(svgNS, 'path');
     const x1 = laneX(from),
       x2 = laneX(to),
@@ -253,7 +255,7 @@ function drawing(doc, row, head) {
     path.setAttribute('vector-effect', 'non-scaling-stroke');
     if (
       from !== to &&
-      row.passing.some(({ lane }) => lane > Math.min(from, to) && lane < Math.max(from, to))
+      passing.some(({ lane }) => lane > Math.min(from, to) && lane < Math.max(from, to))
     ) {
       // 仅擦除经过本行的直轨。透明材质与悬停底色会自然透出，共同端点也不会断开。
       if (!mask) {
@@ -266,19 +268,19 @@ function drawing(doc, row, head) {
       gap.setAttribute('stroke-width', '4.5');
       mask.append(gap);
     }
-    if (dotted) path.setAttribute('stroke-dasharray', '2.5 3');
     return path;
   }
-  for (const { lane, anchor } of row.passing) through.append(edge(lane, lane, 0, 40, anchor));
-  for (const { lane, anchor } of row.incoming) svg.append(edge(lane, row.lane, 0, 20, anchor));
+  for (const { lane } of passing) through.append(edge(lane, lane, 0, 40));
+  for (const { lane, anchor } of row.incoming) {
+    if (!anchor) svg.append(edge(lane, row.lane, 0, 20));
+  }
   for (const { lane, boundary } of row.outgoing) {
-    svg.append(edge(row.lane, lane, 20, boundary ? 36 : 40, boundary));
+    if (!boundary) svg.append(edge(row.lane, lane, 20, 40));
   }
   const point = element(doc, 'span', 'point');
   if (row.commit.id === head) point.classList.add('is-head');
   if (!row.outgoing.length) point.classList.add('is-root');
   if (row.outgoing.length > 1) point.classList.add('is-merge');
-  point.style.setProperty('--node-x', laneX(row.lane) + 'px');
   box.append(svg, point);
   return box;
 }

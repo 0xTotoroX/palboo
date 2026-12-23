@@ -1,11 +1,13 @@
 import { tr } from '../shared/i18n.js';
-/* [INPUT]: 宿主公开 DOM 的右侧标签、插件菜单及当前聊天标识。
+/* [INPUT]: 宿主公开 DOM 的右侧标签、插件菜单、当前聊天标识与空白主输入区。
  * [OUTPUT]: Palboo 插件页签联动；设置和网站共用可见浏览器入口。复用已选中的设置文档时标记原页重开，Dev 试验可选择切换聊天后恢复。
  * [POS]: 最小宿主适配，不调用私有 IPC、不读取正文、不改变插件线程绑定。
  * [PROTOCOL]: 变更时同步 codex/AGENTS.md；真实宿主由用户手动验收。 */
 import { mainChatSessionId } from './context.js';
+import { DOTS_SURFACE, emptyMainChatSource } from './page-context.js';
 const NAME = 'Palboo';
 const NAMES = [NAME, 'PALBOO'];
+const SETTINGS_NAMES = ['Palboo 设置', 'Palboo Settings'];
 const OWN = '[data-palboo-launcher],[data-companion-stepwise-root],[data-palboo-features-root]';
 const RIGHT = '[data-app-shell-focus-area="right-panel"]';
 const visible = (node) => {
@@ -46,6 +48,7 @@ function tab() {
   );
 }
 const sessionKey = () => mainChatSessionId();
+export const settingsBrowserSource = () => sessionKey() || emptyMainChatSource();
 class SourceChanged extends Error {
   constructor() {
     super(tr('聊天正在切换，旧操作已取消。'));
@@ -266,24 +269,26 @@ export function createPluginTabLink({ onOpened, onStatus, follow = true }) {
   };
 }
 
+/** @typedef {{signal?:AbortSignal,expectedSource?:string|Element|null,isCurrent?:()=>boolean,tabKey?:string}} BrowserOptions */
+
 /** 本机设置只经可见宿主控件激活或提交；返回 submitted 不代表网页加载成功。
  * @param {string} url
- * @param {{signal?:AbortSignal,expectedSession?:string|null,isCurrent?:()=>boolean,tabKey?:string}} options
+ * @param {BrowserOptions} options
  */
 export function openSettingsBrowser(url, options = {}) {
   return openBrowser(url, options, true);
 }
 /** @param {string} url
- * @param {{signal?:AbortSignal,expectedSession?:string|null,isCurrent?:()=>boolean,tabKey?:string}} options */
+ * @param {BrowserOptions} options */
 export function openWebsiteBrowser(url, options = {}) {
   return openBrowser(url, options, false);
 }
 /** @param {string} url
- * @param {{signal?:AbortSignal,expectedSession?:string|null,isCurrent?:()=>boolean,tabKey?:string}} options
+ * @param {BrowserOptions} options
  * @param {boolean} localOnly */
 async function openBrowser(
   url,
-  { signal, expectedSession, isCurrent = () => true, tabKey } = {},
+  { signal, expectedSource, isCurrent = () => true, tabKey } = {},
   localOnly = true,
 ) {
   let target;
@@ -312,13 +317,15 @@ async function openBrowser(
     if (localOnly) params.delete('settings-tab');
     return params.toString();
   };
-  let key = expectedSession || sessionKey();
+  const readSource = localOnly ? settingsBrowserSource : sessionKey;
+  let key = expectedSource || readSource();
   const deadline = Date.now() + 10000;
   const check = () => {
     signal?.throwIfAborted();
     if (!isCurrent()) throw Error(tr(localOnly ? '设置打开已取消。' : '已取消打开网页。'));
-    const current = sessionKey();
-    if (key && current && current !== key) throw new SourceChanged();
+    const current = readSource();
+    if ((key && current && current !== key) || (key instanceof Element && !key.isConnected))
+      throw new SourceChanged();
     if (document.visibilityState !== 'visible') throw Error(tr('当前窗口不可见，请返回后重试。'));
   };
   const pause = () =>
@@ -336,7 +343,7 @@ async function openBrowser(
     });
   const activate = (node, recovering = false) => {
     check();
-    if (!recovering && !sessionKey()) throw Error(tr('聊天正在切换，请稍后重试。'));
+    if (!recovering && !readSource()) throw Error(tr('聊天正在切换，请稍后重试。'));
     if (!visible(node) || node.matches(':disabled,[aria-disabled="true"]'))
       throw Error(tr('宿主浏览器入口不可用。'));
     node.click();
@@ -345,11 +352,11 @@ async function openBrowser(
     const split = unique('button', ['进入分屏视图', 'Enter split view']);
     if (split && split.getAttribute('aria-pressed') !== 'true') activate(split, true);
   };
-  const wait = async (read, message, requireIdentity = true) => {
+  const wait = async (read, message, requireSource = true) => {
     while (Date.now() < deadline) {
       check();
-      if (requireIdentity && !sessionKey()) restoreSplit();
-      if (!requireIdentity || sessionKey()) {
+      if (requireSource && !readSource()) restoreSplit();
+      if (!requireSource || readSource()) {
         const result = read();
         if (result) return result;
       }
@@ -360,7 +367,7 @@ async function openBrowser(
   check();
   restoreSplit();
   key = await wait(
-    sessionKey,
+    readSource,
     tr(localOnly ? '请从可识别的当前聊天打开设置。' : '请从当前聊天重新打开网页。'),
     false,
   );
@@ -394,7 +401,7 @@ async function openBrowser(
         await pause();
         check();
         tabs = visibleTabs();
-        if (tabs.some((tab) => ['Palboo 设置', 'Palboo Settings'].includes(label(tab)))) break;
+        if (tabs.some((tab) => SETTINGS_NAMES.includes(label(tab)))) break;
       }
     }
     const selectedAddress = (tab) => {
@@ -407,6 +414,7 @@ async function openBrowser(
     };
     const selected = tabs.find((tab) => selectedAddress(tab));
     const matchesSettings = (tab) => {
+      if (!SETTINGS_NAMES.includes(label(tab))) return false;
       const input = selectedAddress(tab);
       if (!(input instanceof HTMLInputElement) || !addressMatches(input, !!comparableQuery(target)))
         return false;
@@ -414,9 +422,7 @@ async function openBrowser(
       const address = new URL(input.value.includes('://') ? input.value : `http://${input.value}`);
       return !tabKey || !!address.searchParams.get('settings-tab');
     };
-    const candidates = tabs.filter((tab) =>
-      ['Palboo 设置', 'Palboo Settings'].includes(label(tab)),
-    );
+    const candidates = tabs.filter((tab) => SETTINGS_NAMES.includes(label(tab)));
     for (const tab of selected
       ? [selected, ...candidates.filter((tab) => tab !== selected)]
       : candidates) {
@@ -519,7 +525,7 @@ async function openBrowser(
   };
   check();
   if (
-    !sessionKey() ||
+    !readSource() ||
     address() !== input ||
     input.value !== '' ||
     (entry.blank && blankAddress() !== input)
@@ -532,18 +538,20 @@ async function openBrowser(
   // 有界等待代替可能被隐藏窗口暂停的 requestAnimationFrame。
   await pause();
   check();
-  if (!sessionKey() || !input.isConnected || address() !== input || input.value !== url)
+  if (!readSource() || !input.isConnected || address() !== input || input.value !== url)
     throw Error(tr('浏览器地址栏已变化，请重试。'));
-  const enter = new KeyboardEvent('keydown', {
-    key: 'Enter',
-    code: 'Enter',
-    bubbles: true,
-    cancelable: true,
-  });
-  input.dispatchEvent(enter);
-  input.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', bubbles: true }));
   const unconfirmed = tr('未确认地址已提交，请检查浏览器标签。');
-  if (!enter.defaultPrevented) throw Error(unconfirmed);
+  const submit = (input) => {
+    input.focus();
+    check();
+    if (document.activeElement !== input) throw Error(tr('浏览器地址栏已变化，请重试。'));
+    const enterKey = { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true };
+    const enter = new KeyboardEvent('keydown', enterKey);
+    input.dispatchEvent(enter);
+    input.dispatchEvent(new KeyboardEvent('keyup', enterKey));
+    if (!enter.defaultPrevented) throw Error(unconfirmed);
+  };
+  submit(input);
   const committedAddress = () => {
     if (localOnly && !tabKey) {
       const current = address();
@@ -576,6 +584,34 @@ async function openBrowser(
     throw Error(tr('未能确认网页已打开，请查看 ChatGPT 的浏览器标签。'));
   }
   await wait(committedAddress, unconfirmed);
+  if (
+    tabKey &&
+    key instanceof Element &&
+    key.matches(DOTS_SURFACE) &&
+    input.matches('[role="combobox"]')
+  ) {
+    // Dots can turn the workspace search box into a browser tab without loading its URL.
+    // Retry only in that new tab, while its own verified address is still selected.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await pause();
+      check();
+      const current = committedAddress();
+      if (!current || current === input) continue;
+      const panel = current.closest('[role="tabpanel"][data-tab-id]');
+      const tab =
+        panel &&
+        document.querySelector(
+          `[role="tab"][aria-selected="true"][aria-controls="${CSS.escape(panel.id)}"]`,
+        );
+      if (!panel || !tab || panelId(tab) !== panelId(current)) break;
+      if (
+        SETTINGS_NAMES.includes(panel.getAttribute('aria-label')) ||
+        SETTINGS_NAMES.includes(label(tab))
+      )
+        break;
+      if (attempt === 3 && readSource() === key) submit(current);
+    }
+  }
   restoreSplit();
   await wait(committedAddress, tr('设置地址已提交，请在 ChatGPT 的浏览器标签中查看。'));
   check();

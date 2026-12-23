@@ -1,5 +1,5 @@
 // [INPUT]: 共享提醒事项连接器的私有发现记录和本机读写 API。
-// [OUTPUT]: Apple 提醒事项同步请求，以及用 EventKit 本机 ID 索引的群组和分区。
+// [OUTPUT]: Apple 提醒事项基础同步、原项跨列表移动、独立原生请求、按 ID 核对分区写入和目录成员。
 // [POS]: Palboo 与独立提醒事项连接器的传输边界。
 use anyhow::{Context, Result, anyhow, ensure};
 use reqwest::{Client, RequestBuilder, Url, redirect::Policy};
@@ -34,6 +34,8 @@ pub struct Hierarchy {
     pub sections: BTreeMap<String, Vec<Section>>,
     /// 键与 EKReminder.calendarItemIdentifier 相同；值是所属列表内的连接器分区 ID。
     pub membership: BTreeMap<String, String>,
+    /// Includes unsectioned reminders so a fresh read can verify the writable target before assignment.
+    pub item_lists: BTreeMap<String, String>,
     /// 仅表示本次树的分区归属已由连接器实时读取。false 时缺项也不能证明已移出分区。
     pub fresh: bool,
     /// 按连接器 accounts/lists 的原始顺序，含空列表。v2 未承诺 Apple 侧栏的手动顺序。
@@ -305,6 +307,37 @@ async fn setup_bundle(home: &Path, running_build: u32) -> Result<Option<(u32, Pa
     Ok(best)
 }
 
+pub(super) async fn native(payload: &Value) -> Result<Value> {
+    let home = dirs::home_dir().context("无法定位当前用户目录")?;
+    let (client, address, runtime, health) = connect(&home).await?;
+    ensure!(
+        health.connector_build >= 18 && health.reminders_authorized,
+        "当前连接器未提供原生事项操作"
+    );
+    let response = client
+        .post(format!("http://{address}/api/reminders/native"))
+        .timeout(Duration::from_secs(10))
+        .bearer_auth(runtime.token)
+        .json(payload)
+        .send()
+        .await
+        .context("未收到原生事项回执，请先刷新核对")?;
+    let ok = response.status().is_success();
+    let result: Value = response
+        .json()
+        .await
+        .context("未确认原生事项结果，请刷新")?;
+    ensure!(
+        ok,
+        "{}",
+        result["error"]
+            .as_str()
+            .filter(|s| s.chars().count() <= 120)
+            .unwrap_or("原生事项操作未确认，请刷新核对")
+    );
+    Ok(result)
+}
+
 pub async fn request(payload: Value) -> Result<Value> {
     let home = dirs::home_dir().context("无法定位当前用户目录")?;
     let connection = connect(&home).await;
@@ -353,6 +386,13 @@ pub async fn request(payload: Value) -> Result<Value> {
         );
     }
     if matches!(operation, Some("editHierarchy" | "pruneEmptyGroup")) {
+        ensure!(
+            !matches!(
+                payload["action"].as_str(),
+                Some("createGroup" | "deleteGroup")
+            ) || health.connector_build >= 16,
+            "新建或删除 Apple 群组需要提醒事项连接器 1.3.0 或更新版本"
+        );
         ensure!(
             payload["action"] != "pruneList" || health.connector_build >= 15,
             "清理只有完成事项的 Apple 列表需要升级提醒事项连接器至 1.2.0 或更新版本"
@@ -411,8 +451,10 @@ pub async fn request(payload: Value) -> Result<Value> {
     )
     .await?;
     if operation == Some("snapshot") {
+        result["nativeTasks"] = json!(health.connector_build >= 18);
         result["hierarchyEditable"] = json!(health.connector_build >= 11);
         result["groupEditable"] = json!(health.connector_build >= 12);
+        result["groupManagement"] = json!(health.connector_build >= 16);
         result["verifiedGroupCleanup"] = json!(health.connector_build >= 14);
         result["verifiedCompletedListCleanup"] = json!(health.connector_build >= 15);
         result["verifiedMaintenance"] = json!(health.connector_build >= 10);
@@ -428,6 +470,71 @@ pub async fn request(payload: Value) -> Result<Value> {
 pub async fn fetch() -> Result<Hierarchy> {
     let home = dirs::home_dir().context("无法定位当前用户目录")?;
     read_tree(&home).await?.into_hierarchy()
+}
+
+// 使用连接器已有的原项移动接口。写入前调用方另核对来源、归属和目标账户。
+pub(super) async fn move_item(remote: &super::model::Remote, destination: &str) -> Result<String> {
+    let id = uuid::Uuid::parse_str(&remote.id).context("无效的 Apple 事项身份")?;
+    let home = dirs::home_dir().context("无法定位当前用户目录")?;
+    let (client, address, runtime, health) = connect(&home).await?;
+    ensure!(
+        health.reminders_authorized && health.connector_build >= 18,
+        "提醒事项层级暂不可用"
+    );
+    let fields = &remote.fields;
+    let result:Value=read_json(client.patch(format!("http://{address}/api/reminders/items/{id}"))
+        .bearer_auth(runtime.token)
+        .json(&json!({"list_id":destination, "expected":{"title":fields.title,"notes":fields.notes,"completed":fields.completed}}))).await?;
+    ensure!(
+        result["list_id"] == destination
+            && result["title"] == fields.title
+            && result["notes"] == fields.notes
+            && result["completed"] == fields.completed,
+        "移动后未确认原待办，请刷新核对"
+    );
+    Ok(result["id"]
+        .as_str()
+        .context("未确认移动后的事项身份")?
+        .to_owned())
+}
+
+pub(super) async fn assign_section(item: &str, section: &str) -> Result<()> {
+    set_section(item, Some(section)).await
+}
+pub(super) async fn set_section(item: &str, section: Option<&str>) -> Result<()> {
+    let arguments = match section {
+        Some(s) => json!([item, "--section", s]),
+        None => json!([item, "--unsection"]),
+    };
+    let home = dirs::home_dir().context("无法定位当前用户目录")?;
+    let (client, address, runtime, health) = connect(&home).await?;
+    ensure!(
+        health.connector_build >= 11 && health.reminders_authorized,
+        "分区编辑暂不可用"
+    );
+    let receipt: Value = read_json(
+        client
+            .post(format!("http://{address}/api/reminders/organize"))
+            .bearer_auth(runtime.token)
+            .json(&json!({"operation":"item-section","arguments":arguments})),
+    )
+    .await?;
+    ensure!(
+        receipt["verified"] == true
+            && receipt["object"]["id"]
+                .as_str()
+                .is_some_and(|id| id.eq_ignore_ascii_case(item))
+            && match section {
+                Some(s) => receipt["object"]["section_id"]
+                    .as_str()
+                    .is_some_and(|id| id.eq_ignore_ascii_case(s)),
+                None => receipt["object"]
+                    .get("section_id")
+                    .is_some_and(Value::is_null),
+            },
+        "待办分区归属尚未确认"
+    );
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -490,7 +597,6 @@ impl Tree {
             empty_group_ids: self.empty_group_ids,
             ..Default::default()
         };
-        let mut seen_items = BTreeSet::new();
         for account in self.accounts {
             result.accounts.push(CatalogAccount {
                 name: account.name,
@@ -521,7 +627,13 @@ impl Tree {
                 );
                 for item in list.items {
                     let reminder = eventkit_id(&item.id)?;
-                    ensure!(seen_items.insert(reminder.clone()), "连接器返回了重复事项");
+                    ensure!(
+                        result
+                            .item_lists
+                            .insert(reminder.clone(), calendar.clone())
+                            .is_none(),
+                        "连接器返回了重复事项"
+                    );
                     if let Some(section) = item.section_id {
                         if sections.contains(section.as_str()) {
                             result.membership.insert(reminder, section);

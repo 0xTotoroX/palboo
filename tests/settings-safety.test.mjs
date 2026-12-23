@@ -23,7 +23,7 @@ import React,{useEffect}from'react';import{createRoot}from'react-dom/client';
 import{NextSettings}from'./ui/settings/next-settings';import{QuickPromptSettings}from'./ui/settings/quick-prompt-settings';import{ConnectionSettings}from'./ui/settings/connection-settings';
 import{SettingsForm}from'./ui/settings/settings-controls';import{useSettingsForm}from'./ui/settings/use-settings-form';
 import{TerminologySettings}from'./ui/settings/terminology-settings';
-function App(){const e=useSettingsForm(false,undefined,v=>Object.fromEntries(["enabled", "quickPromptsEnabled", "quickPromptClickMode", "quickPromptLabelOnly", "answerOutlineEnabled", "promptEnhancementEnabled", "generationMode", "hostRestartPolicy", "provider", "protocol", "model", "baseUrl", "apiKeyEnv", "maxItems", "directionSource", "directionLibrary", "selectedDirections", "jev", "quickPrompts", "maxInputChars", "maxOutputTokens", "timeoutMs"].map(key=>[key,v[key]])),()=>{});useEffect(()=>{e.load(window.fixture);window.loadSettings=e.load},[]);
+function App(){const e=useSettingsForm(false,undefined,v=>Object.fromEntries(["enabled", "quickPromptsEnabled", "quickPromptClickMode", "quickPromptLabelOnly", "answerOutlineEnabled", "promptEnhancementEnabled", "generationMode", "hostRestartPolicy", "codexModel", "maxItems", "directionSource", "directionLibrary", "selectedDirections", "quickPrompts", "maxInputChars", "timeoutMs"].map(key=>[key,v[key]])),()=>{});useEffect(()=>{e.load(window.fixture);window.loadSettings=e.load},[]);
 return <div><SettingsForm editor={e} notify={()=>{}} active><NextSettings editor={e}/><QuickPromptSettings editor={e}/><ConnectionSettings editor={e} live view={{connection:{status:'connected',endpoint:'9229',targets:[]}}} notify={()=>{}}/></SettingsForm><TerminologySettings active/></div>}
 createRoot(document.getElementById('root')).render(<App/>);`,
         },
@@ -44,9 +44,7 @@ createRoot(document.getElementById('root')).render(<App/>);`,
       page.setDefaultTimeout(10000);
       let settings = {
         ...fixtureSettings,
-        directionSource: 'smart',
-        storedJevApiKey: true,
-        jevKeyConfigured: true,
+        directionSource: 'auto',
       };
       const terms = {
         entries: [],
@@ -61,8 +59,7 @@ createRoot(document.getElementById('root')).render(<App/>);`,
           revision: 1,
         },
       };
-      let failKey = false,
-        failPrompt = false,
+      let failPrompt = false,
         failImport = false;
       const writes = [];
       await page.route('https://safety.test/**', async (route) => {
@@ -78,19 +75,10 @@ createRoot(document.getElementById('root')).render(<App/>);`,
         if (url.pathname === '/api/settings') {
           if (body?.quickPrompts && failPrompt)
             return route.fulfill({ status: 500, json: { message: '合成提示词删除失败' } });
-          if (body?.clearJevApiKey && failKey)
-            return route.fulfill({ status: 500, json: { message: '合成密钥删除失败' } });
           if (body) {
-            assert.equal(body.expectedRevision, settings.configurationRevision);
-            const { expectedRevision, apiKey, clearApiKey, jevApiKey, clearJevApiKey, ...patch } =
-              body;
-            settings = {
-              ...settings,
-              ...patch,
-              configurationRevision: settings.configurationRevision + 1,
-            };
-            if (clearJevApiKey)
-              settings = { ...settings, storedJevApiKey: false, jevKeyConfigured: false };
+            const { expectedRevision, ...patch } = body;
+            assert.equal(expectedRevision, settings.configurationRevision);
+            settings = { ...settings, ...patch, configurationRevision: expectedRevision + 1 };
           }
           result = settings;
         } else if (url.pathname === '/api/performance') {
@@ -140,49 +128,6 @@ createRoot(document.getElementById('root')).render(<App/>);`,
         await dialog.waitFor({ state: 'hidden' });
       };
       const accept = (label) => dialog.getByRole('button', { name: label, exact: true }).click();
-      const jevDelete = page.getByRole('button', { name: '删除已保存的 Jev 密钥', exact: true });
-      await page.getByRole('button', { name: '更换 Jev 密钥' }).waitFor();
-      assert.equal(await page.locator('input#jev-key').count(), 0);
-      await page.getByRole('button', { name: '更换 Jev 密钥' }).click();
-      assert.equal(await page.getByRole('button', { name: '显示新密钥' }).count(), 0);
-      await page.locator('#jev-key').fill('fixture-new-key');
-      await page.getByRole('button', { name: '显示新密钥' }).click();
-      assert.equal(writes.length, 0);
-      await page.getByRole('button', { name: '取消更换' }).click();
-      assert.equal(writes.length, 0);
-      await jevDelete.click();
-      assert.equal(
-        await dialog
-          .getByRole('button', { name: '取消', exact: true })
-          .evaluate((el) => el === document.activeElement),
-        true,
-      );
-      await page.keyboard.press('Escape');
-      assert.equal(writes.length, 0);
-      await jevDelete.click();
-      await cancel();
-      assert.equal(writes.length, 0);
-      failKey = true;
-      await jevDelete.click();
-      await accept('确认删除');
-      await dialog.getByRole('alert').filter({ hasText: '合成密钥删除失败' }).waitFor();
-      assert.deepEqual(writes.at(-1).body, {
-        clearJevApiKey: true,
-        expectedRevision: settings.configurationRevision,
-      });
-      assert.equal(settings.storedJevApiKey, true);
-      assert.equal(settings.storedApiKey, fixtureSettings.storedApiKey);
-      await cancel();
-      const failedCount = writes.length;
-      await page.getByRole('heading', { name: '建议生成', exact: true }).click();
-      await page.waitForTimeout(250);
-      assert.equal(writes.length, failedCount, 'failed deletion is not retried by blur');
-      failKey = false;
-      await jevDelete.click();
-      await accept('确认删除');
-      await page.locator('input#jev-key').waitFor();
-      assert.equal(settings.storedJevApiKey, false);
-      assert.equal(settings.apiKeyConfigured, true);
       assert.equal(
         await page.getByRole('textbox', { name: '方向名称 1', exact: true }).isVisible(),
         false,
@@ -371,13 +316,6 @@ createRoot(document.getElementById('root')).render(<App/>);`,
       await dialog.waitFor({ state: 'hidden' });
       assert.equal(terms.imports.jobs.length, 0);
       assert.equal(writes.at(-1).body.revision, 3);
-      assert.deepEqual(
-        settings.jev,
-        fixtureSettings.jev,
-        'credential removal retains endpoint/model/consent',
-      );
-      assert.equal(settings.baseUrl, fixtureSettings.baseUrl);
-
       await page.getByRole('button', { name: '返回设置', exact: true }).click();
 
       // The display switch saves only its preference, even with an unfinished phrase.

@@ -7,6 +7,10 @@ import AppKit
 extension LifecycleNotice {
     func checkMotion() {
         displayPicker.selectItem(at: 0); theme.selectedSegment = 2; changeAppearance(); playStart()
+        guard let bands = startupBands, let first = bands.layer?.contents as AnyObject?,
+              CFGetTypeID(first) == CGImage.typeID else {
+            preconditionFailure("missing startup background")
+        }
         let top = panel.frame.maxY
         let deadline = Date().addingTimeInterval(5)
         func checkFirstStep() {
@@ -23,7 +27,11 @@ extension LifecycleNotice {
             precondition(completed >= 1 && rows.count >= 2)
             precondition(abs(panel.frame.maxY - top) < 1, "top before=\(top), after=\(panel.frame.maxY)")
             precondition(content.bounds.contains(progress.frame))
+            precondition(startupBands === bands && bands.animating == !reduce)
+            if !reduce { precondition((bands.layer?.contents as AnyObject?) !== first) }
             playExit()
+            precondition(startupBands == nil && bands.superview == nil && !bands.animating)
+            precondition(count.textColor == palette.muted)
             let finishDeadline = Date().addingTimeInterval(12)
             func waitForCompletion() {
                 guard self.completed == self.exitSteps.count else {
@@ -58,8 +66,9 @@ extension LifecycleNotice {
         // 只驱动真实提示逻辑，不连接后台或读取用户缓存。
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { preconditionFailure("live dismissal checks timed out") }
         preferenceTimer?.invalidate(); live = true; beginLive(exiting: false)
+        precondition(startupBands != nil)
         liveSuccess(exiting: false) { [self] in
-            precondition(!panel.isVisible && completed == steps.count)
+            precondition(!panel.isVisible && completed == steps.count && startupBands == nil)
             beginLive(exiting: true)
             var staleCallback = false
             liveSuccess(exiting: true) { staleCallback = true }
@@ -67,6 +76,7 @@ extension LifecycleNotice {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [self] in
                 precondition(failed && panel.isVisible && !staleCallback, "late failure was dismissed by stale success")
                 motion.state = .on; beginLive(exiting: false)
+                precondition(startupBands?.animating == false)
                 liveSuccess(exiting: false) { [self] in
                     precondition(!panel.isVisible && completed == steps.count)
                     beginLive(exiting: true)
@@ -77,7 +87,7 @@ extension LifecycleNotice {
                     precondition(!panel.isVisible && callbacks == 1, "manual dismissal must hand off exactly once")
                     for display in [1, 2] {
                         displayPicker.selectItem(at: display); hide(); beginLive(exiting: false)
-                        precondition(!panel.isVisible, "non-popup mode opened automatically")
+                        precondition(!panel.isVisible && startupBands == nil, "non-popup mode opened automatically")
                         if display == 1 { show(); precondition(panel.isVisible) }
                         var completedImmediately = false
                         liveSuccess(exiting: false) { completedImmediately = true }
@@ -87,6 +97,29 @@ extension LifecycleNotice {
                 }
             }
         }
+    }
+    func checkStartupBands() {
+        reset(exiting: false)
+        theme.selectedSegment = 2
+        motion.state = .on
+        changeAppearance()
+        show()
+        guard let bands = startupBands else { preconditionFailure("missing static startup background") }
+        precondition(!bands.animating && bands.dark && bands.frame == content.bounds)
+        precondition(content.subviews.first === bands && bands.hitTest(.zero) == nil)
+        let start = bands.pixels(elapsed: 0)
+        precondition(start == bands.pixels(elapsed: 10) && start != bands.pixels(elapsed: 2.5))
+        let expected: [[UInt8]] = [[105,31,33], [125,56,28], [109,80,26], [53,80,33], [26,70,63], [29,53,84], [56,35,71]]
+        for n in 1...7 {
+            let offset = (11*n * StartupBands.width + 111*n/8) * 4
+            precondition(Array(start[offset..<(offset + 3)]) == expected[n-1])
+        }
+        theme.selectedSegment = 1
+        changeAppearance()
+        precondition(startupBands?.dark == false && bands.superview == nil)
+        hide()
+        precondition(startupBands == nil)
+        motion.state = .off
     }
     func check() {
         var checks = 0
@@ -107,6 +140,7 @@ extension LifecycleNotice {
         acceptHostAppearance(purple); precondition(palette == retained && panel.appearance?.name == .darkAqua)
         precondition(HostPalette.parse("rgba(1, 2, 3, nan)", dark: false) == nil)
         precondition(HostPalette.parse("#00000000", dark: false)?.alphaComponent == 0)
+        checkStartupBands()
         checks += 12
         let screens = [CGRect(x: 0, y: 0, width: 1440, height: 900), CGRect(x: 1440, y: -200, width: 1920, height: 1080), CGRect(x: -1024, y: 0, width: 1024, height: 768)]
         for (bounds, expected) in [(CGRect(x: 50, y: 50, width: 800, height: 600), 0), (CGRect(x: 1500, y: 100, width: 900, height: 700), 1), (CGRect(x: -900, y: 180, width: 700, height: 500), 2), (CGRect(x: 1300, y: 100, width: 700, height: 500), 1)] {
@@ -131,6 +165,10 @@ extension LifecycleNotice {
                             precondition(content.bounds.contains(progress.frame) && content.bounds.contains(count.frame), "material=\(materialName) step=\(step) shell=\(shell.bounds) surface=\(surface!.frame) content=\(content.bounds) progress=\(progress.frame) count=\(count.frame)")
                             for row in rows {
                                 precondition(content.bounds.contains(row.frame))
+                                if !row.active {
+                                    precondition(row.mark.contentTintColor == (exiting ? palette.muted : progress.accent))
+                                    precondition(row.text.textColor == row.duration.textColor)
+                                }
                                 precondition(row.text.attributedStringValue.size().width < row.text.frame.width)
                                 precondition(row.subviews.count == 3)
                                 precondition(row.text.frame.maxX < row.duration.frame.minX)

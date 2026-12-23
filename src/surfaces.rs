@@ -17,7 +17,9 @@ use std::{
 pub const PLACEMENTS: [&str; 4] = ["sidebar", "overlay", "desktop", "edge"];
 
 pub(crate) fn validate_backup(value: &Value) -> Result<()> {
-    serde_json::from_value::<Preferences>(value.clone())?.validate()
+    let mut prefs: Preferences = serde_json::from_value(value.clone())?;
+    prefs.strip_retired();
+    prefs.validate()
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -131,6 +133,14 @@ impl Default for Preferences {
     }
 }
 impl Preferences {
+    pub(crate) fn strip_retired(&mut self) {
+        self.edge_tabs
+            .order
+            .retain(|id| id != crate::features::RETIRED_TASK_PROGRESS);
+        if self.edge_tabs.selected == crate::features::RETIRED_TASK_PROGRESS {
+            self.edge_tabs.selected.clear();
+        }
+    }
     fn validate(&self) -> Result<()> {
         self.edge_tabs.validate()?;
         ensure!(
@@ -170,7 +180,8 @@ impl Surfaces {
         let mut error = None;
         let preferences = match loaded {
             Ok(bytes) => serde_json::from_slice::<Preferences>(&bytes)
-                .and_then(|p| {
+                .and_then(|mut p| {
+                    p.strip_retired();
                     p.validate().map_err(serde::de::Error::custom)?;
                     Ok(p)
                 })

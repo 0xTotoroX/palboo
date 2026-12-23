@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 启动令牌、React 与本机认证 API/SSE。
- * [OUTPUT]: 公开数据类型、可取消 request、认证宿主字体读取与 useCompanion 状态订阅。首次连接及重新显示设置页按需读取宿主外观，由同一事件流交付。
+ * [OUTPUT]: 入口凭据接收、公开数据类型、可取消 request、认证宿主字体读取与 useCompanion 状态订阅。首次连接及重新显示设置页按需读取宿主外观，由同一事件流交付。
  * [POS]: 网页通信层，令牌在同源标签页共享并自动恢复认证连接；认证状态中的 Dev 地址将普通设置入口导向监督进程。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -19,7 +19,7 @@ export interface View {
     targets: { id: string; title: string; url: string }[];
   };
   desktop: { hasAnswer: boolean; headings: number };
-  model: { provider: string; model: string; label: string; available: boolean; reason: string };
+  model: { available: boolean; reason: string };
   updatedAt: number;
   configurationRevision: number;
   systemLanguage?: 'zh-CN' | 'en';
@@ -73,6 +73,11 @@ function readToken() {
     );
   }
   return token;
+}
+
+// 预加载窗口在发起第一条网页请求前就可能长时间处于隐藏状态。
+export function consumeEntryToken(): void {
+  readToken();
 }
 
 export class ApiError extends Error {
@@ -169,7 +174,7 @@ export function useCompanion(followSettingsUrl = true) {
   useEffect(() => {
     setLive(false);
     if (!credential) {
-      setError(tr('尚未连接 Palboo。请右键点击左栏的 Palboo 图标，重新打开设置。'));
+      setError(tr('尚未连接 Palboo。请从 macOS 状态栏的 Palboo 菜单重新打开设置。'));
       return;
     }
     const controller = new AbortController();
@@ -202,7 +207,7 @@ export function useCompanion(followSettingsUrl = true) {
           });
           if (response.status === 401) {
             setLive(false);
-            setError(tr('尚未连接 Palboo。请右键点击左栏的 Palboo 图标，重新打开设置。'));
+            setError(tr('尚未连接 Palboo。请从 macOS 状态栏的 Palboo 菜单重新打开设置。'));
             return;
           }
           if (!response.ok || !response.body) throw new Error(tr('服务连接暂时中断'));

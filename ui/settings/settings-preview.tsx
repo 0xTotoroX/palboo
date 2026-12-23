@@ -1,7 +1,6 @@
 import { ArchiveExample } from './archive-example';
 import type { ArchiveSource } from './chat-archive-sessions';
 import type { TermData } from '../features/terminology';
-import { activeProgressRun } from '../features/task-progress/state';
 import { GitHistoryPreview } from './git-history-preview';
 import { useLocale } from '../shared/use-locale';
 import { tr } from '../shared/i18n.js';
@@ -18,7 +17,7 @@ import type { BotCatalog } from './bot-settings';
 import type { SettingsPage } from './settings-outline';
 import type { EditableSettings, View } from './api';
 import type { SurfaceState } from './surface-settings';
-import { titles, type FeatureState } from '../shared/features';
+import type { FeatureState } from '../shared/features';
 import type { ModelState } from '../features/model/catalog';
 import type { TaskState } from '../features/board/api';
 import type { WebLibrary } from '../shared/web-library';
@@ -33,10 +32,6 @@ type PreviewProps = {
   surfaces: SurfaceState | null;
   model: ModelState | null;
   tasks: TaskState | null;
-  progress?: {
-    state: import('../features/task-progress/state').ProgressState | null;
-    error: string;
-  };
   bots: BotCatalog | null;
   archiveSource?: ArchiveSource;
   termPreferences?: TermData['preferences'];
@@ -116,47 +111,27 @@ function FeaturePreview({ form, tasks, model, bots, view, dirty, page }: Preview
 
 export function SettingsPreview(props: PreviewProps) {
   useLocale();
-  const { form, view, tasks, bots, model, sites, progress, termPreferences } = props;
+  const { form, view, tasks, bots, model, sites, termPreferences } = props;
   const renderFeature = useCallback(
     (id: string, headerActions: HTMLElement) =>
       id === 'model' ? (
         <ModelPreview model={model} mode="current" headerActions={headerActions} />
       ) : id === 'git-history' ? (
         <GitHistoryPreview />
-      ) : [
-          'outline',
-          'next',
-          'prompts',
-          'board',
-          'task-progress',
-          'bots',
-          'terms',
-          'sites',
-        ].includes(id) ? (
+      ) : ['outline', 'next', 'prompts', 'board', 'bots', 'terms', 'sites'].includes(id) ? (
         <FeaturePreviewContent
-          id={
-            id as
-              | 'outline'
-              | 'next'
-              | 'prompts'
-              | 'board'
-              | 'task-progress'
-              | 'bots'
-              | 'terms'
-              | 'sites'
-          }
+          id={id as 'outline' | 'next' | 'prompts' | 'board' | 'bots' | 'terms' | 'sites'}
           form={form}
           view={view}
           tasks={tasks}
           bots={bots}
-          progress={progress?.state}
           sites={sites}
           termPreferences={termPreferences}
           mode="current"
           headerActions={headerActions}
         />
       ) : null,
-    [form, view, tasks, bots, model, sites, progress?.state, termPreferences],
+    [form, view, tasks, bots, model, sites, termPreferences],
   );
   if (
     [
@@ -166,6 +141,8 @@ export function SettingsPreview(props: PreviewProps) {
       'backup',
       'model',
       'prompt-enhancement',
+      'codex-update-plan',
+      'cross-agent-memory',
       'sites',
     ].includes(props.page)
   )
@@ -178,26 +155,6 @@ export function SettingsPreview(props: PreviewProps) {
         </Frame>
       </div>
     );
-  if (props.page === 'task-progress') {
-    const example = !!progress?.state && !progress.state.runs.some(activeProgressRun);
-    return (
-      <section className="settings-local-preview" data-settings-page="task-progress">
-        {progress?.error && <p role="alert">{progress.error}</p>}
-        {(!progress?.error || progress.state) && (
-          <Frame title={titles['task-progress']}>
-            <FeaturePreviewContent
-              id="task-progress"
-              mode={example ? 'example' : 'current'}
-              form={form}
-              view={view}
-              tasks={null}
-              progress={progress?.state}
-            />
-          </Frame>
-        )}
-      </section>
-    );
-  }
   const workspace = props.page === 'overview';
   return (
     <aside

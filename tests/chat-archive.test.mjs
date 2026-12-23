@@ -8,6 +8,7 @@ import test from 'node:test';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { buildPanel } from '../scripts/build-panel.mjs';
+import { installArchiveHost } from './chat-archive-fixture.mjs';
 import { createLocalChatArchive } from '../ui/codex/chat-archive.js';
 import { normalizeArchiveFilters, selectArchiveChats } from '../ui/codex/chat-archive-filters.js';
 
@@ -1074,93 +1075,8 @@ async function openArchivePanel(t, fixture, sidebar = '') {
       : route.abort(),
   );
   await page.goto('https://archive.test/');
-  await page.evaluate((fixture) => {
-    const state = (window.archiveFixture = {
-      threads: [],
-      projects: {},
-      assignments: {},
-      projectless: [],
-      aliases: {},
-      archived: { local: [], durable: [] },
-      pins: [],
-      reads: [],
-      pending: [],
-      hold: false,
-      writes: [],
-      ...fixture,
-    });
-    const scope = {
-      node: {},
-      scope: {},
-      get: (key) => (key === 'identity' ? 'fixture' : undefined),
-      set() {},
-      query: { fetch: async () => ({ items: [] }) },
-    };
-    const fiber = { memoizedProps: { value: scope } };
-    fiber.stateNode = { current: fiber };
-    document.querySelector('aside').__reactFiber$archive = fiber;
-    const runtime = () => {};
-    runtime.m = {};
-    runtime.c = {
-      Dgwo: {
-        exports: {
-          V: (_, host) => ({
-            async sendRequest(method, query) {
-              if (method !== 'thread/list') throw Error('unexpected host request: ' + method);
-              if (query.modelProviders?.includes('codexhost')) return { data: [] };
-              if (!query.currentAccountOnly) throw Error('missing account filter');
-              if (!query.archived) return { data: state.threads };
-              state.reads.push(host);
-              const data = structuredClone(state.archived[host]);
-              if (state.hold) await new Promise((resolve) => state.pending.push({ host, resolve }));
-              return { data };
-            },
-            archiveConversation(id) {
-              state.writes.push(id);
-              throw Error('preview is read-only');
-            },
-          }),
-        },
-      },
-      SPnB: {
-        exports: {
-          chatGptAuthenticatedAccountId$: 'identity',
-          chatGptAuthenticatedUserId$: 'identity',
-        },
-      },
-      tl5a: { exports: { F9: 'status' } },
-      qKlE: { exports: { Pu: 'automations' } },
-      ay73: { exports: { XF: 'pins' } },
-      GaA7: {
-        exports: {
-          appServices: {
-            projectCatalog: { readLocalProjects: async () => state.projects },
-            threadProjectAssignments: {
-              readMemberships: async () => ({
-                assignments: state.assignments,
-                projectlessThreadIds: state.projectless,
-              }),
-            },
-            pinnedThreads: { list: async () => ({ threadIds: state.pins }) },
-          },
-        },
-      },
-      Wbxh: { exports: { Ts: async () => ({ value: { local: state.aliases } }) } },
-    };
-    window.archiveRuntime = runtime;
-    const src = 'app://-/assets/fixture-archive.js';
-    const map = document.createElement('script');
-    map.type = 'importmap';
-    map.textContent = JSON.stringify({
-      imports: {
-        [src]: 'data:text/javascript,export const __webpack_require__=window.archiveRuntime',
-      },
-    });
-    document.head.append(map);
-    const script = document.createElement('script');
-    script.type = 'application/json';
-    script.src = src;
-    document.head.append(script);
+  await page.evaluate(installArchiveHost, fixture);
+  await page.evaluate(() => {
     window.__companionHostRequest = (raw) => {
       const { id, path } = JSON.parse(raw);
       const settings = {
@@ -1172,13 +1088,70 @@ async function openArchivePanel(t, fixture, sidebar = '') {
         window.__companionDesktop.complete(id, path === '/stepwise/settings' ? { settings } : {}),
       );
     };
-  }, fixture);
+  });
   if (sidebar) await page.clock.install();
   await page.evaluate(await archivePanel);
   // Wait for real settings and the synthetic host module to be available, including on old builds.
   await page.evaluate(() => window.__companionFloatingPanel.archiveLocalChats('list'));
   return page;
 }
+
+test('packaged archive uses the visible main pane and protects live status on the current desktop host', async (t) => {
+  const page = await openArchivePanel(t, {
+    modern: true,
+    projects: { p: { id: 'p', name: 'Project', rootPaths: ['/project'] } },
+    aliasesByHost: {
+      'local:/fixture/codex-home': { p: 'native-p' },
+      'local:/elsewhere': { p: 'other-p' },
+    },
+    pins: ['pinned'],
+    automations: [{ status: 'ACTIVE', targetThreadId: 'scheduled' }],
+    threads: [
+      ['candidate', 'idle'],
+      ['running', 'active'],
+      ['pinned', 'idle'],
+      ['scheduled', 'idle'],
+      ['unknown', null],
+    ].map(([id, type]) => ({
+      id,
+      projectId: 'native-p',
+      updatedAt: 1700000000000,
+      status: type && { type },
+    })),
+  });
+  const preview = () =>
+    page.evaluate(() =>
+      window.__companionFloatingPanel.archiveLocalChats(
+        'preview',
+        null,
+        'codex',
+        { project: 'p', protect: true },
+        true,
+      ),
+    );
+  const apply = (id) =>
+    page.evaluate((id) => window.__companionFloatingPanel.archiveLocalChats('apply', id), id);
+
+  const first = await preview();
+  assert.deepEqual(
+    first.sessions.map((row) => [row.id, row.project]),
+    [['candidate', 'p']],
+  );
+  assert.deepEqual(await page.evaluate(() => archiveFixture.writes), []);
+  await page.evaluate(() => {
+    archiveFixture.threads[0].status = { type: 'active' };
+  });
+  await assert.rejects(() => apply(first.id), /聊天或连接已变化/);
+  assert.deepEqual(await page.evaluate(() => archiveFixture.writes), []);
+
+  await page.evaluate(() => {
+    archiveFixture.threads[0].status = { type: 'idle' };
+  });
+  const result = await apply((await preview()).id);
+  assert.equal(result.archived, 1);
+  assert.equal(result.verified, true);
+  assert.deepEqual(await page.evaluate(() => archiveFixture.writes), ['candidate']);
+});
 
 test('packaged archive previews partition same-name sessions by resolved project and preserve automatic protections', async (t) => {
   // Membership is an independent, explicit expectation. Projects and sessions deliberately share labels.

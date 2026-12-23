@@ -21,7 +21,7 @@ import {
   stepwiseEnabled,
   stepwiseGenerationMode,
 } from './state.js';
-import { openSettingsBrowser, openWebsiteBrowser } from '../plugin-tab.js';
+import { openSettingsBrowser, openWebsiteBrowser, settingsBrowserSource } from '../plugin-tab.js';
 import { mainChatSessionId } from '../context.js';
 import { emitSignal } from './signals.js';
 import { resetStepwiseFeature } from '../next.js';
@@ -95,7 +95,7 @@ async function syncSettings(patch = {}) {
     Object.keys(normalizedPatch).length > 0 &&
     Object.keys(normalizedPatch).every(
       (key) =>
-        ['chatArchiveEnabled', 'gitHistoryEnabled', 'taskProgressEnabled'].includes(key) &&
+        ['chatArchiveEnabled', 'gitHistoryEnabled'].includes(key) &&
         typeof normalizedPatch[key] === 'boolean',
     );
   if (hasRuntimePatch || passiveToolsOnly) {
@@ -143,9 +143,10 @@ async function syncSettings(patch = {}) {
 function statusLine(settings) {
   if (!runtimeEnabled(settings)) return tr('悬浮球已关闭');
   if (!stepwiseEnabled(settings)) return tr('仅显示大纲');
-  if (!settings.baseUrlConfigured || !settings.model) return tr('尚未配置服务地址或模型');
-  if (!settings.apiKeyConfigured) return tr('尚未配置密钥');
-  return tr('连接就绪 · {{model}}', { model: settings.model || '' }).replace(/\s+·\s+$/, '');
+  if (settings.available === false) return tr(settings.reason || '等待配置');
+  return tr('连接就绪 · {{model}}', {
+    model: settings.codexModel || tr('跟随当前 Codex 会话'),
+  }).replace(/\s+·\s+$/, '');
 }
 
 async function setGenerationMode(value) {
@@ -304,12 +305,16 @@ function openWebsite(url) {
 }
 /** @param {{ section?: string, website?: string }} [options] */
 function openSettings({ section, website } = {}) {
-  if (!isCurrentRuntime()) return Promise.resolve({ ok: false, cancelled: true });
+  // 工作台功能可全部关闭，状态栏仍需能打开设置以重新启用。网站操作继续要求活动工作台。
+  const available = () =>
+    isCurrentRuntime() || (!website && isCurrentInstance() && runtimeState.settingsLoaded);
+  if (!available()) return Promise.resolve({ ok: false, cancelled: true });
   if (settingsOpening) return settingsOpening.promise;
   const generation = runtimeState.runtimeGeneration;
   const operation = { controller: new AbortController(), promise: null };
-  const expectedSession = mainChatSessionId();
-  const current = () => settingsOpening === operation && isCurrentRuntime(generation);
+  const expectedSource = website ? mainChatSessionId() : settingsBrowserSource();
+  const current = () =>
+    settingsOpening === operation && runtimeState.runtimeGeneration === generation && available();
   settingsOpening = operation;
   if (!website) {
     runtimeState.settingsOpening = true;
@@ -332,7 +337,7 @@ function openSettings({ section, website } = {}) {
         throw Error(payload?.message || tr('当前后台尚未提供内置浏览器设置入口。'));
       const result = await (website ? openWebsiteBrowser : openSettingsBrowser)(payload.url, {
         signal: operation.controller.signal,
-        expectedSession,
+        expectedSource,
         tabKey: payload.opening,
         isCurrent: current,
       });

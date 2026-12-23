@@ -1,7 +1,7 @@
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
-/* [INPUT]: Existing model control envelope and serialized actions.
- * [OUTPUT]: Filtered reasoning columns, current level, speed controls, catalog, pinned models and editable presets.
+/* [INPUT]: Model snapshots and confirmed results of serialized actions.
+ * [OUTPUT]: Reasoning matrix, speed, catalog, pinned models and editable presets and the latest pending model choice.
  * [POS]: Reusable business view; surfaces own placement and theme; saved column widths override estimated defaults.
  * [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
@@ -11,11 +11,14 @@ import { ModelFeedback, modelNotice, type ModelAction } from './feedback';
 import { SpeedDischarge, useSpeedMotion } from './speed-motion';
 import { ModelSpeedControl, ModelSpeedIcon } from './speed-control';
 import { useModelMotion } from './interaction-motion';
+import { presetMaterial } from './preset-material.js';
 import { iconSvg } from '../../shared/icons/index.js';
 import type { ModelPresetDraft, Reading } from '../../shared/features';
 import {
   groupedModels,
   modelLabel as label,
+  modelPresetTag,
+  sameModelSelection,
   reasoningLevels,
   orderedModelIds,
   uniquePresetName,
@@ -45,6 +48,16 @@ const presetLabel = (name: string, selection: Selection) =>
     .filter(Boolean)
     .join(' · ');
 const icon = (name: string) => <span dangerouslySetInnerHTML={{ __html: iconSvg(name) }} />;
+function presetReasoning(reasoning: string, separator = false) {
+  if (!reasoning) return null;
+  if (reasoning === 'persistent') return icon('model-persistent');
+  return (
+    <span className="model-preset-reasoning">
+      {separator && ' · '}
+      {label(reasoning)}
+    </span>
+  );
+}
 type ModelViewProps = {
   hasNotice?: boolean;
   active?: boolean;
@@ -109,6 +122,9 @@ function ChatModelView(props: ModelViewProps) {
     </div>
   );
 }
+function modelTarget({ target }: ModelState['snapshot']) {
+  return target && typeof target === 'object' && 'id' in target ? target.id : null;
+}
 function CodexModelView({
   state,
   action,
@@ -159,8 +175,7 @@ function CodexModelView({
   }, [others]);
   const headings = useRef<HTMLDivElement>(null);
   const s = state.snapshot;
-  const targetId =
-    s.target && typeof s.target === 'object' && 'id' in s.target ? s.target.id : null;
+  const targetId = modelTarget(s);
   const motion = useSpeedMotion(
     JSON.stringify([
       targetId,
@@ -226,16 +241,97 @@ function CodexModelView({
   const scopedPresets = prefs.presets.filter(
     (preset) => preset.agent === 'codex' && !preset.catalogPin,
   );
+  const presetTags = scopedPresets.map((preset) => modelPresetTag(preset, s.models));
   const currentModel = s.models.find((model) => model.id === s.current?.model);
   const snapshotReady = isSnapshotCurrent();
   const allowed =
     snapshotReady && !!targetId && ['ready', 'waiting'].includes(s.status) && prefs.enabled;
-  const apply = async (selection: Selection, preserveSpeed = false) => {
+  const apply = async (
+    selection: Selection,
+    options: { preserveSpeed?: boolean; exitPersistent?: boolean } = {},
+    snapshot = s,
+  ) => {
     if (!isSnapshotCurrent()) return null;
     return action(
-      { target: s.target, expectedRevision: s.revision, selection, preserveSpeed },
+      {
+        target: snapshot.target,
+        expectedRevision: snapshot.revision,
+        selection,
+        preserveSpeed: options.preserveSpeed ?? false,
+        ...(options.exitPersistent && { exitPersistent: true }),
+      },
       'apply',
     );
+  };
+  // 一次只发一笔写入。忙时把最后一次点选留在当前视图，成功回读后才可接续。
+  type Choice = {
+    selection: Selection;
+    preserveSpeed?: boolean;
+    exitPersistent?: boolean;
+    button: HTMLButtonElement;
+    pointer: boolean;
+  };
+  const switching = useRef<{ next?: Choice } | null>(null);
+  useLayoutEffect(
+    () => () => {
+      switching.current = null;
+    },
+    [targetId, active, snapshotReady, prefs.enabled],
+  );
+  const choiceLocked = busy && !switching.current;
+  const choose = async (first: Choice) => {
+    if (!allowed || !active || !isSnapshotCurrent()) return;
+    if (switching.current) {
+      switching.current.next = first;
+      return;
+    }
+    const run: { next?: Choice } = {};
+    switching.current = run;
+    try {
+      let choice = first;
+      let snapshot = s;
+      while (true) {
+        const { selection, preserveSpeed, exitPersistent, button, pointer } = choice;
+        const result = (await apply(
+          selection,
+          { preserveSpeed, exitPersistent },
+          snapshot,
+        )) as ModelState | null;
+        if (!result || switching.current !== run || !isSnapshotCurrent()) break;
+        snapshot = result.snapshot;
+        const next = run.next;
+        if (!next) {
+          feedback.confirm(result, button, pointer);
+          break;
+        }
+        run.next = undefined;
+        const current = snapshot.current;
+        if (
+          !current ||
+          snapshot.status !== 'ready' ||
+          snapshot.source !== s.source ||
+          modelTarget(snapshot) !== targetId ||
+          !snapshot.revision ||
+          result.revision !== state.revision ||
+          !result.preferences.enabled ||
+          !next.button.isConnected ||
+          next.button.closest('[inert]')
+        )
+          break;
+        // 重复点击不重放，尤其不能把持续模式的选择反转成退出。
+        const sameGrade =
+          current.model === next.selection.model && current.reasoning === next.selection.reasoning;
+        if (next.exitPersistent && !sameGrade) break;
+        if (
+          !next.exitPersistent &&
+          (next.preserveSpeed ? sameGrade : sameModelSelection(current, next.selection))
+        )
+          break;
+        choice = next;
+      }
+    } finally {
+      if (switching.current === run) switching.current = null;
+    }
   };
   const selectSpeed = async (speed: ModelSpeed, doubleClick = false) => {
     if (
@@ -315,14 +411,19 @@ function CodexModelView({
       ),
   );
   const hiddenLevels = prefs.hiddenReasoningLevels ?? [];
-  const hiddenCurrent = s.current && hiddenLevels.includes(s.current.reasoning) ? s.current : null;
+  const showPersistent = prefs.showPersistent !== false;
+  const persistent = s.current?.reasoning === 'persistent';
+  const hiddenCurrent =
+    s.current && (persistent ? !showPersistent : hiddenLevels.includes(s.current.reasoning))
+      ? s.current
+      : null;
   const visible = fixedModels.length
     ? [...fixedModels]
     : s.current
       ? models.filter((m) => m.id === s.current?.model)
       : models;
   // A preset can activate an unpinned model. Show its hidden level without changing favorites.
-  if (hiddenCurrent && currentModel && !visible.includes(currentModel))
+  if ((hiddenCurrent || persistent) && currentModel && !visible.includes(currentModel))
     visible.unshift(currentModel);
   const boundPreset = (model: ModelState['snapshot']['models'][number]) =>
     prefs.presets.find(
@@ -347,7 +448,9 @@ function CodexModelView({
   };
   const groups = groupedModels(models, prefs);
   const dragType = 'application/x-palboo-model';
-  const columns = reasoningLevels(visible).filter((level) => !hiddenLevels.includes(level));
+  const columns = reasoningLevels(visible, showPersistent).filter(
+    (level) => level === 'persistent' || !hiddenLevels.includes(level),
+  );
   // 按实际表头文字保留思考列的可读宽度，不用最长标题把每一列都撑宽。
   useLayoutEffect(() => {
     const node = matrix.current;
@@ -480,7 +583,13 @@ function CodexModelView({
           >
             <span>{label(m.label).split(' · ')[0]}</span>
             {hiddenCurrent?.model === m.id && (
-              <small className="model-current-level"> · {label(hiddenCurrent.reasoning)}</small>
+              <small className="model-current-level">
+                {' '}
+                ·{' '}
+                {hiddenCurrent.reasoning === 'persistent'
+                  ? tr('持续模式')
+                  : label(hiddenCurrent.reasoning)}
+              </small>
             )}
             {m.label.includes(' · ') && (
               <span className="model-route">{m.label.split(' · ').slice(1).join(' · ')}</span>
@@ -492,6 +601,8 @@ function CodexModelView({
         </div>
         <div className="model-choices">
           {columns.map((reasoning) => {
+            const isPersistent = reasoning === 'persistent';
+            const choice = isPersistent ? tr('持续模式') : label(reasoning) || tr('选择');
             const supported =
               m.reasoning.includes(reasoning) || (!m.reasoning.length && !reasoning);
             const selected =
@@ -500,22 +611,28 @@ function CodexModelView({
             return (
               <button
                 key={reasoning}
-                disabled={busy || !allowed || !supported}
+                type="button"
+                disabled={choiceLocked || !allowed || !active || !supported}
                 aria-label={tr('{{value1}} · {{value2}}', {
                   value1: label(m.label),
-                  value2: label(reasoning) || tr('选择'),
+                  value2: choice,
                 })}
                 data-model={m.id}
                 data-reasoning={reasoning}
-                data-choice-label={label(reasoning) || tr('选择')}
+                data-choice-label={choice}
                 aria-pressed={selected}
                 aria-description={resetsSpeed ? tr('切换后使用标准速度') : undefined}
-                title={resetsSpeed ? tr('切换后使用标准速度') : undefined}
+                title={isPersistent ? choice : resetsSpeed ? tr('切换后使用标准速度') : undefined}
                 onClick={async (event) => {
                   const button = event.currentTarget;
                   const pointer = event.detail > 0;
-                  const result = await apply({ model: m.id, reasoning, speed: 'standard' }, true);
-                  feedback.confirm(result, button, pointer);
+                  await choose({
+                    selection: { model: m.id, reasoning, speed: 'standard' },
+                    preserveSpeed: true,
+                    exitPersistent: isPersistent && selected,
+                    button,
+                    pointer,
+                  });
                 }}
               >
                 {supported ? (selected ? '●' : '○') : '—'}
@@ -525,10 +642,22 @@ function CodexModelView({
         </div>
       </div>
     ));
+  const replaceWith =
+    presetDraft &&
+    !presetDraft.creating &&
+    allowed &&
+    s.current &&
+    s.status === 'ready' &&
+    valid(s.current) &&
+    (s.current.model !== presetDraft.selection.model ||
+      s.current.reasoning !== presetDraft.selection.reasoning ||
+      s.current.speed !== presetDraft.selection.speed)
+      ? s.current
+      : null;
   const presetEditor = presetDraft && (
     <form
       key={presetDraft.id}
-      className="model-preset-editor"
+      className="model-preset-editor model-preset-surface"
       aria-label={presetDraft.creating ? tr('保存模型预设') : tr('重命名模型预设')}
       onSubmit={async (event) => {
         event.preventDefault();
@@ -549,7 +678,15 @@ function CodexModelView({
         const result = await save({
           presets: presetDraft.creating
             ? [...prefs.presets, preset]
-            : prefs.presets.map((item) => (item.id === preset.id ? { ...item, name } : item)),
+            : prefs.presets.map((item) =>
+                item.id === preset.id
+                  ? {
+                      ...item,
+                      name,
+                      selection: presetDraft.replaceSelection ? preset.selection : item.selection,
+                    }
+                  : item,
+              ),
         });
         if (result !== null) setPresetDraft(null);
       }}
@@ -562,6 +699,14 @@ function CodexModelView({
         }
       }}
     >
+      {prefs.presets.some(
+        (p) => p.id === presetDraft.id && p.selection.model !== presetDraft.selection.model,
+      ) && (
+        <span className="model-preset-target">
+          {s.models.find((m) => m.id === presetDraft.selection.model)?.label ||
+            presetDraft.selection.model}
+        </span>
+      )}
       {['fast', 'ultrafast'].includes(presetDraft.selection.speed) && (
         <ModelSpeedIcon speed={presetDraft.selection.speed} />
       )}
@@ -574,9 +719,7 @@ function CodexModelView({
         disabled={busy || !prefs.enabled}
         onChange={(event) => setPresetDraft({ ...presetDraft, name: event.target.value })}
       />
-      {presetDraft.selection.reasoning && (
-        <span className="model-preset-reasoning">{label(presetDraft.selection.reasoning)}</span>
-      )}
+      {presetReasoning(presetDraft.selection.reasoning)}
       <button
         type="submit"
         aria-label={tr('保存')}
@@ -592,6 +735,26 @@ function CodexModelView({
       >
         {icon('close')}
       </button>
+      {replaceWith && (
+        <button
+          type="button"
+          className="model-preset-replace"
+          disabled={busy}
+          onClick={() => {
+            if (isSnapshotCurrent())
+              setPresetDraft({
+                ...presetDraft,
+                replaceSelection: true,
+                selection: { ...replaceWith },
+              });
+          }}
+        >
+          <span>
+            {tr('使用当前配置')} ·{' '}
+            {presetLabel(currentModel?.label || replaceWith.model, replaceWith)}
+          </span>
+        </button>
+      )}
     </form>
   );
   const allButton = (
@@ -708,6 +871,7 @@ function CodexModelView({
         } as CSSProperties
       }
     >
+      <style>{presetMaterial}</style>
       {statusNotice && (
         <ModelFeedback
           notice={statusNotice}
@@ -734,22 +898,18 @@ function CodexModelView({
           <div className="model-toolbar">
             <section className="model-collections" aria-label={tr('收藏')}>
               <div className="model-presets" data-editing={tools}>
-                {scopedPresets.map((p) => (
+                {presetTags.map(({ preset: p, modelName, showDetails }) => (
                   <div className="model-preset-tag" key={p.id}>
                     {presetDraft?.id === p.id && !presetDraft.creating ? (
                       presetEditor
                     ) : (
                       <button
-                        className="model-preset-choice"
-                        disabled={busy}
+                        className="model-preset-choice model-preset-surface"
+                        disabled={tools ? busy : choiceLocked}
                         aria-disabled={!tools && (!allowed || !valid(p.selection))}
                         aria-label={presetLabel(p.name, p.selection)}
                         aria-description={tools ? tr('点击重命名') : undefined}
-                        title={presetLabel(
-                          s.models.find((m) => m.id === p.selection.model)?.label ||
-                            p.selection.model,
-                          p.selection,
-                        )}
+                        title={presetLabel(modelName, p.selection)}
                         aria-pressed={
                           s.current?.model === p.selection.model &&
                           s.current.reasoning === p.selection.reasoning &&
@@ -760,23 +920,22 @@ function CodexModelView({
                           else if (allowed && valid(p.selection)) {
                             const button = event.currentTarget;
                             const pointer = event.detail > 0;
-                            const result = await apply(p.selection);
-                            feedback.confirm(result, button, pointer);
+                            await choose({ selection: p.selection, button, pointer });
                           }
                         }}
                       >
-                        {['fast', 'ultrafast'].includes(p.selection.speed) && (
+                        {showDetails && ['fast', 'ultrafast'].includes(p.selection.speed) && (
                           <ModelSpeedIcon speed={p.selection.speed} />
                         )}
-                        <span>
+                        <span className="model-preset-name">
                           {p.name}
-                          {p.selection.reasoning && (
-                            <span className="model-preset-reasoning">
-                              {' · '}
-                              {label(p.selection.reasoning)}
-                            </span>
-                          )}
+                          {showDetails &&
+                            p.selection.reasoning !== 'persistent' &&
+                            presetReasoning(p.selection.reasoning, true)}
                         </span>
+                        {showDetails &&
+                          p.selection.reasoning === 'persistent' &&
+                          icon('model-persistent')}
                       </button>
                     )}
                     {tools && (
@@ -788,7 +947,10 @@ function CodexModelView({
                           const result = await save({
                             presets: prefs.presets.filter((item) => item.id !== p.id),
                           });
-                          if (result !== null && presetDraft?.id === p.id) setPresetDraft(null);
+                          if (result !== null) {
+                            if (presetDraft?.id === p.id) setPresetDraft(null);
+                            if (scopedPresets.length === 1) closeTools();
+                          }
                         }}
                       >
                         {icon('close')}
@@ -840,6 +1002,12 @@ function CodexModelView({
                   {columns.map((c) =>
                     c === 'ultra' ? (
                       <UltraHeading key={c} active={active && !others} />
+                    ) : c === 'persistent' ? (
+                      <span key={c} title={tr('持续模式')} aria-label={tr('持续模式')} role="img">
+                        <span data-reasoning-label className="model-persistent-heading">
+                          {icon('model-persistent')}
+                        </span>
+                      </span>
                     ) : (
                       <span key={c}>
                         <span data-reasoning-label>{label(c) || tr('选择')}</span>
@@ -934,11 +1102,15 @@ function CodexModelView({
                 <SpeedDischarge motion={motion} />
 
                 {rows(visible)}
-                {!hasNotice && !statusNotice && visible.length > 0 && !columns.length && (
-                  <p className="model-empty-favorites" role="status">
-                    {tr('请在「模型切换」设置中勾选这些模型支持的思考等级。')}
-                  </p>
-                )}
+                {!hasNotice &&
+                  !statusNotice &&
+                  visible.length > 0 &&
+                  !columns.length &&
+                  visible.some((m) => m.reasoning.some((level) => level !== 'persistent')) && (
+                    <p className="model-empty-favorites" role="status">
+                      {tr('请在「模型切换」设置中勾选这些模型支持的思考等级。')}
+                    </p>
+                  )}
                 {!hasNotice && !statusNotice && !!models.length && !visible.length && (
                   <p className="model-empty-favorites">{tr('在目录中固定常用模型')}</p>
                 )}

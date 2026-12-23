@@ -321,8 +321,7 @@ try {
     'rgba(0, 0, 0, 0)',
   );
   await page.screenshot({ path: join(output, 'board-liquid.png') });
-  await board.getByText('隔离任务', { exact: true }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /详情/ }).click();
+  await board.getByText('隔离任务', { exact: true }).dblclick();
   await board
     .getByRole('dialog', { name: '任务详情' })
     .getByLabel('分组', { exact: true })
@@ -337,8 +336,7 @@ try {
     .waitFor({ state: 'detached' });
   await board.locator('[data-board-list="doing"]').getByText('隔离任务', { exact: true }).waitFor();
   assert.equal(task.fields.column, 'doing');
-  await board.getByText('隔离任务', { exact: true }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /详情/ }).click();
+  await board.getByText('隔离任务', { exact: true }).dblclick();
   await board
     .getByRole('dialog', { name: '任务详情' })
     .getByLabel('分组', { exact: true })
@@ -724,6 +722,12 @@ try {
   await modelHeader.getByRole('button', { name: '编辑预设', exact: true }).click();
   await view.getByLabel('删除预设 工作').click();
   await savedPreset('工作').waitFor({ state: 'detached' });
+  // 删除最后一个预设会退出编辑。交接前重新进入，验证有预设时的编辑状态。
+  const editPresets = modelHeader.getByRole('button', { name: '编辑预设', exact: true });
+  await editPresets.and(page.locator('[aria-pressed="false"]:disabled')).waitFor();
+  await presetButton.click();
+  await editPresets.click();
+  await view.locator('.model-preset-delete').waitFor();
   record(
     'shared model view uses readback, preserves speed, hides/restores models, persists drag order and saves/removes presets',
   );
@@ -1116,6 +1120,14 @@ try {
       displayLevel: 0,
     },
     { id: 'outline-child', text: '子级标题沿正文对齐', displayLevel: 1 },
+    {
+      id: 'outline-han',
+      text: '三、怎么把硬盘映射给对方？',
+      labelText: '怎么把硬盘映射给对方？',
+      numberPrefix: '三、',
+      displayLevel: 0,
+    },
+    { id: 'outline-mac', text: 'Mac 上的办法', displayLevel: 1 },
   ];
   const outlineView = page.locator('[data-feature="outline"]');
   await outlineView.locator('[data-outline-id="outline-child"]').waitFor();
@@ -1138,9 +1150,17 @@ try {
       const dotRect = marker.getBoundingClientRect(),
         textRect = first.getBoundingClientRect();
       return {
-        dots: rows.map(
-          (r) => getComputedStyle(r.querySelector('.csw-outline-heading-marker'), '::before').width,
-        ),
+        dots: rows.map((r) => {
+          const marker = r.querySelector('.csw-outline-heading-marker');
+          return marker ? getComputedStyle(marker, '::before').width : null;
+        }),
+        prefixes: [rows[1], rows[3]].map((r) => {
+          const prefix = r.querySelector('.csw-outline-prefix');
+          return {
+            text: prefix.textContent,
+            offset: prefix.getBoundingClientRect().left - r.getBoundingClientRect().left,
+          };
+        }),
         outline: getComputedStyle(row).outlineStyle,
         background: getComputedStyle(row).backgroundColor,
         layer: getComputedStyle(row, '::before').content,
@@ -1149,10 +1169,18 @@ try {
         pointBeforeText: dotRect.right < textRect.left,
         numberedLeft: rows[1].querySelector('.csw-outline-label').getBoundingClientRect().left,
         childLeft: rows[2].querySelector('.csw-outline-label').getBoundingClientRect().left,
+        hanLeft: rows[3].querySelector('.csw-outline-label').getBoundingClientRect().left,
+        macLeft: rows[4].querySelector('.csw-outline-label').getBoundingClientRect().left,
       };
     });
-    assert.equal(appearance.dots.length, 3);
-    assert.ok(appearance.dots.every((width) => Math.abs(parseFloat(width) - 4) < 0.02));
+    assert.deepEqual(appearance.dots.map(Boolean), [true, false, true, false, true]);
+    assert.ok(appearance.dots.filter(Boolean).every((w) => Math.abs(parseFloat(w) - 4) < 0.02));
+    assert.deepEqual(
+      appearance.prefixes.map((p) => p.text),
+      ['12.', '三、'],
+    );
+    assert.ok(appearance.prefixes.every((p) => Math.abs(p.offset) < 1));
+    assert.ok(Math.abs(appearance.hanLeft - appearance.macLeft) < 1);
     assert.equal(appearance.outline, 'none');
     assert.equal(appearance.background, 'rgba(0, 0, 0, 0)');
     assert.equal(appearance.layer, 'none');

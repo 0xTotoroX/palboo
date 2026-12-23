@@ -1,6 +1,6 @@
 import { tr } from '../../shared/i18n.js';
 /*
- * [INPUT]: 共享功能图标、大纲视图及原位导航可用性同步、Stepwise 视图、当前聊天身份、工作台布局偏好。
+ * [INPUT]: 共享功能图标、大纲视图及原位导航可用性同步、Stepwise 视图、当前聊天身份、工作台布局偏好与侧栏调宽预览。
  * [OUTPUT]: 唯一展开外壳、居中共享表情、来源及布局位置菜单、快捷词配置同步、双面板图标编排和表情单击收放/双击窗口往返、桌面置顶及外部网页设置入口；保留停用的旧设置模板和处理器。
  * [POS]: 工作台组合视图；复用业务状态和写入校验，不创建第二套运行时。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -38,6 +38,7 @@ import {
   closeWorkbench,
   setWorkbench,
   saveWorkbench,
+  previewWorkbenchResize,
   resizeWorkbench,
 } from '../embedded/legacy.js';
 import { installPanelDrag, onWorkbenchFaceClick } from '../embedded/shell/interaction.js';
@@ -209,6 +210,7 @@ export function renderWorkbench(nextHtml, attachNextEvents, clearPromptTimers) {
         scale: shellState.dockRect?.scale || 1,
         saved: shellState.dockWidth,
         maximum: dockWidthLimit(),
+        preview: previewWorkbenchResize,
       }),
       (width, open) => {
         resizeWorkbench(width);

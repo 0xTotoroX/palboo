@@ -187,8 +187,7 @@ for (const standalone of [false, true])
         const menu = host.getByRole('button', { name: '工作台菜单' });
         const workbench = host.locator('.csw-workbench');
         await workbench.waitFor({ state: 'attached' });
-        if (!(await workbench.isVisible()))
-          await host.locator('[data-palboo-launcher] .csw-launcher-face').click();
+        if (!(await workbench.isVisible())) assert.ok((await api('workbench', { op: 'show' })).ok);
         await workbench.hover();
         if (!standalone) {
           await menu.click();

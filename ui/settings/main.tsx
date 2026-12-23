@@ -1,9 +1,8 @@
-import type { FeaturePage } from '../shared/feature-order';
-import { settingsFeatureGroups } from './feature-groups';
+import { settingsFeatureGroups, type SettingsFeaturePage } from './feature-groups';
 import { Icon } from '../shared/icons/react';
 import { tr } from '../shared/i18n.js';
 /* [INPUT]: 现有设置表单、认证 API、共用设置控件及 PALBOO 矢量字标。
- * [OUTPUT]: 普通模式通用页与高级系统分页面共用语言偏好和表单，窄屏标题即目录入口；分组表单保留草稿、保存与错误反馈。
+ * [OUTPUT]: 普通模式通用页与高级系统分页面共用语言偏好和表单，窄屏标题即目录入口；独立读写步骤清单与跨 Agent 记忆规则；分组表单保留草稿、保存与错误反馈，清单开关可重新读取。
  * [POS]: 设置展示层，不执行后台业务或读取聊天正文。
  * [PROTOCOL]: 变更时同步 settings/AGENTS.md。 */
 import { setLocale, getLocale } from '../shared/i18n.js';
@@ -27,8 +26,8 @@ import '../surfaces/workspace/styles.css';
 import './layout-preview.css';
 import './lifecycle-preview.css';
 import { PalbooWordmark } from '../shared/brand';
-import { useCompanion, type Settings, type EditableSettings } from './api';
-import { Card } from './components/ui/card';
+import { request, useCompanion, type Settings, type EditableSettings } from './api';
+import { Card, ControlGroup } from './components/ui/card';
 import { useSettingsForm } from './use-settings-form';
 import {
   SettingsOutline,
@@ -48,8 +47,9 @@ import {
 } from './settings-controls';
 import { NextSettings } from './next-settings';
 import { QuickPromptSettings } from './quick-prompt-settings';
-import { ModelSettings } from './model-settings';
+import { featureModelFields, ModelSettings, useModelCatalog } from './model-settings';
 import { useTasks } from '../features/board/api';
+import { TaskReadFeedback, TaskSettingsFeedback } from './task-settings-feedback';
 import { ConnectionSettings } from './connection-settings';
 import { useAgentDelegationMaster, useAgentSkill } from './agent-skill-settings';
 import { LifecyclePreviewSettings } from './lifecycle-preview';
@@ -57,9 +57,10 @@ import { GeneralSettings } from './general-settings';
 import { SettingsSearch } from './settings-search';
 import { FeaturePlacement, FeatureSettings, useFeaturePlacementSettings } from './feature-settings';
 import type { FeatureId } from '../shared/features';
-import { useProgressPreview } from './progress-preview';
 import { PreviewFrame } from './preview-frame';
 import { PromptPreview } from './prompt-preview';
+import { MemoryPreview } from './memory-preview';
+import { CodexUpdatePlanPreview } from './codex-update-plan-preview';
 import { useBrandEyeBlink, useSettingsMotion } from './settings-motion';
 import { SettingsTheme } from './settings-theme';
 import type { AppearanceSettings } from '../shared/contracts';
@@ -113,7 +114,6 @@ function editable(value: Settings): EditableSettings {
     sideChatIndependentEnabled = true,
     chatArchiveEnabled = true,
     gitHistoryEnabled = true,
-    taskProgressEnabled = false,
     quickPromptsEnabled,
     quickPromptClickMode,
     quickPromptLabelOnly,
@@ -121,20 +121,14 @@ function editable(value: Settings): EditableSettings {
     grokbotAutoSync,
     generationMode,
     hostRestartPolicy,
-    provider,
-    protocol,
-    model,
-    baseUrl,
-    apiKeyEnv,
     maxItems,
     directionSource,
+    nextCodexModel,
+    promptCodexModel,
+    terminologyCodexModel,
     directionLibrary,
     selectedDirections,
-    jev,
     quickPrompts,
-    maxInputChars,
-    maxOutputTokens,
-    timeoutMs,
   } = value;
   return {
     enabled,
@@ -144,7 +138,6 @@ function editable(value: Settings): EditableSettings {
     sideChatIndependentEnabled,
     chatArchiveEnabled,
     gitHistoryEnabled,
-    taskProgressEnabled,
     quickPromptsEnabled,
     quickPromptClickMode,
     quickPromptLabelOnly,
@@ -152,21 +145,81 @@ function editable(value: Settings): EditableSettings {
     grokbotAutoSync,
     generationMode,
     hostRestartPolicy,
-    provider,
-    protocol,
-    model,
-    baseUrl,
-    apiKeyEnv,
     maxItems,
     directionSource,
+    nextCodexModel,
+    promptCodexModel,
+    terminologyCodexModel,
     directionLibrary,
     selectedDirections,
-    jev,
     quickPrompts,
-    maxInputChars,
-    maxOutputTokens,
-    timeoutMs,
   };
+}
+
+type CodexRuleStatus = { enabled: boolean; available?: boolean };
+function useCodexRule(active: boolean, rule: 'update-plan' | 'cross-agent-memory') {
+  const route = 'codex/' + rule;
+  const memory = rule === 'cross-agent-memory';
+  const [currentStatus, setStatus] = useState<CodexRuleStatus | null>(null);
+  const enabled = currentStatus?.enabled ?? null;
+  const unavailable = memory && currentStatus?.available === false;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const anchor = useRef<HTMLDivElement>(null);
+  const saving = useRef(false);
+  const readVersion = useRef(0);
+
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    const refresh = () => {
+      if (document.hidden || saving.current) return;
+      const version = ++readVersion.current;
+      void request<CodexRuleStatus>(route, undefined, controller.signal)
+        .then((status) => {
+          if (controller.signal.aborted || version !== readVersion.current) return;
+          setStatus(status);
+          setError('');
+        })
+        .catch(() => {
+          if (controller.signal.aborted || version !== readVersion.current) return;
+          setStatus(null);
+          setError(
+            memory ? tr('无法读取跨 Agent 记忆设置。') : tr('无法读取 Codex 步骤清单设置。'),
+          );
+        });
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => {
+      controller.abort();
+      window.removeEventListener('focus', refresh);
+    };
+  }, [active, route, memory]);
+
+  const change = async (next: boolean) => {
+    if (!active || enabled === null || saving.current) return;
+    saving.current = true;
+    readVersion.current++;
+    setBusy(true);
+    setError('');
+    try {
+      const status = await request<CodexRuleStatus>(route, { enabled: next });
+      setStatus(status);
+    } catch {
+      setError(
+        memory
+          ? tr('未能保存，请检查 Codex 是否已加载跨 Agent 记忆功能，以及全局指令是否可写。')
+          : tr('无法确认 Codex 步骤清单设置是否已保存。'),
+      );
+      const current = await request<CodexRuleStatus>(route).catch(() => null);
+      setStatus(current);
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  };
+  return { enabled, busy, unavailable, error, anchor, change };
 }
 
 function App() {
@@ -225,7 +278,6 @@ function App() {
       'model-control',
       'bots',
       'agent-delegation',
-      'task-progress',
       'chat-archive',
     ].includes(page);
   const previewPreferences = { hidden: appearance?.hiddenSettingsPreviews, notify };
@@ -269,10 +321,28 @@ function App() {
     });
   }, [page]);
   const kept = (id: SettingsPage) => visitedPages.has(id);
-  const modelPage = advanced ? 'model' : 'general';
+  const catalog = useModelCatalog(
+    live && Object.hasOwn(featureModelFields, page)
+      ? JSON.stringify([
+          page,
+          view?.connection.status,
+          view?.connection.endpoint,
+          view?.connection.targetId,
+        ])
+      : null,
+  );
   const backupPage = advanced ? 'backup' : 'general';
   const agentMaster = useAgentDelegationMaster(live && common);
   const agentSkill = useAgentSkill(live && page === 'agent-delegation');
+  const codexUpdatePlan = useCodexRule(
+    live && (common || page === 'codex-update-plan'),
+    'update-plan',
+  );
+  const memory = useCodexRule(
+    live && (common || page === 'cross-agent-memory'),
+    'cross-agent-memory',
+  );
+  const memoryWarning = memory.unavailable ? tr('请在 Codex 安装或更新 Palboo 插件并启用。') : '';
   // Poll only on the board page; read once (and on focus) while the features overview is open.
   const tasks = useTasks(
     live && page === 'board',
@@ -286,7 +356,6 @@ function App() {
     editor.saved?.quickPromptsEnabled,
     editor.saved?.enabled,
     editor.saved?.answerOutlineEnabled,
-    editor.saved?.taskProgressEnabled,
     editor.saved?.gitHistoryEnabled,
     editor.saved?.grokbotEnabled,
     agentMaster.enabled,
@@ -300,9 +369,6 @@ function App() {
   const inWorkspace = (id: FeatureId) =>
     common && !!features?.features.some((entry) => entry.id === id && entry.open && !entry.closing);
   const previewBots = !previewCollapsed && (page === 'agent-delegation' || inWorkspace('bots'));
-  const progress = useProgressPreview(
-    live && !previewCollapsed && (page === 'task-progress' || inWorkspace('task-progress')),
-  );
   useEffect(() => {
     setNotice((current) => (current.failed ? current : { text: '', failed: false }));
   }, [page]);
@@ -375,21 +441,16 @@ function App() {
           featurePage="board"
           actions={placement('board')}
           checked={tasks.state?.store.boardEnabled ?? false}
-          disabled={tasks.busy || !tasks.state || !!tasks.state.error}
-          onChange={(boardEnabled) => void tasks.command({ op: 'modules', boardEnabled })}
+          disabled={tasks.busy || !tasks.state || !!tasks.readError || !!tasks.notice?.review}
+          onChange={(boardEnabled) =>
+            void tasks.command({ op: 'modules', boardEnabled }, { at: 'switch' })
+          }
         />
-      </div>
-    ),
-    'task-progress': (
-      <div>
-        <FeatureSwitch
-          name={pageTitles['task-progress']}
-          featurePage="task-progress"
-          actions={placement('task-progress', editor.saved?.taskProgressEnabled !== true)}
-          checked={editor.form?.taskProgressEnabled ?? false}
-          disabled={!live || !editor.form}
-          onChange={(value) => editor.change('taskProgressEnabled', value)}
-        />
+        {tasks.notice?.review || (tasks.notice?.at === 'switch' && !tasks.readError) ? (
+          <TaskSettingsFeedback notice={tasks.notice} busy={tasks.busy} review={tasks.review} />
+        ) : (
+          <TaskReadFeedback tasks={tasks} />
+        )}
       </div>
     ),
     'git-history': (
@@ -419,6 +480,37 @@ function App() {
         <Feedback text={agentMaster.error} failed target={agentMaster.anchor.current} />
       </div>
     ),
+    'codex-update-plan': (
+      <div id="settings-codex-update-plan" ref={codexUpdatePlan.anchor}>
+        <FeatureSwitch
+          controlId="settings-codex-update-plan-enabled"
+          name={pageTitles['codex-update-plan']}
+          featurePage="codex-update-plan"
+          checked={codexUpdatePlan.enabled ?? false}
+          disabled={!live || codexUpdatePlan.enabled === null || codexUpdatePlan.busy}
+          onChange={codexUpdatePlan.change}
+        />
+        <Feedback text={codexUpdatePlan.error} failed target={codexUpdatePlan.anchor.current} />
+      </div>
+    ),
+    'cross-agent-memory': (
+      <div id="settings-cross-agent-memory" ref={memory.anchor}>
+        <FeatureSwitch
+          controlId="settings-cross-agent-memory-enabled"
+          name={pageTitles['cross-agent-memory']}
+          featurePage="cross-agent-memory"
+          checked={memory.enabled ?? false}
+          disabled={
+            !live ||
+            memory.enabled === null ||
+            memory.busy ||
+            (memory.unavailable && !memory.enabled)
+          }
+          onChange={memory.change}
+        />
+        <Feedback text={memory.error || memoryWarning} failed target={memory.anchor.current} />
+      </div>
+    ),
     'chat-archive': (
       <div>
         <FeatureSwitch
@@ -430,12 +522,11 @@ function App() {
         />
       </div>
     ),
-  } satisfies Record<Exclude<FeaturePage, 'bots'>, React.ReactNode>;
+  } satisfies Record<SettingsFeaturePage, React.ReactNode>;
   const renderLayout = (edgeRow?: React.ReactNode) => (
     <FeatureSettings
       advanced={advanced}
       desktopSupported={desktopSupported}
-      progressEnabled={editor.saved?.taskProgressEnabled === true}
       settings={layoutSettings}
       edgeRow={edgeRow}
     />
@@ -561,7 +652,6 @@ function App() {
                     termPreferences={termPreferences}
                     archiveSource={archiveSource}
                     sites={sites}
-                    progress={progress}
                     tasks={tasks.state}
                     view={view}
                     live={live}
@@ -569,7 +659,14 @@ function App() {
                 </Suspense>
               </PreviewSection>
             )}
-            {(['prompt-enhancement', 'git-history'] as const).map((feature) => {
+            {(
+              [
+                'prompt-enhancement',
+                'git-history',
+                'codex-update-plan',
+                'cross-agent-memory',
+              ] as const
+            ).map((feature) => {
               if (!kept(feature)) return null;
               const active = page === feature;
               const visible = active && preview.expanded;
@@ -591,6 +688,16 @@ function App() {
                         aria-label={pageTitles[feature]}
                       >
                         <PromptPreview demo active={visible} />
+                      </div>
+                    ) : feature === 'codex-update-plan' || feature === 'cross-agent-memory' ? (
+                      <div className="settings-local-preview">
+                        <PreviewFrame title={pageTitles[feature]}>
+                          {feature === 'cross-agent-memory' ? (
+                            <MemoryPreview demo={visible} />
+                          ) : (
+                            <CodexUpdatePlanPreview demo={visible} />
+                          )}
+                        </PreviewFrame>
                       </div>
                     ) : (
                       <div className="settings-local-preview">
@@ -685,6 +792,41 @@ function App() {
                       />
                     </AgentSkillSettings>
                   </Suspense>
+                </div>
+              )}
+              {kept('cross-agent-memory') && (
+                <div data-settings-page="cross-agent-memory" hidden={page !== 'cross-agent-memory'}>
+                  <Card className="settings-codex-plan-note">
+                    <p className="settings-help">
+                      {tr(
+                        '开启后，Palboo 会在本机 Codex 全局指令中加入一条规则。新对话里问起 Antigravity 的历史时，Codex 会优先用 Palboo 插件只读查找。',
+                      )}
+                    </p>
+                    <p className="settings-help">
+                      {tr('关闭只移除这条规则。技能仍可单独使用，Palboo 不读取聊天记录。')}
+                    </p>
+                    {memoryWarning && (
+                      <p className="settings-error" role="alert">
+                        {memoryWarning}
+                      </p>
+                    )}
+                  </Card>
+                </div>
+              )}
+              {kept('codex-update-plan') && (
+                <div data-settings-page="codex-update-plan" hidden={page !== 'codex-update-plan'}>
+                  <Card className="settings-codex-plan-note">
+                    <p className="settings-help">
+                      {tr(
+                        '开启后，Palboo 会在本机 Codex 全局指令中加入多步任务规则，新对话生效。关闭时仅移除这段规则并停用步骤清单。',
+                      )}
+                    </p>
+                    <p className="settings-help">
+                      {tr(
+                        '多步任务时由 ChatGPT 桌面端原生展示步骤清单，不占用 Palboo 侧栏或独立面板。',
+                      )}
+                    </p>
+                  </Card>
                 </div>
               )}
               {kept('chat-archive') && (
@@ -806,13 +948,21 @@ function App() {
               <SettingsForm
                 editor={editor}
                 notify={notify}
-                active={['general', 'model', 'connection', 'next', 'prompts', 'overview'].includes(
-                  page,
-                )}
+                active={[
+                  'general',
+                  'connection',
+                  'next',
+                  'prompts',
+                  'overview',
+                  'prompt-enhancement',
+                  'terminology',
+                ].includes(page)}
               >
                 {kept('next') && (
                   <div hidden={page !== 'next'}>
-                    <NextSettings editor={editor} appearance={view?.panelPreferences} />
+                    <NextSettings editor={editor} appearance={view?.panelPreferences}>
+                      <ModelSettings editor={editor} feature="next" catalog={catalog} />
+                    </NextSettings>
                   </div>
                 )}
                 {kept('prompts') && (
@@ -832,17 +982,16 @@ function App() {
                     />
                   </div>
                 )}
-                {(kept('model') || kept('general')) && (
-                  <Card
-                    id="settings-model"
-                    data-settings-page={modelPage}
-                    hidden={page !== modelPage}
-                    aria-label={pageTitles.model}
-                    tabIndex={-1}
-                  >
-                    {!advanced && <h2 id="settings-model-title">{pageTitles.model}</h2>}
-                    <ModelSettings editor={editor} advanced={advanced} />
-                  </Card>
+                {(['prompt-enhancement', 'terminology'] as const).map((feature) =>
+                  kept(feature) ? (
+                    <ControlGroup
+                      key={feature}
+                      data-settings-page={feature}
+                      hidden={page !== feature}
+                    >
+                      <ModelSettings editor={editor} feature={feature} catalog={catalog} />
+                    </ControlGroup>
+                  ) : null,
                 )}
               </SettingsForm>
               {kept('board') && (

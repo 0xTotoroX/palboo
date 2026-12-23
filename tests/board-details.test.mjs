@@ -51,8 +51,7 @@ test('board details preserve fields, drafts and priority through failure, extern
     await page.addStyleTag({ content: readFileSync('ui/features/board/styles.css', 'utf8') });
     await page.addScriptTag({ content: script });
     const open = async () => {
-      await page.getByText('合成任务', { exact: true }).click({ button: 'right' });
-      await page.getByRole('menuitem', { name: /详情/ }).click();
+      await page.getByText('合成任务', { exact: true }).dblclick();
     };
     await open();
     const dialog = page.getByRole('dialog', { name: '任务详情' });
@@ -61,7 +60,7 @@ test('board details preserve fields, drafts and priority through failure, extern
     assert.equal(await page.getByLabel('时间（可选）').inputValue(), '09:30');
     await page.getByLabel('备注', { exact: true }).fill('未保存草稿');
     await page.evaluate(() => {
-      const input = document.querySelector('textarea');
+      const input = document.querySelector('.task-detail-notes');
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(
         input,
         '未保存草稿',
@@ -159,8 +158,7 @@ test('a linked task offers two-sided deletion only with connector support and co
       window.unmount();
       window.mount();
     });
-    await page.getByText('合成任务', { exact: true }).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: /详情/ }).click();
+    await page.getByText('合成任务', { exact: true }).dblclick();
     const dialog = page.getByRole('dialog', { name: '任务详情' });
     const remove = dialog.getByRole('button', { name: '删除两端' });
     await dialog.getByRole('button', { name: '从 Palboo 移除' }).waitFor();
@@ -169,6 +167,7 @@ test('a linked task offers two-sided deletion only with connector support and co
       window.fixture.state.checkedDelete = true;
       window.dispatchEvent(new Event('focus'));
     });
+    await dialog.getByRole('button', { name: '移除待办' }).click();
     await remove.waitFor();
     page.once('dialog', (d) => d.dismiss());
     await remove.click();

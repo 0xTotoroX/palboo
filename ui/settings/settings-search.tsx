@@ -32,17 +32,18 @@ const pageOrder = new Map<SettingsPage, number>(
 const pageAliases: Partial<Record<SettingsPage, string>> = {
   'model-control': '模型快切 快切 模型列表 deck model deck quick switch model switcher',
   overview:
-    '布局与位置 功能开关 外观与字体 主界面 预设 侧栏 页面浮层 桌面窗口 贴边 刘海 菜单栏眼睛 总开关 启用 停用 layout placement features switches appearance typography',
+    '布局与位置 功能开关 外观与字体 主界面 预设 侧栏 页面浮层 桌面窗口 贴边 刘海 工作台位置 总开关 启用 停用 layout placement features switches appearance typography',
   outline: '大纲 目录 outline toc',
-  next: '下一步 建议 方向 stepwise jev suggestions directions',
+  next: '下一步 建议 方向 stepwise suggestions directions',
   prompts: '提示词 快捷指令 常用语 quick prompts phrases',
   'prompt-enhancement': 'prompt 优化 改写 增强 开关 prompt enhance rewrite',
   terminology: '术语 词库 高亮 terminology glossary dictionary',
   sites: '阅读 笔记 网页 网站 文件夹 obsidian notes web reader vault folder',
   board: '待办 清单 看板 提醒事项 tasks todo checklist board reminders',
-  'task-progress': '进度 任务进度 task progress',
   'agent-delegation':
     'Antigravity palboo Skill Grok Bot 派活 委派 插件 钩子 delegation plugin hook',
+  'cross-agent-memory': 'Antigravity Codex 跨 Agent 记忆增强 聊天记录 原话 历史 cross-agent-memory',
+  'codex-update-plan': 'Codex 步骤清单 update_plan 进度 任务进度 task progress step checklist',
   bots: 'Grok Bot BDK 机器人 名单 同步 接入 bot roster sync',
   'chat-archive': '归档 历史 清理 archive history cleanup',
   'git-history': 'Git 提交 分支 工作树 commit branch worktree diff',
@@ -52,6 +53,7 @@ const pageAliases: Partial<Record<SettingsPage, string>> = {
 };
 // Direct aliases bound only to an element's own ID (never propagated to unrelated descendants).
 const directAliases: Record<string, string> = {
+  'model-show-persistent': '持续模式 ∞ persistent mode',
   'model-levels':
     '思考深度 思考等级 思考档 推理深度 推理等级 推理 快切 reasoning depth level effort thinking',
   'model-organization':
@@ -59,10 +61,9 @@ const directAliases: Record<string, string> = {
   'settings-grokbot': 'Grok Bot BDK 机器人 名单 同步 接入',
   'settings-bot-setup': 'Grok Bot BDK 接入 安装 登录 连接 setup connect',
   'settings-prompt-enhancement': 'prompt 优化 改写 增强 开关',
-  'api-key': 'API key secret token 密钥',
-  'base-url': 'URL API base url endpoint 地址 接口',
-  'settings-limits':
-    '高级设置 协议 环境变量 超时 最大输入 输出 advanced protocol env timeout limits',
+  'settings-cross-agent-memory-enabled': 'Antigravity Codex 跨 Agent 记忆增强 cross-agent-memory',
+  'settings-codex-update-plan-enabled':
+    'Codex 步骤清单 update_plan 进度 任务进度 task progress step checklist',
   'host-restart-policy': '启动 重启 强制 询问 自动重开 restart force ask',
   'settings-app-update': '检查更新 版本 更新应用 check update version',
   'connection-diagnostics':
@@ -72,8 +73,8 @@ const directAliases: Record<string, string> = {
   'settings-performance': '性能监测 CPU 内存 卡顿 排查 performance monitor cpu memory lag',
   'connection-pause': '连接到 Codex 暂停 恢复连接 pause resume connection',
   'cdp-endpoint': 'CDP 9229 调试端口 端口 地址 debug port endpoint',
-  'settings-launcher': '眼睛 菜单栏 小组件 菜单栏眼睛 单击 双击 右键 menu bar eyes launcher click',
-  'launcher-title': '眼睛 菜单栏 小组件 菜单栏眼睛 menu bar eyes launcher',
+  'main-placement':
+    '工作台位置 状态栏 菜单栏 内部悬浮 聊天侧栏 独立窗口 workspace position menu bar',
   'settings-window': '更多窗口选项 窗口大小 置顶 more window options',
   'feature-placements': '各功能位置 固定 取消固定 贴边 刘海 feature placements pin edge notch',
   'layout-presets': '布局预设 管理布局预设 预设 layout presets',
@@ -114,7 +115,6 @@ const advancedStaticIds = new Set([
   'settings-window',
   'dock-width',
   'window-pinning',
-  'settings-launcher',
   'settings-fonts',
   'interface-language',
   'startup-mode',
@@ -128,7 +128,6 @@ const advancedStaticIds = new Set([
   'connection-troubleshooting',
   'cdp-endpoint',
   'settings-performance',
-  'settings-limits',
   'backup-export-options',
   'settings-dev',
 ]);
@@ -159,6 +158,12 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
   const entries: Entry[] = [
     // Model switcher (async catalog & keep-alive)
     item('model-control', 'model-levels', tr('快切里显示的思考档'), pageTitles['model-control']),
+    item(
+      'model-control',
+      'model-show-persistent',
+      tr('显示持续模式入口 ∞'),
+      pageTitles['model-control'],
+    ),
     item('model-control', 'model-organization', tr('整理模型列表'), pageTitles['model-control']),
     // Overview sections
     item(
@@ -199,7 +204,6 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
       tr('窗口'),
       '置顶 总在最前 always on top' + ' always on top',
     ),
-    item('overview', 'settings-launcher', tr('菜单栏眼睛'), pageTitles.overview),
     item('overview', 'edge-position', tr('贴边 / 刘海位置'), tr('布局与位置')),
     // Appearance & fonts
     item(
@@ -238,7 +242,7 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
       'direction-source',
       tr('方向来源'),
       tr('建议生成'),
-      `${'自动探索 我来选择 智能挑选 automatic manual smart selection'} Jev`,
+      '自动探索 我来选择 automatic manual',
     ),
     item(
       'next',
@@ -331,12 +335,15 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
     item('general', 'connection-troubleshooting', tr('排查连接问题'), tr('高级连接选项')),
     item('general', 'cdp-endpoint', tr('本机调试端口'), tr('排查连接问题')),
     item('general', 'settings-performance', tr('性能监测'), tr('排查连接问题')),
-    item('general', 'settings-model', tr('模型服务'), pageTitles.general, 'model service'),
-    item('general', 'provider', tr('模型来源'), tr('模型服务'), `Codex API ${tr('指定 API')}`),
-    item('general', 'model', tr('模型名称'), tr('模型服务'), 'model id'),
-    item('general', 'base-url', tr('API 地址'), tr('模型服务')),
-    item('general', 'api-key', tr('API 密钥'), tr('模型服务')),
-    item('general', 'settings-limits', tr('上下文与连接细节'), tr('模型服务')),
+    ...(['next', 'prompt-enhancement', 'terminology'] as const).map((page) =>
+      item(
+        page,
+        page + '-codex-model',
+        tr('模型'),
+        pageTitles[page],
+        'Codex model connection 测试连接 模型服务',
+      ),
+    ),
     item('general', 'settings-backup', tr('备份与恢复'), pageTitles.general, 'backup restore'),
     item('general', 'backup-export', tr('备份到文件'), tr('备份与恢复'), '导出 export'),
     item('general', 'backup-export-options', tr('备份内容选项'), tr('备份与恢复')),

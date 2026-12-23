@@ -1,5 +1,5 @@
 // [INPUT]: CLI JSON patches, existing authenticated Runtime and backend revision snapshots.
-// [OUTPUT]: Discoverable settings, catalogs, glossary transfer, guarded writes and authenticated configuration of the current App mode.
+// [OUTPUT]: Discoverable settings, catalogs, glossary transfer, guarded task relocation and writes and authenticated configuration of the current App mode.
 // [POS]: Thin local service client; no direct config-file edits, host launch or MCP server.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 pub(crate) mod ipc;
@@ -28,9 +28,11 @@ pub enum Scope {
     Performance,
     WebLibrary,
     AgentDelegation,
+    CodexUpdatePlan,
+    CrossAgentMemory,
     IcloudBackup,
 }
-const SCOPES: [Scope; 11] = [
+const SCOPES: [Scope; 13] = [
     Scope::Settings,
     Scope::Appearance,
     Scope::Surfaces,
@@ -41,6 +43,8 @@ const SCOPES: [Scope; 11] = [
     Scope::Performance,
     Scope::WebLibrary,
     Scope::AgentDelegation,
+    Scope::CodexUpdatePlan,
+    Scope::CrossAgentMemory,
     Scope::IcloudBackup,
 ];
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -61,15 +65,18 @@ pub enum Command {
     Schema { scope: Option<Scope> },
     /// 读取配置和修订号；不回读密钥原文
     Get { scope: Option<Scope> },
-    /// 读取当前 Codex 聊天的目标编号和状态
-    ProgressGoal,
-    #[command(hide = true)]
-    Progress {
-        #[command(subcommand)]
-        command: crate::tasks_cli::Command,
-    },
     /// 在 ChatGPT 内打开已保存的网站；obsidian 表示本地阅读器
     OpenWebsite { id: String },
+    /// 读取工作台菜单、显隐，或选择位置和预设
+    Workbench {
+        #[arg(value_parser = ["state", "show", "hide", "placement", "builtin", "custom"], default_value = "state")]
+        action: String,
+        /// 位置或预设编号，取自 state 返回的菜单
+        id: Option<String>,
+        /// 限定菜单修订号，过期时拒绝操作
+        #[arg(long)]
+        expected_revision: Option<String>,
+    },
     /// 查询、预览或确认本地 Codex、云端 Codex、普通 ChatGPT 及 ChatGPT Work 对话归档（默认跟随 Palboo 运行模式）
     ArchiveLocalChats {
         #[arg(long, conflicts_with_all = ["cli", "confirm"])]
@@ -155,6 +162,8 @@ impl Scope {
             Self::Performance => "performance",
             Self::WebLibrary => "web-library",
             Self::AgentDelegation => "agent-delegation",
+            Self::CodexUpdatePlan => "codex-update-plan",
+            Self::CrossAgentMemory => "cross-agent-memory",
             Self::IcloudBackup => "icloud-backup",
         }
     }
@@ -170,12 +179,16 @@ impl Scope {
             Self::Performance => ("performance", None),
             Self::WebLibrary => ("web-library", None),
             Self::AgentDelegation => ("agent-delegation", None),
+            Self::CodexUpdatePlan => ("codex/update-plan", None),
+            Self::CrossAgentMemory => ("codex/cross-agent-memory", None),
             Self::IcloudBackup => ("backup", Some(json!({"op":"icloudStatus"}))),
         }
     }
     fn write(self) -> &'static str {
         match self {
             Self::IcloudBackup => "backup",
+            Self::CodexUpdatePlan => "codex/update-plan",
+            Self::CrossAgentMemory => "codex/cross-agent-memory",
             Self::Layout => "features",
             Self::ModelControl => "model-control/preferences",
             Self::Tasks => "tasks/command",
@@ -190,7 +203,7 @@ fn redacted(value: &Value) -> Value {
                 .map(|(k, v)| {
                     (
                         k.clone(),
-                        if ["apiKey", "jevApiKey", "token", "runtimeToken"].contains(&k.as_str()) {
+                        if ["apiKey", "token", "runtimeToken"].contains(&k.as_str()) {
                             json!("[redacted]")
                         } else {
                             redacted(v)
@@ -300,7 +313,6 @@ fn prepare(scope: Scope, mut patch: Value, before: &Value) -> Result<Value> {
     }
     match scope {
         Scope::Settings => {
-            merge_object(&mut patch, "jev", &before["jev"])?;
             serde_json::from_value::<crate::settings::Update>(patch.clone())
                 .context("设置字段类型无效")?;
             guard(
@@ -315,6 +327,9 @@ fn prepare(scope: Scope, mut patch: Value, before: &Value) -> Result<Value> {
             merge_object(&mut patch, "settingsAccent", &before["settingsAccent"])?;
             merge_object(&mut patch, "startup", &before["startup"])?;
             merge_object(&mut patch, "lifecyclePreview", &before["lifecyclePreview"])?;
+        }
+        Scope::CodexUpdatePlan | Scope::CrossAgentMemory => {
+            ensure!(patch["enabled"].is_boolean(), "enabled 应为布尔值")
         }
         Scope::AgentDelegation | Scope::IcloudBackup => {
             if matches!(scope, Scope::IcloudBackup) {
@@ -365,6 +380,7 @@ fn prepare(scope: Scope, mut patch: Value, before: &Value) -> Result<Value> {
             }
             if [
                 "update",
+                "relocate",
                 "remove",
                 "deleteBoth",
                 "resolve",
@@ -468,18 +484,14 @@ fn dangerous(scope: Scope, patch: &Value, before: &Value) -> bool {
                         .any(|site| !next.iter().any(|new| new["id"] == site["id"]))
                 })
             })))
-        || patch["clearApiKey"] == true
         || op == "main-preset-delete"
         || (op == "main-preset-save" && patch.get("id").is_some())
-        || patch["clearJevApiKey"] == true
         || patch["hostRestartPolicy"] == "force"
-        || patch["jevConsent"] == true
-        || (patch["jev"]["consent"] == true && before["jev"]["consent"] != true)
         || patch["syncEnabled"] == true
         || (op == "editHierarchy"
             && matches!(
                 patch["action"].as_str(),
-                Some("deleteList" | "deleteSection")
+                Some("deleteGroup" | "deleteList" | "deleteSection")
             ))
         || patch["pruneEmptySections"] == true
         || patch["pruneEmptyLists"] == true
@@ -641,19 +653,6 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
         Command::Schema { scope } => scope
             .map(schema)
             .unwrap_or_else(|| Value::Array(SCOPES.into_iter().map(schema).collect())),
-        Command::ProgressGoal => crate::tasks::goal::current()?,
-        Command::Progress { command } => {
-            ensure!(
-                matches!(
-                    command,
-                    crate::tasks_cli::Command::Progress { .. }
-                        | crate::tasks_cli::Command::ProgressStatus { .. }
-                ),
-                "此入口只处理目标进度"
-            );
-            let (paths, require_live) = crate::tasks_cli::resolve_paths(data_dir)?;
-            return crate::tasks_cli::run(&paths, command, true, require_live).await;
-        }
         command => {
             let paths = resolve_paths(data_dir)?;
             crate::i18n::set_language(&crate::panel::Preferences::read(&paths).language);
@@ -675,12 +674,16 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                 Command::Get { scope } => {
                     if let Some(scope) = scope {
                         let (path, body) = scope.read();
-                        runtime.request(path, body).await?
+                        let timeout =
+                            matches!(scope, Scope::Tasks).then_some(crate::tasks::CLI_TIMEOUT);
+                        runtime.request_with_timeout(path, body, timeout).await?
                     } else {
                         let mut all = json!({});
                         for scope in SCOPES {
                             let (path, body) = scope.read();
-                            let result = runtime.request(path, body).await;
+                            let timeout =
+                                matches!(scope, Scope::Tasks).then_some(crate::tasks::CLI_TIMEOUT);
+                            let result = runtime.request_with_timeout(path, body, timeout).await;
                             all[scope.name()] =
                                 if matches!(scope, Scope::Performance | Scope::IcloudBackup) {
                                     result.unwrap_or_else(
@@ -692,6 +695,40 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                         }
                         all
                     }
+                }
+                Command::Workbench {
+                    action,
+                    id,
+                    expected_revision,
+                } => {
+                    let body = match action.as_str() {
+                        "state" | "show" | "hide" => {
+                            ensure!(
+                                id.is_none() && expected_revision.is_none(),
+                                "此操作不接受菜单项"
+                            );
+                            json!({"op":action})
+                        }
+                        _ => {
+                            let id = id.context("请指定位置或预设编号")?;
+                            let menu = runtime
+                                .request("workbench", Some(json!({"op":"state"})))
+                                .await?;
+                            let revision = menu["revision"].as_str().context("工作台尚未就绪")?;
+                            ensure!(
+                                expected_revision.as_deref().is_none_or(|v| v == revision),
+                                "工作台菜单已变化，请重新读取"
+                            );
+                            json!({"op":"choose","kind":action,"id":id,"expectedRevision":revision})
+                        }
+                    };
+                    runtime
+                        .request_with_timeout(
+                            "workbench",
+                            Some(body),
+                            Some(std::time::Duration::from_secs(9)),
+                        )
+                        .await?
                 }
                 Command::OpenWebsite { id } => {
                     runtime
@@ -781,7 +818,10 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                         "请用 --dry-run 核对任务内容，并提交预览的 revision"
                     );
                     let (path, body) = scope.read();
-                    let before = runtime.request(path, body).await?;
+                    // The task state is serialized with Apple synchronization on the server.
+                    let timeout =
+                        matches!(scope, Scope::Tasks).then_some(crate::tasks::CLI_TIMEOUT);
+                    let before = runtime.request_with_timeout(path, body, timeout).await?;
                     let patch = prepare(scope, patch, &before)?;
                     let confirmation = dangerous(scope, &patch, &before);
                     if dry_run {
@@ -800,13 +840,11 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
                                 _ => {}
                             }
                         }
-                        let timeout =
-                            matches!(scope, Scope::Tasks).then_some(crate::tasks::CLI_TIMEOUT);
                         let result = runtime
                             .request_with_timeout(scope.write(), Some(patch), timeout)
                             .await?;
                         let (path, body) = scope.read();
-                        json!({"saved":true,"scope":scope.name(),"result":result,"current":runtime.request(path,body).await?})
+                        json!({"saved":true,"scope":scope.name(),"result":result,"current":runtime.request_with_timeout(path,body,timeout).await?})
                     }
                 }
                 _ => unreachable!(),
@@ -1060,7 +1098,7 @@ mod tests {
         // New backend preference fields must be discoverable to an Agent, even before a service is running.
         let settings = serde_json::to_value(crate::settings::Options::default()).unwrap();
         for field in settings.as_object().unwrap().keys() {
-            if ["directionCatalogVersion"].contains(&field.as_str()) {
+            if ["directionCatalogVersion", "maxInputChars", "timeoutMs"].contains(&field.as_str()) {
                 continue;
             }
             assert!(
@@ -1147,16 +1185,10 @@ mod tests {
     }
     #[test]
     fn secrets_and_dangerous_operations() {
-        let v = redacted(
-            &json!({"patch":{"apiKey":"secret","jevApiKey":"other"},"apiKeyConfigured":true}),
-        );
+        let v = redacted(&json!({"patch":{"apiKey":"secret"},"apiKeyConfigured":true}));
         assert!(!v.to_string().contains("secret"));
         assert_eq!(v["apiKeyConfigured"], true);
-        assert!(dangerous(
-            Scope::Settings,
-            &json!({"clearApiKey":true}),
-            &json!({})
-        ));
+        assert!(prepare(Scope::Settings, json!({"clearApiKey":true}), &json!({})).is_err());
         assert!(dangerous(
             Scope::Settings,
             &json!({"quickPrompts":[]}),
@@ -1176,11 +1208,6 @@ mod tests {
             Scope::Terminology,
             &json!({"action":"remove-import"}),
             &json!({})
-        ));
-        assert!(dangerous(
-            Scope::Settings,
-            &json!({"jev":{"consent":true}}),
-            &json!({"jev":{"consent":false}})
         ));
     }
 }

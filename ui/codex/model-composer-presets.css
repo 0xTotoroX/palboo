@@ -1,0 +1,92 @@
+/* [INPUT]: 宿主前景色与聊天触底状态。 [OUTPUT]: 触底淡入、可横向滚动的液态 Clear 预设。
+ * [POS]: 仅用于收藏条的 ShadowRoot。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
+:host {
+  --ink: var(
+    --color-token-text-primary,
+    var(--color-token-foreground, light-dark(#1c1c1f, #ececec))
+  );
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--ink);
+  -webkit-app-region: no-drag;
+}
+:host([hidden]) {
+  display: none;
+}
+:host([inert]) {
+  visibility: hidden;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :host(:not([inert], [hidden])) .entry {
+    animation: preset-enter 170ms cubic-bezier(0.2, 0, 0, 1);
+  }
+}
+@keyframes preset-enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+[role='group'],
+.entry,
+.speed {
+  display: flex;
+  align-items: center;
+}
+[role='group'] {
+  container-type: inline-size;
+  padding: 3px 4px 7px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+button {
+  appearance: none;
+  flex: none;
+  color: inherit;
+  border: none;
+  background: none;
+  cursor: pointer;
+  white-space: pre;
+}
+.entry {
+  --control-fill: light-dark(#edededb8, #252525b8);
+  --control-edge: color-mix(in srgb, var(--ink) 12%, transparent);
+  backdrop-filter: blur(24px) saturate(110%);
+  max-width: min(210px, 100cqi);
+}
+.entry > [data-csw-optics] {
+  position: absolute;
+  pointer-events: none;
+}
+:host .entry:has(> [data-csw-optics]) {
+  --control-fill: light-dark(#ffffff0f, #1212120f);
+  --control-edge: light-dark(#18181b1a, #ffffff3d);
+  box-shadow:
+    inset 0 1px 0 #ffffff66,
+    inset 0 -1px 0 #ffffff0f,
+    0 1px 4px #0000000f;
+}
+.entry > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button:disabled {
+  cursor: default;
+}
+.speed {
+  margin-left: 4px;
+}
+.speed svg {
+  width: 14px;
+  height: 14px;
+}
+.speed svg + svg {
+  margin-left: -5px;
+}
+:host([aria-busy='true']) button {
+  cursor: progress;
+}

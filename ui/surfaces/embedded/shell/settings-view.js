@@ -55,7 +55,8 @@ function settingsModelLabel(settings) {
   if (settings && !stepwiseEnabled(settings)) {
     return outlineEnabled(settings) ? tr('回答大纲') : tr('未启用');
   }
-  const raw = normalizeText(settings?.model);
+  if (settings?.codexModel === '') return tr('跟随当前 Codex 会话');
+  const raw = normalizeText(settings?.codexModel);
   if (!raw) return settings ? tr('未配置') : tr('读取中');
   const leaf = raw.split('/').pop() || raw;
   return leaf
@@ -69,10 +70,7 @@ function settingsModelLabel(settings) {
 function settingsRuntimePresentation(settings) {
   if (!settings) return { label: tr('正在读取设置'), tone: 'busy' };
   if (!runtimeEnabled(settings)) return { label: tr('已关闭'), tone: 'idle' };
-  if (
-    stepwiseEnabled(settings) &&
-    (!settings.baseUrlConfigured || !settings.model || !settings.apiKeyConfigured)
-  ) {
+  if (stepwiseEnabled(settings) && settings.available === false) {
     return { label: tr('等待配置'), tone: 'error' };
   }
   const expressionNow = Date.now();
@@ -211,13 +209,7 @@ function settingsNotice(settings) {
   const status = runtimeState.settingsStatus || '';
   const line = statusLine(settings);
   if (!status || status === line) {
-    if (
-      stepwiseEnabled(settings) &&
-      settings.baseUrlConfigured &&
-      settings.model &&
-      settings.apiKeyConfigured
-    )
-      return '';
+    if (stepwiseEnabled(settings) && settings.available) return '';
     if (outlineEnabled(settings) && !stepwiseEnabled(settings)) return '';
     return line;
   }

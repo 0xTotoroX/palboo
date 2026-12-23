@@ -1,5 +1,5 @@
 /* [INPUT]: Current model catalog/preferences/selection or isolated demo data and the shared model view.
- * [OUTPUT]: Linked model preview with edits confined to an in-memory copy.
+ * [OUTPUT]: Linked model preview with edits and Persistent return levels confined to memory.
  * [POS]: Settings/website presentation adapter; no host commands or persisted preference changes.
  * [PROTOCOL]: Keep settings/AGENTS.md in sync. */
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -43,7 +43,9 @@ function Sample({
   const [state, setState] = useState(source);
   const current = useRef(state);
   const previousSource = useRef(source);
+  const returnLevels = useRef(new Map<string, string>());
   useEffect(() => {
+    if (!preserveEdits) returnLevels.current.clear();
     // 网站的快照更新只翻译示例名称；用户改过的选择、预设和布局继续保留。
     const next = preserveEdits
       ? {
@@ -93,6 +95,7 @@ function Sample({
           const payload = data as {
             selection?: Selection;
             preserveSpeed?: boolean;
+            exitPersistent?: boolean;
             patch?: Partial<ModelState['preferences']>;
           };
           const next = structuredClone(current.current);
@@ -103,10 +106,25 @@ function Sample({
           } else if (action === 'apply' && payload.selection) {
             const { current, models } = next.snapshot;
             const model = models.find((entry) => entry.id === payload.selection?.model);
+            if (!model) return null;
+            if (current && current.reasoning !== 'persistent')
+              returnLevels.current.set(current.model, current.reasoning);
+            let reasoning = payload.selection.reasoning;
+            if (payload.exitPersistent) {
+              if (current?.model !== model.id || current.reasoning !== 'persistent') return null;
+              const previous = returnLevels.current.get(model.id);
+              const restored =
+                previous && model.reasoning.includes(previous)
+                  ? previous
+                  : [...model.reasoning].reverse().find((level) => level !== 'persistent');
+              if (!restored) return null;
+              reasoning = restored;
+            }
             const preserve =
               payload.preserveSpeed && current && supportsModelSpeed(model, current.speed);
             next.snapshot.current = {
               ...payload.selection,
+              reasoning,
               speed: preserve ? current.speed : payload.selection.speed,
             };
           } else if (action === 'preferences' && payload.patch)

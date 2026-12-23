@@ -192,22 +192,18 @@ export function FeaturePlacement({
 export function FeatureSettings({
   advanced = true,
   desktopSupported,
-  progressEnabled,
   settings,
   edgeRow,
 }: {
   advanced?: boolean;
   desktopSupported: boolean;
-  progressEnabled: boolean;
   settings: PlacementSettings;
   edgeRow?: ReactNode;
 }) {
   useLocale();
   const { state, primary, moving, ready, change, error, readError, feedback, placementFor } =
     settings;
-  const ids = Object.keys(titles).filter(
-    (id) => placementFor(id) === primary && (id !== 'task-progress' || progressEnabled),
-  );
+  const ids = Object.keys(titles).filter((id) => placementFor(id) === primary);
   const layout: NonNullable<FeatureState['layouts']>[string] = resolveFeatureLayout(
     state.layouts?.[primary],
     state.legacyLayouts?.[primary],

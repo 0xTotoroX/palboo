@@ -47,7 +47,10 @@ fn layout(source: &Value) -> Result<Value> {
         }
     }
     let mut features = json!({});
-    for id in crate::features::IDS {
+    for id in crate::features::IDS
+        .into_iter()
+        .chain(std::iter::once(crate::features::RETIRED_TASK_PROGRESS))
+    {
         if let Some(prefs) = source["features"].get(id) {
             features[id] = fields(prefs, "", choices);
             dimensions(prefs, &mut features[id], "size");
@@ -70,6 +73,16 @@ pub(super) fn project(file: &str, v: &Value) -> Result<Value> {
                     ("hostRestartPolicy", "force ask"),
                 ],
             );
+            // An explicit local Codex choice supersedes the inert legacy provider.
+            // Fixed IDs stay in local backups, since custom IDs can reveal account details.
+            if v["codexModel"].is_string() {
+                out.as_object_mut().unwrap().remove("provider");
+            } else if match v["provider"].as_str() {
+                Some(provider) => provider != "codex",
+                None => v["baseUrl"].as_str().is_some_and(|url| !url.is_empty()),
+            } {
+                out["provider"] = "api".into();
+            }
             out["performance"] = fields(&v["performance"], "monitoringEnabled", &[]);
             out["stepwise"] = fields(
                 &v["stepwise"],
@@ -179,7 +192,7 @@ pub(super) fn project(file: &str, v: &Value) -> Result<Value> {
             dimensions(v, &mut out, "windowSize");
             out
         }
-        "model-control.json" => fields(v, "enabled showUsage modelColumnWidth", &[]),
+        "model-control.json" => fields(v, "enabled showUsage modelColumnWidth showPersistent", &[]),
         "web-library.json" => fields(v, "enabled", &[]),
         "reader-preferences.json" => fields(v, "sidebarWidth infoWidth sidebarPinned", &[]),
         "terminology-settings.json" => fields(
