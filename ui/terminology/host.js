@@ -477,6 +477,7 @@ export function installTerminology({
       const result = await api(
         {
           requestId: id,
+          sessionId: exchange.context,
           title: exchange.title,
           question: exchange.question,
           answer: exchange.answer,

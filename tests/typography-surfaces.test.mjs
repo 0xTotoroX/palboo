@@ -231,7 +231,7 @@ window.renderTypography = ({snapshot, preferences, theme = 'light'}) => flushSyn
         <FeatureDetailsContext.Provider value={() => {}}>
           <FeatureSwitch name="回答大纲" featurePage="outline" checked onChange={() => {}} />
         </FeatureDetailsContext.Provider>
-        <ModelSettings editor={editor} />
+        <section id="model-row"><ModelSettings editor={editor} feature="next" catalog={{error:"合成目录失败"}} /></section>
         <PreviewFrame title="Git"><GitHistoryPreview /></PreviewFrame>
         <ArchiveSessions sessions={[{id:'example', cli:'codex', title:'示例', updated:1700000000000}]} />
       </main>
@@ -302,11 +302,11 @@ window.renderTypography = ({snapshot, preferences, theme = 'light'}) => flushSyn
   const link = page
     .getByRole('link', { name: '回答大纲', exact: true })
     .and(page.locator('.settings-feature-link'));
-  const help = page.locator('#model-edit .settings-description');
+  const help = page.locator('#model-row .settings-feedback');
   const git = page.locator('.preview-frame .commit .subject').first();
   const date = page.locator('.archive-session-date');
-  const heading = page.locator('#settings-limits-title');
-  const context = page.locator('#context-scope');
+  const heading = page.locator('label[for=next-codex-model]');
+  const context = page.locator('#next-codex-model');
   await render(initial);
   assert.equal(
     await date.evaluate((node) => getComputedStyle(node).fontVariantNumeric),

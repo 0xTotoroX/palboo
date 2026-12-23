@@ -19,7 +19,7 @@ export interface View {
     targets: { id: string; title: string; url: string }[];
   };
   desktop: { hasAnswer: boolean; headings: number };
-  model: { provider: string; model: string; label: string; available: boolean; reason: string };
+  model: { available: boolean; reason: string };
   updatedAt: number;
   configurationRevision: number;
   systemLanguage?: 'zh-CN' | 'en';

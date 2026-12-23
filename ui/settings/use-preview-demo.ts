@@ -12,9 +12,10 @@ const targets = {
   prompt: 'button',
   model: '[data-model][aria-pressed="false"],[data-chatgpt-model][aria-pressed="false"]',
   board: '.task-list-toggle[aria-checked="false"]',
-  'task-progress': '.task-progress-module button.task-progress-head[aria-expanded="false"]',
   'agent-delegation': '.palboo-bot-select',
   'git-history': 'button[data-commit]',
+  'cross-agent-memory': 'button[data-memory-source]',
+  'codex-update-plan': '[data-codex-plan-step="2"]',
   sites: '.reader-sidebar button[data-note-id="reading-tool.md"],.sites-view li button',
   'chat-archive': '.feature-archive-example .archive-session-row[aria-expanded="false"]',
 };
@@ -27,10 +28,11 @@ export const settingsDemos: Partial<Record<SettingsPage, Demo>> = {
   'prompt-enhancement': 'prompt',
   'model-control': 'model',
   board: 'board',
-  'task-progress': 'task-progress',
   'agent-delegation': 'agent-delegation',
   bots: 'agent-delegation',
   'git-history': 'git-history',
+  'codex-update-plan': 'codex-update-plan',
+  'cross-agent-memory': 'cross-agent-memory',
   sites: 'sites',
   'chat-archive': 'chat-archive',
 };
@@ -41,18 +43,16 @@ function demoTarget(root: HTMLElement, id: Demo) {
     '[data-settings-feature],[data-real-feature],palboo-git-history,[data-palboo-prompt]',
   );
   const surface = host?.shadowRoot ?? scene;
-  // A populated task preview only demonstrates navigation, never completing a user's item.
+  // In the live task preview, animate the disclosure icon without clicking or editing a title.
   const selector =
     id === 'board' && scene.querySelector('[data-preview-source="current"]')
-      ? '.task-group-toggle'
+      ? '.board-group-fold,.board-list-toggle,.task-section-fold'
       : targets[id];
   const buttons = [...surface.querySelectorAll<HTMLElement>(selector)].filter(
     (button) =>
       button.getClientRects().length && !button.matches(':disabled,[aria-disabled="true"]'),
   );
   if (id === 'outline') return buttons[1] ?? buttons[0];
-  if (id === 'task-progress')
-    return buttons.find((b) => b.querySelector('[data-progress-status="blocked"]')) ?? buttons[0];
   if (id === 'model')
     return (
       buttons.find((b) => b.dataset.reasoning === 'high' && b.dataset.model === 'example-b') ??
@@ -99,7 +99,8 @@ export function usePreviewDemo(
         )
           return;
         visited.current.add(id);
-        // Keep the actual model selected when demonstrating the settings matrix.
+        // Live selections and disclosure state belong to the user. The target can be inside a shadow root.
+        if (id === 'board' && root.querySelector('[data-preview-source="current"]')) return;
         if (id !== 'model' || !button.closest('[data-preview-source="current"]')) button.click();
       };
     };

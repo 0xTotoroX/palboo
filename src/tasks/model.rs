@@ -1,5 +1,5 @@
 // [INPUT]: JSON task fields and complete EventKit snapshots.
-// [OUTPUT]: Durable tasks, cached account/group directory, list-scoped reminder identities, local outline and three-way field merge.
+// [OUTPUT]: Durable tasks, completion family IDs, pending image batch metadata, cached account/group directory, list-scoped reminder identities, local outline and three-way field merge.
 // [POS]: Pure task domain; no native objects, host connection or model calls.
 // [PROTOCOL]: Keep tasks/AGENTS.md in sync when changing the contract.
 use serde::{Deserialize, Serialize};
@@ -37,7 +37,7 @@ pub struct Fields {
     pub completed: bool,
     #[serde(default)]
     pub parent_id: Option<String>,
-    // Target for a new reminder. Existing reminders always retain their native list.
+    // Target for a new reminder. Existing reminders move only through the checked relocation command.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calendar_id: Option<String>,
 }
@@ -520,6 +520,8 @@ pub struct Store {
     pub apple_catalog_accounts: Vec<super::hierarchy::CatalogAccount>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub apple_sections: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub pending_sections: std::collections::BTreeMap<String, super::sections::SectionTarget>,
     #[serde(default)]
     pub apple_sections_fresh: bool,
     #[serde(default)]
@@ -530,6 +532,16 @@ pub struct Store {
     pub collapsed_columns: Vec<String>,
     #[serde(default)]
     pub collapsed_tasks: Vec<String>,
+    // 仅记录随父项一起完成的子项，恢复时保留之前单独完成的子项。
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub completed_children: std::collections::BTreeMap<String, Vec<String>>,
+    // Local-only links from older releases have no Apple baseline and are never uploaded on upgrade.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub apple_parent_links: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub pending_apple_parents: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub pending_images: std::collections::BTreeMap<String, super::pasted_images::Batch>,
     pub tasks: Vec<Task>,
     // Historical Apple summaries are reserved by identity even after they move or arrive late.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -555,11 +567,16 @@ impl Default for Store {
             apple_lists: Vec::new(),
             apple_catalog_accounts: Vec::new(),
             apple_sections: Default::default(),
+            pending_sections: Default::default(),
             apple_sections_fresh: false,
             binding_source: None,
             columns: default_columns(),
             collapsed_columns: vec![],
             collapsed_tasks: vec![],
+            completed_children: Default::default(),
+            apple_parent_links: Default::default(),
+            pending_apple_parents: Default::default(),
+            pending_images: Default::default(),
             tasks: vec![],
             isolated_reminders: vec![],
             deleted_reminders: vec![],

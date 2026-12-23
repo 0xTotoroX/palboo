@@ -43,10 +43,14 @@ export function createNextView({
 
   function nextProgressTitle(snapshot) {
     if (snapshot.bridgeStatus === 'pending') return tr('正在生成建议');
+    if (
+      snapshot.scanStatus === 'answer-incomplete' ||
+      (snapshot.scanStatus === 'not-ready' && snapshot.scanBusy)
+    )
+      return tr('回答完成后生成建议');
     if ((snapshot.settings?.generationMode || 'manual') === 'manual') return '';
     if (['assistant-changed', 'assistant-settling'].includes(snapshot.scanStatus))
       return tr('正在整理回答');
-    if (snapshot.scanStatus === 'not-ready' && snapshot.scanBusy) return tr('回答完成后生成建议');
     return '';
   }
 

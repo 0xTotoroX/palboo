@@ -1,9 +1,9 @@
 /*
- * [INPUT]: 官方模型菜单、输入区与 model/list；缺失目录时通过本机 electronBridge 只读补取。
+ * [INPUT]: 当前官方选择器已提交的模型目录、菜单与输入区；旧宿主通过 model/list 读取目录。
  * [OUTPUT]: 原生模型 snapshot/apply/codexCatalog、输入目标、可见状态及操作取消与清理。
  * [POS]: include_str / Page.addScriptToEvaluateOnNewDocument 可独立安装的宿主边界。
  * [PROTOCOL]: 父任务维护集成和地图；本文件不写 React、持久存储或发送模型生成请求。
- * snapshot(false) 不操作 DOM；目录缺失时合并、按单调时间限频读取 model/list；宿主目录按请求编号与分页游标核对，保留完整列表，缺页时按需补读。refresh=true 显式重试目录并探测菜单、完整回读。target 无法确认时 id/title 为空。
+ * snapshot(false) 不操作 DOM；优先读取当前 Codex 选择器的能力，旧宿主按请求编号与分页游标校验 model/list，缺页时限频补读。refresh=true 显式重试目录并探测菜单、完整回读。target 无法确认时 id/title 为空。
  * apply 返回 {status,message,snapshot,previous,diagnostic}；status 为 success/partial/failed。exitPersistent 仅对已选中的持续模式生效，由官方菜单恢复实际档位。
  * 拨盘可额外传入当前原生菜单节点和本次手势的取消信号，在成功回读后保留该菜单。
  * 显式 snapshot/apply 附有界阶段诊断，不含目标、聊天正文或 DOM；被动读取不产生诊断。
@@ -91,9 +91,13 @@
     catalogRead = null,
     nextCatalogRead = 0;
   const nodeIds = new WeakMap();
+  const invalidPickerRecords = new WeakSet();
   const epoch = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
   let disposed = false,
     models = [],
+    serverModels = [],
+    pickerRecords = null,
+    pickerModels = null,
     capabilityVersion = 0,
     requestSequence = 0,
     acceptedSequence = 0;
@@ -191,12 +195,29 @@
       supportedReasoningEfforts: [...reasoning],
       serviceTiers: [...(fast ? ['priority'] : []), ...(ultrafast ? ['ultrafast'] : [])],
     }));
+    serverModels = next;
+    updateCapabilities();
+  }
+  function updateCapabilities() {
+    const next = pickerModels ?? serverModels;
+    if (next === models) return;
     if (JSON.stringify(next) !== JSON.stringify(models)) {
-      models = next;
       capabilityVersion++;
       cache = null;
     }
+    models = next;
   }
+  function syncPickerCatalog(picker) {
+    const records =
+      Array.isArray(picker?.models) && !invalidPickerRecords.has(picker.models)
+        ? picker.models
+        : null;
+    if (records === pickerRecords) return;
+    pickerRecords = records;
+    pickerModels = records === null ? null : projectModels(records);
+    updateCapabilities();
+  }
+  const needsCatalogRead = () => pickerModels === null && (!models.length || incompleteSequence);
   accept(document[CAPABILITIES]);
   try {
     const inherited = window.__codexPlusQuickModelPresets?.getModelListCache?.();
@@ -341,6 +362,8 @@
     incompleteSequence = 0;
     acceptedSequence = ++requestSequence;
     nextCatalogRead = 0;
+    if (pickerRecords) invalidPickerRecords.add(pickerRecords);
+    pickerRecords = pickerModels = null;
     accept([]);
   }
   const originalDispatch = window.dispatchEvent;
@@ -574,14 +597,14 @@
     return { targets: [...chats, ...drafts], editors };
   }
   /** @param {'required' | 'optional' | 'omit'} [triggerMode] */
-  function resolveTarget(triggerMode = 'required') {
+  function resolveTarget(triggerMode = 'required', sessionId = null) {
     if (window.__companionFloatingPanel?.hostPageAllowed?.() === false) return null;
     const { targets: allChoices, editors } = candidates();
     let choices = allChoices;
     const dialogs = all(document, '[role="dialog"],dialog[open]').filter(
       (node) => visible(node) && !owned(node),
     );
-    if (dialogs.length) {
+    if (sessionId === null && dialogs.length) {
       const modals = dialogs.filter(
         (node) => node.getAttribute('aria-modal') === 'true' || node.matches(':modal'),
       );
@@ -613,7 +636,10 @@
             entry.composer === lastInteraction.composer,
         ),
       );
-    const target = tracked || focused || one(choices);
+    const target =
+      sessionId === null
+        ? tracked || focused || one(choices)
+        : one(choices.filter((entry) => entry.id === sessionId));
     if (!target?.id || allChoices.filter((entry) => entry.id === target.id).length !== 1)
       return null;
     if (triggerMode === 'omit') return target;
@@ -689,16 +715,25 @@
     if (disposed) operation.aborted = tr('适配器已销毁');
     else if (window.__codexPlusQuickModelPresets)
       operation.aborted = tr('独立的模型切换工具正在运行');
-    else if (!sameTarget(operation.target, resolveTarget()))
+    if (operation.aborted) return;
+    const target = resolveTarget();
+    if (!sameTarget(operation.target, target)) {
       operation.aborted = tr('目标聊天或 DOM 已变化');
-    else if (
-      operation.chat &&
-      chatPicker(operation.target.trigger)?.signature !== operation.chat.signature
-    )
-      operation.aborted = tr('官方模型能力已变化');
-    else if (!operation.chat && chatPicker(operation.target.trigger))
+      return;
+    }
+    const path = committedPath(target.trigger);
+    const chat = chatPicker(target.trigger, path);
+    if (operation.chat) {
+      if (chat?.signature !== operation.chat.signature)
+        operation.aborted = tr('官方模型能力已变化');
+      return;
+    }
+    if (chat) {
       operation.aborted = tr('目标或修订号已过期，请刷新后重试');
-    else if (!operation.chat && capabilityVersion !== operation.capabilityVersion) {
+      return;
+    }
+    syncPickerCatalog(codexPickerProps(path));
+    if (capabilityVersion !== operation.capabilityVersion) {
       if (operation.refresh) operation.capabilityVersion = capabilityVersion;
       else operation.aborted = tr('官方模型能力已变化');
     }
@@ -734,7 +769,9 @@
       busy = generating(target);
     const path = target?.trigger && committedPath(target.trigger);
     const chat = chatPicker(target?.trigger, path);
-    const native = !chat && target?.trigger ? nativePickerSelection(target.trigger, path) : null;
+    const picker = chat ? null : codexPickerProps(path);
+    syncPickerCatalog(picker);
+    const native = nativePickerSelection(picker);
     const stamp = triggerStamp(target, native);
     const cached =
       cache &&
@@ -781,7 +818,7 @@
         message = tr('暂无可用模型');
       }
     } else {
-      if (!models.length || incompleteSequence) void readCatalog();
+      if (needsCatalogRead()) void readCatalog();
       if (!models.length) {
         status = 'waiting';
         message = catalogRead ? '' : tr('暂未读取到模型，请刷新重试');
@@ -1268,8 +1305,7 @@
         ),
     );
   }
-  function nativePickerSelection(trigger, path = committedPath(trigger)) {
-    const props = codexPickerProps(path);
+  function nativePickerSelection(props) {
     if (!props) return null;
     const model = one(models.filter((model) => model.id === props.model));
     const reasoning = canonical(props.reasoningEffort);
@@ -1368,7 +1404,7 @@
     }
     const speedRow = sectionRow(main, 'speed');
     const checked = readFastMode(main);
-    const native = nativePickerSelection(op.target.trigger);
+    const native = nativePickerSelection(codexPickerProps(committedPath(op.target.trigger)));
     // 高级菜单中的闪电只表示已加速。三档模型需用同一模型与思考档的已提交值区分快速和超快。
     const committedSpeed =
       native?.model === model?.id && native?.reasoning === reasoning ? native.speed : null;
@@ -1434,10 +1470,11 @@
   }
   function remember(op, current) {
     guard(op);
+    const picker = codexPickerProps(committedPath(op.target.trigger));
     cache = {
       target: op.target,
       current,
-      stamp: triggerStamp(op.target, nativePickerSelection(op.target.trigger)),
+      stamp: triggerStamp(op.target, nativePickerSelection(picker)),
       capabilityVersion,
     };
     return current;
@@ -1947,8 +1984,7 @@
     const op = begin(true);
     let error = '';
     try {
-      // Modern hosts can bypass the old DOM request event, or cache the menu's fetch.
-      if (!models.length || incompleteSequence) await readCatalog(true);
+      if (needsCatalogRead()) await readCatalog(true);
       guard(op);
       const main = await openMain(op);
       guard(op, main);
@@ -2106,7 +2142,8 @@
     let status = 'applied',
       message = '';
     try {
-      const committed = () => nativePickerSelection(op.target.trigger);
+      const committed = () =>
+        nativePickerSelection(codexPickerProps(committedPath(op.target.trigger)));
       const hadPicker = !!committed();
       previous = await readOfficial(op);
       guard(op);
@@ -2188,9 +2225,48 @@
     visible: !disposed && document.visibilityState === 'visible',
     focused: !disposed && document.hasFocus(),
   });
-  async function codexCatalog() {
-    if (!models.length || incompleteSequence) await readCatalog(true);
-    if (!models.length) {
+  async function currentCodexModel(sessionId = null) {
+    if (disposed || operation || window.__codexPlusQuickModelPresets || sessionId === '')
+      return null;
+    const read = () => {
+      const target = resolveTarget('required', sessionId);
+      if (!target || chatTriggerLabel(target.trigger)) return null;
+      const path = committedPath(target.trigger);
+      if (chatPicker(target.trigger, path)) return null;
+      const picker = codexPickerProps(path);
+      if (picker) {
+        syncPickerCatalog(picker);
+        return {
+          target,
+          id: models.some((model) => model.id === picker.model) ? picker.model : null,
+        };
+      }
+      // 旧版 Codex 菜单以推理控件标识，显示名称必须与目录唯一匹配。
+      if (
+        !target.trigger.matches(
+          '[data-selected-reasoning-effort],[data-composer-navigation-target="reasoning"]',
+        )
+      )
+        return null;
+      return { target, id: modelFromTrigger(target.trigger)?.id ?? null };
+    };
+    const before = read();
+    if (!before) return null;
+    if (before.id) return before.id;
+    if (!needsCatalogRead()) return null;
+    await readCatalog(true);
+    const after = read();
+    return !operation && after && sameTarget(before.target, after.target) ? after.id : null;
+  }
+  async function codexCatalog(allowMenuRefresh = true) {
+    if (disposed || window.__codexPlusQuickModelPresets)
+      return { models: [], message: tr('宿主模型连接暂不可用，请稍后刷新') };
+    passive();
+    if (needsCatalogRead()) {
+      await readCatalog(true);
+      passive();
+    }
+    if (allowMenuRefresh && !models.length) {
       const snap = await snapshot(true);
       if (!models.length)
         return {
@@ -2210,6 +2286,7 @@
     snapshot,
     apply,
     codexCatalog,
+    currentCodexModel,
     cancel,
     dispose,
     presence,

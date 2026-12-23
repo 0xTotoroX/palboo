@@ -95,7 +95,7 @@ async function syncSettings(patch = {}) {
     Object.keys(normalizedPatch).length > 0 &&
     Object.keys(normalizedPatch).every(
       (key) =>
-        ['chatArchiveEnabled', 'gitHistoryEnabled', 'taskProgressEnabled'].includes(key) &&
+        ['chatArchiveEnabled', 'gitHistoryEnabled'].includes(key) &&
         typeof normalizedPatch[key] === 'boolean',
     );
   if (hasRuntimePatch || passiveToolsOnly) {
@@ -143,9 +143,10 @@ async function syncSettings(patch = {}) {
 function statusLine(settings) {
   if (!runtimeEnabled(settings)) return tr('悬浮球已关闭');
   if (!stepwiseEnabled(settings)) return tr('仅显示大纲');
-  if (!settings.baseUrlConfigured || !settings.model) return tr('尚未配置服务地址或模型');
-  if (!settings.apiKeyConfigured) return tr('尚未配置密钥');
-  return tr('连接就绪 · {{model}}', { model: settings.model || '' }).replace(/\s+·\s+$/, '');
+  if (settings.available === false) return tr(settings.reason || '等待配置');
+  return tr('连接就绪 · {{model}}', {
+    model: settings.codexModel || tr('跟随当前 Codex 会话'),
+  }).replace(/\s+·\s+$/, '');
 }
 
 async function setGenerationMode(value) {

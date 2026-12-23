@@ -1,6 +1,6 @@
 import { tr } from '../../shared/i18n.js';
 /*
- * [INPUT]: Codex 主内容、标签页及最近操作的聊天承载、前景聊天、期望侧栏宽度、开合状态和默认关闭的新聊天/Dots 独立许可。
+ * [INPUT]: Codex 主内容、标签页及最近操作的聊天承载、前景聊天、期望侧栏宽度、开合状态、临时拖动预览和默认关闭的新聊天/Dots 独立许可。
  * [OUTPUT]: 任意并排标签的共用右栏、临时抽屉、CSS 像素宽度上限、当前承载给宽度手柄共用的上限（自有控件的指针和聚焦不重新量宿主）、正文 Markdown 标记变化后的承载复核、换位时单聊天同步占宽与分屏单次排版、聊天/侧栏边界与可逆220ms占位收放；保留内容宽度与节点，缩窄优先保留最小侧栏，手动收起占位归零。收放时暂缓排版屏外自有历史，Dots 和暂缓屏外历史的展开从当前动画帧起算，末帧保持悬停到内容接手。
  * [POS]: 宿主布局适配；共用占位直属分栏行，独立于标签页的挂载周期。不移动聊天节点，不读取正文，不包含功能视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -171,6 +171,7 @@ export function createDock(onChange, beforeMove = () => {}) {
   let drawer = false,
     drawerOpen = false;
   let hostResize = null;
+  let preview = null;
   let restoreHistory = null;
   let hoverHandoffFrame = 0;
   let motion = null,
@@ -345,6 +346,7 @@ export function createDock(onChange, beforeMove = () => {}) {
     preferredWidth = null;
     chatReserve = CHAT_PREFERRED_WIDTH;
     hostResize = null;
+    preview = null;
   }
   function update(next, entering = false) {
     if (destroyed) return;
@@ -363,7 +365,6 @@ export function createDock(onChange, beforeMove = () => {}) {
     return measureWork('dock-layout', () => updateLayout(entering));
   }
   function updateLayout(entering) {
-    const next = options;
     const found = findDockHost();
     if (!found) {
       unavailable(!!foregroundSurface());
@@ -445,10 +446,15 @@ export function createDock(onChange, beforeMove = () => {}) {
     }
     if (hostResize && options.open)
       allocatedWidth = Math.max(DOCK_MIN_WIDTH, (previousRect.right - hostResize.left) / scale);
-    const reserve = host.peer ? 2 * CHAT_PREFERRED_WIDTH : chatReserve;
+    const reserve = host.peer
+      ? 2 * CHAT_PREFERRED_WIDTH
+      : preview
+        ? CHAT_PREFERRED_WIDTH
+        : chatReserve;
     // Leave a small margin when returning to docking near a window-size boundary.
     const useDrawer = !!host.peer && availableWidth < reserve + DOCK_MIN_WIDTH + (drawer ? 16 : 0);
     if (useDrawer !== drawer) {
+      preview = null;
       stopMotion();
       desiredOpen = null;
       drawer = useDrawer;
@@ -459,16 +465,29 @@ export function createDock(onChange, beforeMove = () => {}) {
     if (options.enabled === false) drawerOpen = false;
     const requestedWidth = drawer
       ? Math.min(allocatedWidth, availableWidth)
-      : Math.min(allocatedWidth, Math.max(DOCK_MIN_WIDTH, availableWidth - reserve));
+      : Math.min(
+          preview?.width ?? allocatedWidth,
+          Math.max(DOCK_MIN_WIDTH, availableWidth - reserve),
+        );
     const enough =
       availableWidth >= requestedWidth && bounds.bottom - Math.max(bounds.top, 48) >= 426;
     // 空间变化只是暂时让位；聊天切换不能覆盖用户的开合意愿。
-    const returnExpanded = (drawer ? drawerOpen : options.open) && enough;
+    const returnExpanded = (drawer ? drawerOpen : (preview?.open ?? options.open)) && enough;
     const expanded = !options.detached && returnExpanded;
     const width = expanded ? requestedWidth : 0;
     const changed = desiredOpen !== null && desiredOpen !== expanded;
     const from = previousRect.width / scale;
-    if (changed || instant || (motion && motionWidth !== requestedWidth)) stopMotion();
+    // Preserve the closing content width when release restores the saved preference.
+    if (changed || instant) stopMotion();
+    else if (motion && expanded && motionWidth !== requestedWidth) {
+      if (preview) {
+        // Keep the opening timeline while the pointer continues past the minimum.
+        const first = motion.effect.getKeyframes()[0].width;
+        motion.effect.setKeyframes([{ width: first }, { width: `${width}px` }]);
+        motionWidth = requestedWidth;
+        slot.style.setProperty('--csw-dock-motion-width', `${motionWidth}px`);
+      } else stopMotion();
+    }
     const animate =
       changed &&
       enough &&
@@ -548,9 +567,9 @@ export function createDock(onChange, beforeMove = () => {}) {
       status: presenting ? 'open' : options.detached ? 'detached' : enough ? 'closed' : 'space',
       transient: !!host.dialog,
       rect: {
-        left: motion ? rect.right - requestedWidth * scale : rect.left,
+        left: motion ? rect.right - motionWidth * scale : rect.left,
         top: Math.max(rect.top, 48),
-        width: motion ? requestedWidth * scale : rect.width,
+        width: motion ? motionWidth * scale : rect.width,
         scale,
         maxWidth: Math.max(
           DOCK_MIN_WIDTH,
@@ -631,8 +650,14 @@ export function createDock(onChange, beforeMove = () => {}) {
       update();
       return true;
     },
+    previewResize(next) {
+      if (destroyed || drawer || !slot?.isConnected) return;
+      preview = next;
+      update();
+    },
     resize(width) {
-      instant = true;
+      instant = !preview;
+      preview = null;
       allocatedWidth = width;
       preferredWidth = width;
       chatReserve = CHAT_PREFERRED_WIDTH;

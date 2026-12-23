@@ -22,7 +22,7 @@ import { ConfirmationButton } from './settings-confirmation';
 import { Button, IconButton } from './components/ui/button';
 import { ActionIcon, type ActionState } from './components/ui/action-feedback';
 import type { FeaturePage } from '../shared/feature-order';
-import { overviewIcons } from './feature-groups';
+import { overviewIcons, type SettingsFeaturePage } from './feature-groups';
 import { Icon } from '../shared/icons/react';
 import { Switch } from './components/ui/switch';
 import { SegmentedGroup } from './components/ui/segmented-group';
@@ -245,7 +245,7 @@ export function FeatureSwitch({
 }: {
   controlId?: string;
   name: string;
-  featurePage?: FeaturePage;
+  featurePage?: SettingsFeaturePage | Extract<FeaturePage, 'bots'>;
   icon?: string;
   actions?: ReactNode;
   portalTarget?: HTMLElement | null;

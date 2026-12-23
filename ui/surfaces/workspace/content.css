@@ -1,4 +1,4 @@
-/* [INPUT]: Shared feature and board DOM. [OUTPUT]: Workspace-aware content insets, quiet responsive surfaces, desktop arrow cursors and opaque task dialogs within each placement.
+/* [INPUT]: Shared feature and board DOM. [OUTPUT]: Workspace-aware content insets, quiet responsive surfaces, desktop arrow cursors and opaque task branches within each placement.
  * [POS]: Shadow-isolated presentation. [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 :host {
   --paper: #fafafa;
@@ -216,28 +216,6 @@ input:focus-visible {
 
 .board-app .task-details {
   --surface: var(--paper);
-}
-
-/* Native edge viewport includes transparent space outside the visible panel. */
-:host([data-placement='edge']) .board-app .task-details {
-  inset: auto;
-  left: var(--edge-view-x, 0px);
-  top: var(--edge-view-y, 0px);
-  width: var(--edge-view-width, 100vw);
-  height: var(--edge-view-height, 100dvh);
-  max-width: none;
-  max-height: none;
-  border: 0;
-}
-:host([data-placement='edge']) .task-details::backdrop {
-  background: transparent;
-}
-:host([data-placement='edge']) .task-details footer {
-  position: sticky;
-  bottom: -24px;
-  padding-block: 12px;
-  background: var(--paper);
-  z-index: 1;
 }
 
 /* Keep text and resize cursors while native desktop actions use the system arrow. */

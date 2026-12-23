@@ -1,5 +1,5 @@
 /* [INPUT]: 工作台拖放、本机桌面拖动桥、当前投影与唯一聊天输入框。
- * [OUTPUT]: 经聊天及来源复核的落点反馈与草稿写入。
+ * [OUTPUT]: 清单内归类交由清单处理，聊天落点经来源复核后填入草稿与图片，仅空白草稿加入待办引导语。
  * [POS]: Codex 宿主拖放适配，停用/销毁清理全部监听和临时轮廓。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
 import {
@@ -11,6 +11,8 @@ import {
   takeComposerDrag,
 } from '../shared/composer-drag';
 import { NEXT_DRAG_TYPE } from '../shared/next-drag.js';
+import { createFloatingFeedback } from '../shared/floating-feedback-dom.js';
+import { tr } from '../shared/i18n.js';
 import {
   composerCandidates,
   mainComposerCandidate,
@@ -29,11 +31,14 @@ export function installNextDrop({
   command,
   readComposer = () => null,
   tasksEnabled = () => false,
+  loadTaskImage = async (_reference) => null,
   finishDesktopDrop = async (_input) => null,
 }) {
   const disconnect = connectComposerDrag(readComposer);
   let desktopDrag = null;
   let desktopExpiry = 0;
+  let attachmentGeneration = 0;
+  let attachmentNotice;
   const matches = (target) => {
     const next = readComposer();
     return (
@@ -128,8 +133,17 @@ export function installNextDrop({
       color: getComputedStyle(target).color,
     });
   };
+  const onTaskRow = (event, type) =>
+    (type === COMPOSER_DRAG_TYPE || (!type && hasDesktopDragType(event.dataTransfer))) &&
+    event
+      .composedPath()
+      .some((node) => node instanceof Element && node.hasAttribute('data-native-task-drop'));
   const over = (event) => {
     const type = dropType(event);
+    if (onTaskRow(event, type)) {
+      clear();
+      return;
+    }
     if (!type) {
       if (!desktopDrag || !hasDesktopDragType(event.dataTransfer)) return;
       const target = desktopTarget(event);
@@ -152,7 +166,7 @@ export function installNextDrop({
       const drag = takeComposerDrag(event);
       if (!drag) return false;
       if ('agent' in drag.value) return window.__palbooBots?.fill(drag.value.agent)?.ok;
-      return appendTask(drag.value.task, drag.target);
+      return appendTask(drag.value, drag.target);
     }
     try {
       const data = JSON.parse(event.dataTransfer.getData(NEXT_DRAG_TYPE));
@@ -163,7 +177,63 @@ export function installNextDrop({
     }
     return false;
   }
-  function appendTask(task, { composer, token }) {
+  async function attachImages(references, target, generation) {
+    const { composer } = target;
+    const draft = composerDraftText(composer);
+    const current = () =>
+      attachmentGeneration === generation &&
+      tasksEnabled() &&
+      matches(target) &&
+      composer.isConnected &&
+      composerDraftText(composer) === draft;
+    let failed = false;
+    const transfer = new DataTransfer();
+    let total = 0;
+    for (const ref of references) {
+      if (!current()) return;
+      try {
+        const file = await loadTaskImage(ref);
+        if (!current()) return;
+        if (
+          !file?.data ||
+          file.imageId !== ref.imageId ||
+          !/^image\/(png|jpeg|gif|heic|webp|tiff)$/.test(file.mime)
+        )
+          throw Error();
+        total += file.data.length;
+        if (total > 44 * 1024 * 1024) {
+          failed = true;
+          break;
+        }
+        const data = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
+        transfer.items.add(
+          new File([data], 'reminder-' + (transfer.items.length + 1) + '.' + file.mime.slice(6), {
+            type: file.mime,
+          }),
+        );
+      } catch {
+        failed = true;
+      }
+    }
+    if (!current()) return;
+    if (transfer.files.length) {
+      const event = new ClipboardEvent('paste', {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: transfer,
+      });
+      composer.dispatchEvent(event);
+      if (!event.defaultPrevented) failed = true;
+    }
+    if (failed && matches(target)) {
+      attachmentNotice?.destroy();
+      attachmentNotice = createFloatingFeedback(composer, { fixed: true });
+      attachmentNotice.content.textContent = tr('请核对草稿中的图片，有附件未能确认。');
+      attachmentNotice.show();
+    }
+  }
+  /** @param {Extract<import('../shared/composer-drag').ComposerDrag, {task: string}>} payload */
+  function appendTask({ task, intro, images }, { composer, token }) {
     const isCurrent = () =>
       tasksEnabled() &&
       !composerActionBusy() &&
@@ -175,16 +245,18 @@ export function installNextDrop({
     composer.focus();
     if (!isCurrent()) return false;
     const draft = composerDraftText(composer);
-    if (draft === task) return true;
+    const message = intro ? intro + '\n\n' + task : task;
+    if (draft === message || draft === task) return true;
     const attachment =
       '[contenteditable="false"],[data-attachment],[data-testid*="attachment" i],[data-file-id],img';
-    const addition = (draft && !draft.endsWith('\n') ? '\n\n' : '') + task;
+    const addition = draft ? (draft.endsWith('\n') ? '' : '\n\n') + task : message;
     if (textInput) setNativeValue(composer, draft + addition);
     else setEditableText(composer, addition, Boolean(draft || composer.querySelector(attachment)));
     composer.dispatchEvent(
       new InputEvent('input', { bubbles: true, inputType: 'insertText', data: addition }),
     );
     if (textInput) composer.dispatchEvent(new Event('change', { bubbles: true }));
+    if (images?.length) void attachImages(images, { composer, token }, attachmentGeneration);
     return true;
   }
   function inserted(target) {
@@ -225,15 +297,21 @@ export function installNextDrop({
         ...(id === 'bots' && { data: value.agent }),
       });
       if (!result?.ok || !matches(drag.target)) return;
-      if ('agent' in value || appendTask(value.task, drag.target)) inserted(target);
+      if ('agent' in value || appendTask(value, drag.target)) inserted(target);
     } catch {
       clear();
     }
   }
   const drop = (event) => {
     const type = dropType(event);
+    if (onTaskRow(event, type)) {
+      clear();
+      return;
+    }
     const ticket = !type && desktopDragTicket(event.dataTransfer);
     if (!type && !ticket) return;
+    attachmentGeneration++;
+    attachmentNotice?.destroy();
     event.preventDefault();
     event.stopImmediatePropagation();
     if (ticket) {
@@ -252,6 +330,7 @@ export function installNextDrop({
   };
   const key = (event) => {
     if (event.key === 'Escape') {
+      attachmentGeneration++;
       clearDesktop();
       clear();
     }
@@ -268,6 +347,8 @@ export function installNextDrop({
   for (const [name, handler] of listeners) window.addEventListener(name, handler, true);
   window.addEventListener('blur', clear);
   return () => {
+    attachmentGeneration++;
+    attachmentNotice?.destroy();
     disconnect();
     clearDesktop();
     if (window.__palbooDesktopDrag === desktopBridge) delete window.__palbooDesktopDrag;

@@ -1,5 +1,5 @@
 /* [INPUT]: Synthetic host runtime and feature transport fixture.
- * [OUTPUT]: Independent sidebar/overlay views, cached outline availability, drafts and owner handoffs including a busy destination.
+ * [OUTPUT]: Independent sidebar/overlay views, reversible drag with retained drafts, cached outline availability and owner handoff including a busy destination.
  * [POS]: Browser regression; no live tasks or Apple lists.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import { workspaceAction } from './workbench-actions.mjs';
@@ -434,16 +434,38 @@ export function independentFeatureCases({ mode, syncSettings }) {
         await page.waitForSelector('[data-palboo-split-row]', { state: 'detached' });
         const beforeCollapse = await dock.boundingBox();
         const resizeBox = await widthHandle.boundingBox();
-        await page.mouse.move(
-          resizeBox.x + resizeBox.width / 2,
-          resizeBox.y + resizeBox.height / 2,
-        );
+        const gripX = resizeBox.x + resizeBox.width / 2;
+        const gripY = resizeBox.y + resizeBox.height / 2;
+        const dragTo = async (width, expected) => {
+          await page.mouse.move(gripX + beforeCollapse.width - width, gripY);
+          assert.equal(Math.round((await dock.boundingBox()).width), expected);
+        };
+        const preferences = () =>
+          page.evaluate(() => window.__companionFloatingPanel.panelPreferences());
+        const original = await preferences();
+        await page.mouse.move(gripX, gripY);
         await page.mouse.down();
-        await page.mouse.move(
-          resizeBox.x + resizeBox.width / 2 + beforeCollapse.width - 180,
-          resizeBox.y + resizeBox.height / 2,
-          { steps: 15 },
+        await dragTo(240, 240);
+        await dragTo(121, 240);
+        await dragTo(120, 0);
+        await dragTo(239, 0);
+        await dragTo(240, 240);
+        await dragTo(305, 305);
+        assert.equal((await preferences()).dockWidth, original.dockWidth);
+        await dragTo(80, 0);
+        await page.mouse.up();
+        const closed = await preferences();
+        assert.equal(closed.dockOpen, false);
+        assert.equal(closed.dockWidth, original.dockWidth);
+        await workspaceAction(page, 'show');
+        await widthHandle.waitFor();
+        assert.equal((await dock.boundingBox()).width, beforeCollapse.width);
+        assert.ok(
+          await draftInput.evaluate((node) => node.isConnected && node.value === '尚未保存的标题'),
         );
+        await page.mouse.move(gripX, gripY);
+        await page.mouse.down();
+        await dragTo(180, 240);
         await page.mouse.up();
         await page.waitForFunction(
           () =>

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工作台状态、跨窗口落位动效与主题强调色、共享材质/控件变量。
- * [OUTPUT]: 悬浮顶距、换位占宽与分屏延后排版、视口内弹出的工作台菜单、右侧统一窗口操作、透明工具按钮、图标明暗的标签选中反馈、分隔线和各级菜单样式。
+ * [OUTPUT]: 悬浮顶距、换位占宽与分屏延后排版、视口内弹出的工作台菜单、右侧统一窗口操作、透明工具按钮、图标明暗的标签选中反馈、分隔线、侧栏拖动缓冲和各级菜单样式。
  * [POS]: 工作台布局覆盖，包含停靠时宿主聊天和右侧标签区的宽度约束；主题配方由 theme 提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -50,6 +50,23 @@
 }
 [data-split-drawer] .csw-workbench-resize {
   display: none;
+}
+[data-palboo-dock][data-dock-dragging] {
+  cursor: col-resize;
+}
+[data-palboo-dock][data-dock-dragging][data-expanded='true']:not(
+    [data-dock-motion],
+    [data-split-drawer]
+  )::before {
+  content: '';
+  position: absolute;
+  inset: var(--csw-dock-inset, 0px) auto 0 0;
+  width: var(--csw-dock-pull, 0px);
+  z-index: 6;
+  pointer-events: none;
+  color: var(--codex-theme-accent-color, var(--app-color-text-accent, currentColor));
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  box-shadow: inset -1px 0 color-mix(in srgb, currentColor 50%, transparent);
 }
 [data-companion-stepwise-root][data-dock-mounted='true'] {
   position: absolute;

@@ -30,7 +30,6 @@ import {
   modelNotice,
   type ModelNotice,
 } from '../../features/model/feedback';
-import { activeProgressRun, type ProgressRun } from '../../features/task-progress/state';
 import type { GitProjection, GitSession } from '../../features/git-history/feature';
 import type { PanelSnapshot } from '../../shared/contracts';
 import type { ModelState } from '../../features/model/catalog';
@@ -96,38 +95,10 @@ export function FeatureView({
   const latestValue = useRef<FeatureData | null>(null);
   const operationVersion = useRef(0);
   const errorTarget = useRef<string | null>(null);
-  const update = useCallback(
-    (next: FeatureData) => {
-      if (entry.id === 'task-progress') {
-        if (typeof next.scope !== 'string' || !next.scope)
-          next = { ...next, scope: null, runs: [] };
-        const token = typeof next.scope === 'string' ? next.scope : '';
-        const view = reading.current;
-        const changedProject = !!view.token && view.token !== token;
-        const activeRuns = (next.runs as ProgressRun[]).filter(activeProgressRun);
-        const hasRun = (id: string) =>
-          !changedProject && activeRuns.some((run) => run.runId === id);
-        // Keep mounted module records and active drafts intact when a sibling run finishes.
-        if (view.progress?.some((item) => !hasRun(item.runId)))
-          view.progress = view.progress.filter((item) => hasRun(item.runId));
-        const disclosure = view.progressDisclosure;
-        if (disclosure?.expandedRuns?.some((id) => !hasRun(id)))
-          disclosure.expandedRuns = disclosure.expandedRuns.filter(hasRun);
-        if (disclosure?.firstModuleByRun) {
-          for (const id of Object.keys(disclosure.firstModuleByRun))
-            if (!hasRun(id)) delete disclosure.firstModuleByRun[id];
-        }
-        if (view.token !== token) {
-          reading.current.token = token;
-          reading.current.top = 0;
-          if (body.current) writeWorkbenchScroll(body.current, 0);
-        }
-      }
-      latestValue.current = next;
-      setValue(next);
-    },
-    [entry.id],
-  );
+  const update = useCallback((next: FeatureData) => {
+    latestValue.current = next;
+    setValue(next);
+  }, []);
   const viewActivation = useRef(0);
   const [readActivation, setReadActivation] = useState<number | null>(0);
   const lastBoardRead = useRef<number | undefined>(undefined);
@@ -173,7 +144,6 @@ export function FeatureView({
     entry.pending.placement !== 'edge';
   const locked =
     !active || !!entry.closing || busy || (entry.id === 'bots' && value?.previewOnly === true);
-  const progress = entry.id === 'task-progress';
   const git = entry.id === 'git-history';
   const handlesDisconnect = git || entry.id === 'board';
   const pendingFeedback = awaitingRead && !(handlesDisconnect && connection === 'failed');
@@ -312,7 +282,7 @@ export function FeatureView({
         : undefined;
     const dockRoot =
       placement === 'sidebar' ? host?.closest<HTMLElement>('[data-companion-stepwise-root]') : null;
-    const requireVisibleRead = !!host || progress;
+    const requireVisibleRead = !!host;
     const visibilityTarget = () => {
       if (document.hidden) return null;
       const slot = dockRoot?.parentElement;
@@ -346,12 +316,6 @@ export function FeatureView({
       if (stopped) return;
       const nowVisible = measuredVisible ?? viewVisible();
       if (requireVisibleRead && (activation || nowVisible !== wasVisible)) {
-        if (progress) {
-          operationVersion.current++;
-          latestValue.current = null;
-          setValue(null);
-          fingerprint = '';
-        }
         // 收回时保留节点和草稿，旧轮询不能恢复提示或解锁快切。
         pendingRead?.abort();
         pendingRead = null;
@@ -434,11 +398,6 @@ export function FeatureView({
       } catch {
         if (!controller.signal.aborted && !gate.current && version === operationVersion.current) {
           setConnection('failed');
-          if (progress) {
-            latestValue.current = null;
-            setValue(null);
-            fingerprint = '';
-          }
         }
       } finally {
         if (pendingRead === controller) pendingRead = null;
@@ -510,11 +469,8 @@ export function FeatureView({
     }
     const modelVisibility = () => void refresh(false, true);
     if (edgeModel) host?.addEventListener('edge-model-visibility', modelVisibility);
-    const observeVisibility = progress ? () => void refresh(false, true) : visible;
-    if (progress) window.addEventListener('palboo-chat-context', observeVisibility);
-    document.addEventListener('visibilitychange', observeVisibility);
-    if (git || entry.id === 'board' || entry.id === 'task-progress')
-      window.addEventListener('focus', observeVisibility);
+    document.addEventListener('visibilitychange', visible);
+    if (git || entry.id === 'board') window.addEventListener('focus', visible);
     const unsubscribe = subscribeRefresh?.(visible);
     const timer = subscribeRefresh ? undefined : setInterval(visible, 1500);
     return () => {
@@ -527,10 +483,8 @@ export function FeatureView({
       visibilityChanges?.disconnect();
       afterDockLayout?.disconnect();
       if (edgeModel) host?.removeEventListener('edge-model-visibility', modelVisibility);
-      if (progress) window.removeEventListener('palboo-chat-context', observeVisibility);
-      document.removeEventListener('visibilitychange', observeVisibility);
-      if (git || entry.id === 'board' || entry.id === 'task-progress')
-        window.removeEventListener('focus', observeVisibility);
+      document.removeEventListener('visibilitychange', visible);
+      if (git || entry.id === 'board') window.removeEventListener('focus', visible);
     };
   }, [
     call,
@@ -541,7 +495,6 @@ export function FeatureView({
     gitHandoff,
     agentTransfer,
     pauseGit,
-    progress,
     gitSession,
     headerActions,
   ]);
@@ -612,7 +565,6 @@ export function FeatureView({
       return null;
     } finally {
       gate.current = false;
-      if (progress) await readAgain.current?.();
       setBusy(false);
       onState();
     }
@@ -769,7 +721,7 @@ export function FeatureView({
         inert={!active}
       >
         <FeatureContent
-          key={progress ? String(value?.scope ?? '') : entry.id}
+          key={entry.id}
           headerActions={headerActions}
           inlinePluginSetup={entry.placement === 'desktop' || entry.placement === 'edge'}
           refreshIdentity={refreshIdentity}
@@ -779,9 +731,7 @@ export function FeatureView({
           id={entry.id}
           reading={reading.current}
           value={displayValue}
-          locked={
-            locked || ((progress || entry.id === 'outline' || entry.id === 'next') && awaitingRead)
-          }
+          locked={locked || ((entry.id === 'outline' || entry.id === 'next') && awaitingRead)}
           connected={connected}
           call={call}
           operation={operation}

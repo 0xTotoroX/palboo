@@ -69,6 +69,52 @@ impl FeatureLayout {
             })
         })
     }
+    pub(super) fn strip_retired(&mut self, retired: &str) -> bool {
+        fn strip_nodes(nodes: &mut Vec<LayoutNode>, retired: &str) {
+            let mut next = Vec::with_capacity(nodes.len());
+            for mut node in std::mem::take(nodes) {
+                match &mut node {
+                    LayoutNode::Group(group) => {
+                        group.ids.retain(|id| id != retired);
+                        if !group.ids.is_empty() {
+                            if group.active == retired {
+                                group.active = group.ids[0].clone();
+                            }
+                            next.push(node);
+                        }
+                    }
+                    LayoutNode::Split(split) => {
+                        strip_nodes(&mut split.groups, retired);
+                        if split.groups.len() == 1 {
+                            let mut only = split.groups.pop().unwrap();
+                            match &mut only {
+                                LayoutNode::Group(g) => g.weight = split.weight,
+                                LayoutNode::Split(s) => s.weight = split.weight,
+                            }
+                            next.push(only);
+                        } else if !split.groups.is_empty() {
+                            next.push(node);
+                        }
+                    }
+                }
+            }
+            *nodes = next;
+        }
+        strip_nodes(&mut self.groups, retired);
+        if self.groups.len() == 1
+            && let LayoutNode::Split(split) = &self.groups[0]
+        {
+            self.axis = split.axis.clone();
+            self.groups = split.groups.clone();
+        }
+        if let Some(visible) = &mut self.visible {
+            visible.retain(|id| id != retired);
+            if visible.is_empty() {
+                self.visible = None;
+            }
+        }
+        !self.groups.is_empty() && self.valid()
+    }
     fn valid_groups<'a>(
         axis: &str,
         groups: &'a [LayoutNode],

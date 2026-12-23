@@ -4,7 +4,7 @@ import { errorMessage } from '../../shared/text.js';
 import { createFloatingFeedback } from '../../shared/floating-feedback-dom.js';
 /* [INPUT]: Feature owners, main ownership, saved placements, opt-in sidebar page switches and the existing capsule/dock.
  * [OUTPUT]: Bounded transfers, one failure notice per group, immediate desktop departure, owner-checked projections, immediate placement and continuation of a committed desktop landing, measured single and split chat positions and the shared live menu.
- * [POS]: Embedded surface adapter. Geometry and gestures remain in shell.
+ * [POS]: Embedded surface adapter. Dock drag previews stay local until release.
  * [PROTOCOL]: Keep embedded/AGENTS.md in sync. */
 import { mountFeature } from '../workspace/mount';
 import { installFeatureLayout, resolveFeatureLayout } from '../workspace/layout';
@@ -206,7 +206,6 @@ export async function reopenMainFeatures() {
     next: 'enabled',
     prompts: 'quickPromptsEnabled',
     board: 'taskBoardEnabled',
-    'task-progress': 'taskProgressEnabled',
     model: 'modelControlEnabled',
     terms: 'terminologyEnabled',
     sites: 'webLibraryEnabled',
@@ -520,6 +519,7 @@ function frame(container, faceClick) {
       scale: dockValue.rect?.scale || 1,
       saved: shellState.dockWidth,
       maximum: dockWidthLimit(),
+      preview: dock?.previewResize,
     }),
     (width, open) => {
       shellState.dockWidth = width;

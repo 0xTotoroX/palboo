@@ -1,4 +1,4 @@
-/* [INPUT]: Separator, axis and value callbacks with optional CSS-coordinate scale.
+/* [INPUT]: Separator, axis and value callbacks with optional CSS scale and stable capture target.
  * [OUTPUT]: Element scale and shared pointer/keyboard resizing.
  * [POS]: Business-independent interaction. [PROTOCOL]: Keep workspace/AGENTS.md in sync. */
 export function elementScale(element) {
@@ -18,21 +18,23 @@ export function bindSeparator(handle, axis, read, change, save, cancel) {
     if (event.button !== 0 || handle.dataset.resizing) return;
     event.preventDefault();
     handle.dataset.resizing = 'true';
-    handle.setPointerCapture(event.pointerId);
     const direction = typeof axis === 'function' ? axis() : axis;
     const origin = direction === 'x' ? event.clientX : event.clientY;
     const value = read();
     const pointerId = event.pointerId;
+    // A dock handle moves out of its slot on collapse. Keep capture on the stable slot.
+    const target = value.captureTarget ?? handle;
+    target.setPointerCapture(pointerId);
     const listeners = new AbortController();
     const options = { signal: listeners.signal };
     const finish = (dropped) => {
       listeners.abort();
       delete handle.dataset.resizing;
-      if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+      if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
       if (!dropped && cancel) cancel(value);
       else save?.(value, dropped);
     };
-    handle.addEventListener(
+    target.addEventListener(
       'pointermove',
       (move) => {
         if (move.pointerId !== pointerId) return;
@@ -45,14 +47,14 @@ export function bindSeparator(handle, axis, read, change, save, cancel) {
       if (end.pointerId !== pointerId) return;
       if (
         end.type === 'lostpointercapture' &&
-        handle.isConnected &&
-        !end.composedPath().includes(handle)
+        target.isConnected &&
+        end.composedPath()[0] !== target
       )
         return;
       finish(end.type === 'pointerup');
     };
-    handle.addEventListener('pointerup', endPointer, options);
-    handle.addEventListener('pointercancel', endPointer, options);
+    target.addEventListener('pointerup', endPointer, options);
+    target.addEventListener('pointercancel', endPointer, options);
     // A disconnected capture target receives lostpointercapture on its document.
     handle.ownerDocument.addEventListener('lostpointercapture', endPointer, {
       ...options,

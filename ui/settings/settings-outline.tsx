@@ -32,9 +32,6 @@ export const pageTitles = {
   get connection() {
     return tr('Codex 连接');
   },
-  get model() {
-    return tr('模型服务');
-  },
   get backup() {
     return tr('备份与恢复');
   },
@@ -68,9 +65,6 @@ export const pageTitles = {
   get terminology() {
     return titles.terms;
   },
-  get 'task-progress'() {
-    return titles['task-progress'];
-  },
   get board() {
     return titles.board;
   },
@@ -80,6 +74,12 @@ export const pageTitles = {
   },
   get 'model-control'() {
     return titles.model;
+  },
+  get 'cross-agent-memory'() {
+    return tr('跨 Agent 记忆增强');
+  },
+  get 'codex-update-plan'() {
+    return tr('Codex 步骤清单');
   },
 };
 export type SettingsPage = keyof typeof pageTitles;
@@ -100,14 +100,13 @@ export const pageGroups: { title: string; pages: SettingsPage[] }[] = [
     get title() {
       return tr('系统');
     },
-    pages: ['general', 'connection', 'model', 'backup', 'dev'],
+    pages: ['general', 'connection', 'backup', 'dev'],
   },
 ];
 // Ordinary mode keeps the public system fields together in General.
 export function visiblePage(page: SettingsPage, advanced: boolean, dev: boolean): SettingsPage {
   if (page === 'dev' && !dev) return 'general';
-  if (!advanced && ['lifecycle', 'connection', 'model', 'backup', 'dev'].includes(page))
-    return 'general';
+  if (!advanced && ['lifecycle', 'connection', 'backup', 'dev'].includes(page)) return 'general';
   return page;
 }
 export const pageGroup = (page: SettingsPage) =>
@@ -128,7 +127,6 @@ const aliases: Record<string, SettingsPage> = {
   'settings-grokbot': 'bots',
   'settings-sites': 'sites',
   'settings-board': 'board',
-  'settings-task-progress': 'task-progress',
   'settings-tasks': 'board',
   'settings-directions': 'next',
   'settings-direction-library': 'next',
@@ -137,9 +135,8 @@ const aliases: Record<string, SettingsPage> = {
   'settings-quick-prompts': 'prompts',
   'settings-terminology': 'terminology',
   'settings-library': 'terminology',
-  'settings-jev-advanced': 'next',
-  'settings-model': 'model',
-  'settings-limits': 'model',
+  'settings-model': 'next',
+  'settings-limits': 'next',
   'settings-capsule': 'overview',
   'settings-fonts': 'overview',
   'settings-startup': 'general',
@@ -152,6 +149,8 @@ const aliases: Record<string, SettingsPage> = {
   'settings-app-development': 'general',
   'settings-performance': 'connection',
   'chat-archive': 'chat-archive',
+  'settings-codex-update-plan': 'codex-update-plan',
+  'settings-cross-agent-memory': 'cross-agent-memory',
   'settings-git-history': 'git-history',
   'settings-dev': 'dev',
 };
@@ -162,7 +161,10 @@ export function targetPage(field: string): SettingsPage | undefined {
       field,
     )
   )
-    return 'model';
+    return 'next';
+  if (field === 'next-codex-model') return 'next';
+  if (field === 'prompt-enhancement-codex-model') return 'prompt-enhancement';
+  if (field === 'terminology-codex-model') return 'terminology';
   if (/^(font-|theme-|appearance-placement$)/.test(field)) return 'overview';
   if (field === 'model-levels' || field === 'model-show-persistent') return 'model-control';
   if (
@@ -193,10 +195,12 @@ export function targetPage(field: string): SettingsPage | undefined {
   if (/^chat-archive-/.test(field)) return 'chat-archive';
   if (/^settings-side-chat-/.test(field)) return 'overview';
   if (/^settings-bot-setup$/.test(field)) return 'bots';
-  if (/^(generation-mode|direction-|jev-|suggestion-)/.test(field)) return 'next';
+  if (/^(generation-mode|direction-|suggestion-)/.test(field)) return 'next';
   return undefined;
 }
 const legacyTargets: Record<string, string> = {
+  'settings-model': 'next-codex-model',
+  'settings-limits': 'next-codex-model',
   'settings-appearance': 'settings-surface-materials',
   'settings-prompts': 'settings-quick-prompts',
   'settings-board': 'settings-tasks',
@@ -229,6 +233,8 @@ function settingsHash() {
     return '#settings-overview/main-placement';
   if (location.hash.startsWith('#settings-')) return location.hash;
   switch (new URLSearchParams(location.search).get('open')) {
+    case 'model':
+      return '#settings-next/next-codex-model';
     case 'sites':
       return '#settings-sites';
     case 'agent-delegation':
@@ -387,6 +393,12 @@ export function useSettingsPage(ready: boolean, advanced = false) {
       /* Preserve malformed legacy fragments. */
     }
     if (field === 'backup-restore') field = 'backup-file';
+    if (
+      /^(provider|protocol|base-url|api-key(?:-env)?|model|max-input|max-output|context-scope|timeout|settings-limits)$/.test(
+        field,
+      )
+    )
+      field = 'next-codex-model';
     if (field?.startsWith('typography-settings-')) field = 'settings-fonts';
     const requested =
       field ||

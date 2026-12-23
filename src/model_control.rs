@@ -313,7 +313,7 @@ fn unavailable(message: &str) -> Value {
 
 impl App {
     // 与快切共用已核验的宿主能力目录；不更改当前模型或快切开关。
-    pub async fn codex_model_catalog(&self) -> Result<Vec<String>> {
+    pub async fn codex_model_catalog(&self, allow_menu_refresh: bool) -> Result<Vec<String>> {
         let operation = self.model_control.lock().await.operation.clone();
         let _guard = operation
             .try_lock()
@@ -322,10 +322,12 @@ impl App {
             .desktop_client()
             .await
             .context("尚未连接 Codex；请先在设置中连接宿主")?;
-        let snapshot = client.evaluate_with_timeout(
-            "(async () => { const control = window.__palbooModelControl; if (typeof control?.codexCatalog === 'function') return await control.codexCatalog(); let value = await control?.snapshot(false); if (value && !value.models?.length) value = await control.snapshot(true); return value ?? null; })()".into(),
-            Duration::from_secs(20),
-        ).await?;
+        let snapshot = client
+            .evaluate_with_timeout(
+                format!("window.__palbooModelControl?.codexCatalog({allow_menu_refresh}) ?? null"),
+                Duration::from_secs(20),
+            )
+            .await?;
         anyhow::ensure!(
             self.desktop_client()
                 .await
@@ -333,6 +335,49 @@ impl App {
             "连接已变化，请重新读取模型列表"
         );
         catalog_model_ids(&snapshot)
+    }
+
+    pub(crate) async fn resolve_auxiliary_model(
+        &self,
+        mut model: crate::model::Model,
+        source: Option<&std::sync::Arc<crate::cdp::Client>>,
+        session_id: Option<&str>,
+    ) -> Result<crate::model::Model> {
+        model.ensure_available()?;
+        let client = source.context("尚未连接 Codex，无法确认辅助生成模型")?;
+        let check_source = || async {
+            anyhow::ensure!(
+                self.desktop_client()
+                    .await
+                    .is_some_and(|active| std::sync::Arc::ptr_eq(client, &active)),
+                "来源宿主连接已变化，请重试"
+            );
+            Ok(())
+        };
+        check_source().await?;
+        let selection = model.selection.as_deref().expect("checked above");
+        let id = model.run_request(async {
+            if selection.is_empty() {
+                let operation = self.model_control.lock().await.operation.clone();
+                let _guard = operation.try_lock().context("正在切换模型，请稍后重试")?;
+                let resolved = client.evaluate_with_timeout(
+                    format!("window.__palbooModelControl?.currentCodexModel({}) ?? null", json!(session_id)),
+                    Duration::from_secs(5),
+                ).await?;
+                Ok(resolved.as_str().filter(|id| !id.is_empty()).context(
+                    "无法确认来源会话的当前 Codex 模型。请打开对应 Codex 聊天或在此功能的设置中选择菜单模型。",
+                )?.to_owned())
+            } else {
+                anyhow::ensure!(
+                    self.codex_model_catalog(false).await?.iter().any(|id| id == selection),
+                    "已选模型不在当前 Codex 模型菜单中，请重新选择"
+                );
+                Ok(selection.to_owned())
+            }
+        }).await?;
+        check_source().await?;
+        model.resolved = Some(id);
+        Ok(model)
     }
 
     // Last explicit user operation only: no chat text, identifiers, DOM dump or credentials.

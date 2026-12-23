@@ -8,7 +8,7 @@ export const TAB = '[data-app-shell-tab-panel-controller],[role="tabpanel"][data
 export const RIGHT_PANEL = '[data-app-shell-focus-area="right-panel"]';
 export const DOTS_SURFACE = '.messaging-root.messaging-embedded';
 export const MAIN_CONTENT =
-  '[data-app-shell-main-content-layout],main[data-app-shell-active-page="true"]';
+  '[data-app-shell-main-pane="true"],[data-app-shell-main-content-layout],main[data-app-shell-active-page="true"]';
 const MAIN = `.app-shell-main-content-frame,[class*="_MainContentFrame_"],${MAIN_CONTENT},${TAB}`;
 const CHAT = 'section[role="dialog"][class*="floatingSurface"]';
 export const CHAT_BOUNDARY = `[role="dialog"],dialog,${TAB}`;

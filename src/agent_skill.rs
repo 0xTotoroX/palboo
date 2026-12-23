@@ -1,5 +1,5 @@
 // [INPUT]: Local Codex plugin registration, previous standalone skill preferences and delegation policy.
-// [OUTPUT]: Plugin installation status and per-agent delegation choices with legacy switch compatibility.
+// [OUTPUT]: Skill enablement checks by name and path, plugin status and per-agent delegation choices.
 use crate::agent_plugin::{self, Installation};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -64,12 +64,16 @@ fn skill_paths(home: &Path, codex: &Path) -> [PathBuf; 2] {
 
 fn matches_path(value: &str, candidates: &[PathBuf]) -> bool {
     let path = Path::new(value);
+    let resolved = path.canonicalize().ok();
     candidates.iter().any(|candidate| {
-        candidate == path || candidate.canonicalize().ok().as_deref() == Some(path)
+        candidate == path
+            || resolved
+                .as_ref()
+                .is_some_and(|target| candidate.canonicalize().is_ok_and(|file| file == *target))
     })
 }
 
-fn allowed(config: &toml::Value, candidates: &[PathBuf]) -> bool {
+pub(super) fn allowed(config: &toml::Value, name: &str, candidates: &[PathBuf]) -> bool {
     !config
         .get("skills")
         .and_then(|skills| skills.get("config"))
@@ -77,7 +81,7 @@ fn allowed(config: &toml::Value, candidates: &[PathBuf]) -> bool {
         .is_some_and(|rules| {
             rules.iter().any(|rule| {
                 rule.get("enabled").and_then(toml::Value::as_bool) == Some(false)
-                    && (rule.get("name").and_then(toml::Value::as_str) == Some("palboo")
+                    && (rule.get("name").and_then(toml::Value::as_str) == Some(name)
                         || rule
                             .get("path")
                             .and_then(toml::Value::as_str)
@@ -97,9 +101,13 @@ pub(super) fn policy(home: &Path, codex: &Path) -> Result<bool> {
 pub(super) fn local_policy(home: &Path, codex: &Path) -> Result<LocalPolicy> {
     match std::fs::read(policy_path(codex)) {
         Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(LocalPolicy::All(
-            allowed(&agent_plugin::config(codex)?, &skill_paths(home, codex)),
-        )),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Ok(LocalPolicy::All(allowed(
+                &agent_plugin::config(codex)?,
+                "palboo",
+                &skill_paths(home, codex),
+            )))
+        }
         Err(error) => Err(error.into()),
     }
 }
@@ -269,7 +277,7 @@ mod tests {
                 format!("[[skills.config]]\n{rule}")
             };
             assert_eq!(
-                allowed(&toml::from_str(&config).unwrap(), &candidates),
+                allowed(&toml::from_str(&config).unwrap(), "palboo", &candidates),
                 enabled,
                 "{rule}"
             );

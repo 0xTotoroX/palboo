@@ -1,4 +1,4 @@
-/* [INPUT]: Surface element, owner, transport, optional shared refresh clock, header slot and feature intrinsic-size declarations. [OUTPUT]: Shared isolated views, content-based preferred width and bounded detail measurement.
+/* [INPUT]: Surface element, owner, transport, optional shared refresh clock, header slot and feature intrinsic-size declarations. [OUTPUT]: Shared isolated views, content-based preferred width and bounded inline task measurement.
  * [POS]: React adapter shared by host and native pages. [PROTOCOL]: Keep AGENTS.md in this module in sync. */
 import { createRoot } from 'react-dom/client';
 import { FeatureView } from './feature-session';
@@ -13,7 +13,6 @@ import sharedTokens from '../../shared/tokens.css?inline';
 import modelStyles from '../../features/model/styles.css?inline';
 import { Board, type BoardView } from '../../features/board/app';
 import type { TaskRequest } from '../../features/board/api';
-import progressStyles from '../../features/task-progress/styles.css?inline';
 import boardStyles from '../../features/board/styles.css?inline';
 const reloaders = new Map<HTMLElement, () => Promise<boolean>>();
 Object.assign(window, {
@@ -81,7 +80,6 @@ export function mountFeature(
     sharedTokens +
     styles +
     contentStyles +
-    progressStyles +
     `
 .feature-view{--csw-text:var(--ink);--csw-muted:var(--muted);--csw-accent:var(--accent);--csw-hover:var(--hover);--csw-surface-opaque:var(--surface);--csw-item-font:1em;--csw-chrome-font:1em;--csw-label-weight:600;--csw-divider:var(--line);}
 .feature-projection button{border:0}.feature-projection svg{width:18px;height:18px}.feature-view:hover .csw-outline-toolbar,.csw-outline-toolbar:focus-within{opacity:1;pointer-events:auto;transform:none}
@@ -173,7 +171,7 @@ export function mountFeature(
         const dialogStyle = dialog && getComputedStyle(dialog);
         const fields = dialog?.querySelector<HTMLElement>('.task-details-fields');
         const editorHeight = dialog
-          ? dialog.querySelector('form')!.scrollHeight +
+          ? dialog.querySelector('.task-detail-layout')!.scrollHeight +
             Math.max(0, (fields?.scrollHeight || 0) - (fields?.clientHeight || 0)) +
             parseFloat(dialogStyle!.paddingTop) +
             parseFloat(dialogStyle!.paddingBottom)

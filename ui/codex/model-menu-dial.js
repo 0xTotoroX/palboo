@@ -57,7 +57,10 @@ function visibleLevels(model, hidden, current, showPersistent) {
   const visible = allowed.filter((level) => level === 'persistent' || !hidden.has(level));
   const reasoning = visible.length ? visible : allowed;
   if (current && model.reasoning.includes(current)) reasoning.push(current);
-  return reasoningLevels([{ reasoning }], showPersistent);
+  return reasoningLevels(
+    [{ id: model.id, label: model.label, fast: model.fast, reasoning }],
+    showPersistent,
+  );
 }
 function readRows(view, target, snap, known) {
   const { trigger } = target;
@@ -422,7 +425,7 @@ export function installModelMenuDial(isCurrent, getPreferences = () => ({})) {
       reading = false;
       // 等待官方异步提交、换行重绘或速度列表加载，使用原始截止时间。
       reveal();
-      retryTimer = setTimeout(inspect, delay);
+      retryTimer = window.setTimeout(inspect, delay);
       delay = Math.min(200, delay * 2);
     }
     function waitForChange(menu) {

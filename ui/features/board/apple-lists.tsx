@@ -1,10 +1,11 @@
 /* [INPUT]: Current task scope, calendars, categories and ordinary tasks.
- * [OUTPUT]: Account-aware group choices, Apple and unavailable-list headings, original list membership and section membership.
+ * [OUTPUT]: Account-aware directory including empty groups, editable group names, double-click navigation and scoped section membership.
  * [POS]: Read-only grouping; Checklist owns task rows and writes.
  * [PROTOCOL]: Keep board/AGENTS.md in sync. */
 import { type KeyboardEvent, type ReactNode } from 'react';
 import type { composerDrag } from '../../shared/composer-drag';
 import { EditableTitle } from './editable-title';
+import { orderTasks } from './native-tasks';
 import { tr } from '../../shared/i18n.js';
 import { Icon } from '../../shared/icons/react';
 import {
@@ -49,6 +50,7 @@ export function boardLists(store: TaskState['store'], columns: BoardColumn[], ta
       (lists.get(id) ?? fallback)?.tasks.push(task);
     }
   }
+  for (const list of lists.values()) orderTasks(store, list.tasks);
   return lists;
 }
 
@@ -72,7 +74,10 @@ export function listSections(list: BoardList, store: TaskState['store'], rows: T
   for (const task of rows) {
     const parent = task.fields.parentId && parents.get(task.fields.parentId);
     const remote = (parent && parent.remote) || task.remote;
-    const section = remote && store.appleSections?.[remote.id];
+    const pending = store.pendingSections?.[(parent || task).id];
+    const section =
+      (remote && store.appleSections?.[remote.id]) ||
+      (pending && !pending.review && pending.listId === list.id ? pending.sectionId : undefined);
     const members = section ? buckets.get(section) : undefined;
     (members ?? unsectioned).push(task);
   }
@@ -130,13 +135,14 @@ export function listGroup(list: BoardList) {
   // Only the heading is shared. Each checklist keeps its actual calendar and task snapshots.
   if (list.unavailable) return { title: list.title, key: 'unavailable' };
   const calendar = list.calendar;
+  if (calendar && !calendar.group) return { title: tr('未分组'), key: ungrouped };
   const title = calendar?.group || undefined;
   const source = calendar?.source || calendar?.sourceTitle;
   return { title, key: title ? groupKey(source, title, calendar?.groupId) : '' };
 }
 
 export const allGroups = 'all';
-const ungrouped = 'ungrouped';
+export const ungrouped = 'ungrouped';
 
 export function inGroup(list: BoardList, selection: string) {
   if (selection === allGroups) return true;
@@ -227,8 +233,10 @@ export function appleGroups(
 export function ListGroups<T extends { list: BoardList }>({
   entries,
   selection,
+  showDirectory,
   choices,
   groupActions,
+  focusGroup,
   drag,
   collapsed,
   toggle,
@@ -236,43 +244,65 @@ export function ListGroups<T extends { list: BoardList }>({
 }: {
   entries: T[];
   selection: string;
+  showDirectory: boolean;
   choices: GroupChoice[];
+  focusGroup: (key: string) => void;
   groupActions: (
     group: GroupChoice | undefined,
   ) => Pick<React.ComponentProps<typeof EditableTitle>, 'rename' | 'create'>;
-  drag: (key: string, heading: string) => ReturnType<typeof composerDrag>;
+  drag: (key: string, title: string) => ReturnType<typeof composerDrag>;
   collapsed: string[];
   toggle: (key: string) => void;
   render: (entry: T) => ReactNode;
 }) {
   const groups = new Map<string, { title?: string; entries: T[] }>();
+  // 没有菜单兜底，目录里尚无待办的原生群组也必须能进入和创建列表。
+  if (showDirectory) {
+    for (const choice of choices) {
+      if (choice.key !== allGroups && choice.key !== ungrouped)
+        groups.set(choice.key, { title: choice.title, entries: [] });
+    }
+  }
   for (const entry of entries) {
     const { title, key } = listGroup(entry.list);
     if (!groups.has(key)) groups.set(key, { title, entries: [] });
     groups.get(key)!.entries.push(entry);
   }
   return Array.from(groups, ([key, group]) => {
-    if (!group.title || selection === key) return group.entries.map(render);
+    if (!group.title || selection === key || (key === ungrouped && choices.length === 2))
+      return group.entries.map(render);
     const choice = choices.find((choice) => choice.key === key);
     const heading = choice?.label ?? group.title;
-    const expanded = !collapsed.includes(key);
+    const empty = !group.entries.length;
+    const expanded = !empty && !collapsed.includes(key);
     return (
       <section key={key} aria-label={heading} className="board-list-group" data-board-group>
-        <EditableTitle title={group.title} {...groupActions(choice)}>
+        <button
+          className="board-group-fold"
+          type="button"
+          data-board-fold
+          disabled={empty}
+          aria-label={tr(expanded ? '收起群组：{{title}}' : '展开群组：{{title}}', {
+            title: heading,
+          })}
+          aria-expanded={empty ? undefined : expanded}
+          onClick={() => toggle(key)}
+        >
+          <Icon name={expanded ? 'task-group-open' : 'task-group'} />
+        </button>
+        <EditableTitle
+          branch
+          focus={choice ? () => focusGroup(key) : () => toggle(key)}
+          title={group.title}
+          {...groupActions(choice)}
+        >
           {(bindings) => (
             <button
               {...bindings}
               type="button"
               className="task-group-toggle"
-              {...drag(key, heading)}
-              data-board-fold
-              aria-expanded={expanded}
-              onClick={() => toggle(key)}
+              {...drag(key, choice?.title ?? heading)}
             >
-              <Icon
-                name={expanded ? 'chevron-down' : 'chevron-right'}
-                className="task-group-chevron"
-              />
               <span className="task-group-title">{heading}</span>
             </button>
           )}

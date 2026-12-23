@@ -1,5 +1,5 @@
 import { tr } from '../../shared/i18n.js';
-/* [INPUT]: Authenticated local task API. [OUTPUT]: Task/group/display DTOs and a refreshable state hook with optional surface-owned passive reads.
+/* [INPUT]: Authenticated local task API. [OUTPUT]: Task/group/display DTOs with optional native list metadata, completed parent visibility and a refreshable state hook with optional surface-owned passive reads.
  * [POS]: Shared board/settings task client with guarded writes during read failures. [PROTOCOL]: Keep board/AGENTS.md in sync. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -35,6 +35,7 @@ export type Fields = {
 export type Remote = {
   id: string;
   fields: Fields;
+  marker?: string | null;
   recurring: boolean;
   calendarId?: string | null;
   readOnly?: boolean;
@@ -71,6 +72,9 @@ export type TaskDisplayMode = 'board' | 'list';
 export type TaskState = {
   store: {
     revision: number;
+    nativeLists?: Record<string, import('./native-tasks').NativeList>;
+    inlineImagesEnabled?: boolean;
+    pendingImages?: Record<string, { file: string; count: number; index: number; review: boolean }>;
     boardEnabled: boolean;
     viewMode?: BoardViewMode;
     displayMode?: TaskDisplayMode;
@@ -86,10 +90,12 @@ export type TaskState = {
       groups: { id: string; name: string }[];
     }[];
     appleSections?: Record<string, string>;
+    pendingSections?: Record<string, { listId: string; sectionId: string; review: boolean }>;
     appleSectionsFresh?: boolean;
     columns?: BoardColumn[];
     collapsedColumns?: string[];
     collapsedTasks?: string[];
+    completedChildren?: Record<string, string[]>;
     tasks: Task[];
     inflight: { taskId: string; action: string } | null;
   };
@@ -105,8 +111,21 @@ export function taskCalendarId(task: Task) {
 }
 export function scopedTasks(store: TaskState['store']) {
   const { allLists, calendarId } = store.bindings;
-  if (allLists) return store.tasks;
+  // An older file or an incoming Apple snapshot can contain an open child under a
+  // completed parent. Keep the link and never project that child as a new root.
+  const completed = new Set(
+    store.tasks.filter((t) => t.fields.completed && !t.archived).map((t) => t.id),
+  );
   return store.tasks.filter((task) => {
+    if (
+      task.fields.parentId &&
+      completed.has(task.fields.parentId) &&
+      !task.fields.completed &&
+      !task.conflict &&
+      !task.remoteMissing
+    )
+      return false;
+    if (allLists) return true;
     const id = taskCalendarId(task);
     return !id || id === calendarId;
   });

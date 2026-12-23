@@ -556,7 +556,7 @@ test('manual merges keep the existing tab strip direction through save, reload a
       page.setDefaultTimeout(4000);
       const members = verticalTabs
         ? ['sites', 'git-history', 'outline']
-        : ['task-progress', 'sites', 'git-history', 'outline'];
+        : ['terms', 'sites', 'git-history', 'outline'];
       const visible = [...members, 'board', ...(extraPane ? ['bots'] : [])];
       const before = {
         axis,

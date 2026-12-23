@@ -297,9 +297,6 @@ html:root .settings-nav {
   display: grid;
   gap: var(--settings-group-gap);
 }
-.settings-system-group:not([hidden]) + form > #settings-model:not([hidden]) {
-  margin-block: var(--settings-group-gap);
-}
 .settings-general .settings-control-group > .settings-section {
   margin: 0;
   border-top: 1px solid var(--settings-group-border);
@@ -476,8 +473,7 @@ html:root .settings-nav {
 .settings-section:not(:has(~ :not([hidden]))) {
   margin-bottom: 0;
 }
-.settings-control-group:not([hidden]) + .settings-section,
-.settings-control-group:not([hidden]) ~ #settings-limits {
+.settings-control-group:not([hidden]) + .settings-section {
   margin-block-start: var(--settings-group-gap);
 }
 .settings-section h2 {

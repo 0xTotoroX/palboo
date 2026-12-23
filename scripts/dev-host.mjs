@@ -316,9 +316,6 @@ export function initializeData(source, data, host) {
     const config = readJson(join(source, 'config.json'), {});
     config.stepwise = { ...config.stepwise, generationMode: 'manual' };
     writeFileSync(join(data, 'config.json'), JSON.stringify(config, null, 2), { mode: 0o600 });
-    const secrets = readJson(join(source, 'secrets.json'));
-    if (secrets)
-      writeFileSync(join(data, 'secrets.json'), JSON.stringify(secrets), { mode: 0o600 });
     writeFileSync(marker, JSON.stringify({ initialized: true }), { mode: 0o600 });
   }
   const config = readJson(join(data, 'config.json'), {});

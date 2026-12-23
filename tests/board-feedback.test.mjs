@@ -203,18 +203,18 @@ test('a dismissed board error reappears on a separate identical failure without 
 
 test('the saved local edit stays visible while Apple sync and passive read recovery are silent', async (t) => {
   const page = await visit(t);
-  await page.getByRole('button', { name: '合成旧任务' }).click();
+  await page.getByRole('button', { name: '合成旧任务', exact: true }).click();
   const input = page.getByRole('textbox', { name: '重命名' });
   await input.fill('合成本机新标题');
   await page.evaluate(() => (window.mode = 'readback'));
   await input.press('Enter');
   const row = page.locator('[data-list-task="a"]');
-  await row.getByRole('button', { name: '合成本机新标题' }).waitFor();
+  await row.getByRole('button', { name: '合成本机新标题', exact: true }).waitFor();
   assert.equal(await page.locator('.palboo-feedback').count(), 0);
   assert.equal(await page.getByRole('alert').count(), 0);
   assert.equal(await page.getByText(/private path/).count(), 0);
   await page.evaluate(() => window.recovered());
-  await row.getByRole('button', { name: '合成本机新标题' }).waitFor();
+  await row.getByRole('button', { name: '合成本机新标题', exact: true }).waitFor();
   assert.equal(await page.locator('.palboo-feedback').count(), 0);
   assert.equal(await page.evaluate(() => writes.length), 1);
 });
@@ -545,14 +545,14 @@ test('an Apple receipt with failed catalog readback closes the editor without lo
 
 test('an unconfirmed two-sided deletion stays locked until sync verifies the result', async (t) => {
   const page = await visit(t);
-  await page.getByRole('button', { name: '合成旧任务' }).waitFor();
+  await page.getByRole('button', { name: '合成旧任务', exact: true }).waitFor();
   await page.evaluate(() => window.enableDelete());
-  await page.getByRole('button', { name: '合成旧任务' }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: '任务详情' }).click();
+  await page.getByRole('button', { name: '合成旧任务', exact: true }).dblclick();
   const details = page.getByRole('dialog');
   const remove = details.getByRole('button', { name: '删除两端' });
-  await remove.waitFor();
   await details.getByRole('textbox', { name: '备注' }).fill('保留中的详情草稿');
+  await details.getByRole('button', { name: '移除待办' }).click();
+  await remove.waitFor();
   page.once('dialog', (dialog) => dialog.accept());
   await remove.click();
   const pending = details.getByText('Apple 操作结果未确认，请先在 Apple 提醒事项中核对。', {
@@ -612,7 +612,7 @@ test('automatic update and delete checks stay silent until the user has a blocke
 
 test('the unknown creation retains the explicit check-and-archive action', async (t) => {
   const page = await visit(t);
-  await page.getByRole('button', { name: '合成旧任务' }).waitFor();
+  await page.getByRole('button', { name: '合成旧任务', exact: true }).waitFor();
   await page.evaluate(() => window.setInflight('create', true));
   await page.getByText('创建结果未确认，请在 Apple 提醒事项中核对。').waitFor();
   const archive = page.getByRole('button', { name: '已核对，归档本地记录' });
@@ -631,7 +631,7 @@ test('the unknown creation retains the explicit check-and-archive action', async
 
 test('a deletion without proof keeps the task and its original-reminder recovery action', async (t) => {
   const page = await visit(t);
-  await page.getByRole('button', { name: '合成旧任务' }).waitFor();
+  await page.getByRole('button', { name: '合成旧任务', exact: true }).waitFor();
   await page.evaluate(() => window.enableDelete());
   await page.evaluate(() => window.setInflight('deleteBoth', true));
   await page.evaluate(() => window.finishDelete(false));
@@ -655,7 +655,7 @@ test('initial read failure recovers quietly without exposing diagnostic text', a
   assert.equal(await page.getByText(/private path/).count(), 0);
   await page.evaluate(() => window.recovered());
   await failed.waitFor({ state: 'detached' });
-  await page.getByRole('button', { name: '合成旧任务' }).waitFor();
+  await page.getByRole('button', { name: '合成旧任务', exact: true }).waitFor();
   assert.equal(await page.getByRole('status').count(), 0);
   assert.deepEqual(await page.evaluate(() => writes), []);
 });

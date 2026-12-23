@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 语义图标名；Palboo 自绘功能 SVG 与 OpenAI apps-sdk-ui 的公开 MIT 控件 SVG。
- * [OUTPUT]: 无框架依赖、统一 24px 画布的静态 SVG，含侧聊向左进入与向外打开的独立操作图标。
+ * [OUTPUT]: 无框架依赖、统一 24px 画布的静态 SVG，含任务树分级与收放、侧聊进入和向外打开的操作图标。
  * [POS]: 共享纯资源；不读取状态，不包含官方应用私有资源。
  * [PROTOCOL]: 更新时核对 AGENTS.md 中的固定来源与 LICENSE。
  */
@@ -9,6 +9,16 @@ import { readerGlyphs } from './reader.js';
 
 // 以下控件图标来自 OpenAI apps-sdk-ui，保留原 MIT 许可。
 const icons = {
+  // Palboo 自绘（GPL-3.0-only）：分区横线与加号。
+  'task-calendar':
+    '<svg aria-hidden="true" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10.5h18"/></svg>',
+  'task-clock':
+    '<svg aria-hidden="true" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 6.8v5.6l3.5 2.1"/></svg>',
+  'task-flag':
+    '<svg aria-hidden="true" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="M5 21V4c6-4 8 4 15 0v10c-6 4-9-4-15 0"/></svg>',
+  // Palboo task attachment.
+  'task-photo':
+    '<svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9.5" r="1.4"/><path d="m4 17 5-4 3 2 4-5 5 6"/></svg>',
   // Palboo 自绘（GPL-3.0-only）：模型持续模式。
   'model-persistent':
     '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12C9.8 9.2 8.4 7 6.1 7a5 5 0 0 0 0 10C10.6 17 13.4 7 17.9 7a5 5 0 0 1 0 10C15.6 17 14.2 14.8 12 12Z"/></svg>',
@@ -79,6 +89,27 @@ for (const [name, divider] of Object.entries({
 })) {
   icons[name] =
     `<svg aria-hidden="true" data-icon="${name}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="${divider}"/></svg>`;
+}
+
+// Palboo 自绘任务树图标，与完成圆圈、任务清单入口分开。
+for (const [name, shape] of Object.entries({
+  'task-group-open':
+    '<path d="M3 18V6a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2v1M3 18l2-6a2 2 0 0 1 2-1.5h14a1 1 0 0 1 1 1.3l-2 6.7A2 2 0 0 1 18 20H5a2 2 0 0 1-2-2Z"/>',
+  'task-group':
+    '<path d="M3 18V6a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+  'task-list':
+    '<path d="M9 5h12M9 12h12M9 19h12"/><path stroke-width="3.4" d="M4 5h.1M4 12h.1M4 19h.1"/>',
+  'task-section':
+    '<path d="M4 8V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M2 12h20"/>',
+  'task-branch':
+    '<path d="M6 4v12q0 2 2 2h10M6 7h12"/><circle cx="18" cy="7" r="1.4"/><circle cx="18" cy="18" r="1.4"/>',
+  'task-collapse-all':
+    '<rect x="4" y="7" width="16" height="13" rx="3"/><path d="M7 3h10M8 13.5h8"/>',
+  'task-expand-all':
+    '<rect x="4" y="7" width="16" height="13" rx="3"/><path d="M7 3h10M8 13.5h8M12 10v7"/>',
+})) {
+  icons[name] =
+    `<svg aria-hidden="true" data-icon="${name}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${shape}</svg>`;
 }
 
 export function iconSvg(name) {

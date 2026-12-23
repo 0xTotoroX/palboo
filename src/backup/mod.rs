@@ -94,7 +94,7 @@ fn plan(target: targets::Target, files: FileChanges) -> Result<(Plan, Value)> {
             continue;
         }
         let mut fields = Vec::new();
-        if name != "secrets.json" && snapshot::FILES.contains(&name.as_str()) {
+        if snapshot::FILES.contains(&name.as_str()) {
             let a = before
                 .as_deref()
                 .map(serde_json::from_slice)
@@ -107,7 +107,7 @@ fn plan(target: targets::Target, files: FileChanges) -> Result<(Plan, Value)> {
                 .unwrap_or(Value::Null);
             snapshot::difference(&a, &b, "", &mut fields);
         }
-        changes.push(json!({"file":name,"fields":fields,"secret":name=="secrets.json","removed":after.is_none()}));
+        changes.push(json!({"file":name,"fields":fields,"removed":after.is_none()}));
     }
     let id = uuid::Uuid::new_v4().simple().to_string();
     let summary =
@@ -151,7 +151,7 @@ impl Coordinator {
                 inner.remote_wait = None;
             }
             return Ok(
-                json!({"icloud":self.icloud_status(&paths).unwrap_or_else(|_| json!({"error":"checkpointFailed"})), "targets":targets::list(&paths)?,"sections":archive::SECTIONS.iter().map(|(id,label)| json!({"id":id,"label":label,"default":archive::portable_section(id)})).collect::<Vec<_>>(),"canUndo":storage::latest(&paths)?.is_some(),"last":inner.last}),
+                json!({"icloud":self.icloud_status(&paths).unwrap_or_else(|_| json!({"error":"checkpointFailed"})), "targets":targets::list(&paths)?,"sections":archive::SECTIONS.iter().filter(|(id, _)| *id != "secrets").map(|(id,label)| json!({"id":id,"label":label,"default":archive::portable_section(id)})).collect::<Vec<_>>(),"canUndo":storage::latest(&paths)?.is_some(),"last":inner.last}),
             );
         }
         if op == "apply" {
@@ -229,9 +229,8 @@ impl Coordinator {
                 .context("没有可恢复的上次操作")?
                 .after;
             let mut files = storage::undo_files(&target_paths)?;
-            let has_data = files.contains_key("tasks.json")
-                || files.contains_key(crate::tasks::progress_store::FILE)
-                || files.contains_key("terminology-store.json");
+            let has_data =
+                files.contains_key("tasks.json") || files.contains_key("terminology-store.json");
             snapshot::prepare_undo(&target_paths, &mut files)?;
             let (preview, mut summary) = plan(target, files)?;
             summary["sections"] = if has_data { json!(["data"]) } else { json!([]) };
@@ -243,18 +242,18 @@ impl Coordinator {
             return Ok(summary);
         }
         let data = input["includeData"].as_bool().unwrap_or(false);
-        let secrets = input["includeSecrets"].as_bool().unwrap_or(false);
+        ensure!(input["includeSecrets"] != true, "旧 API 密钥不再参与备份");
         if op == "export" {
             let password = input["password"].as_str().unwrap_or("").to_owned();
             let result = tokio::task::spawn_blocking(move || {
-                let archive = snapshot::stable_capture(&paths, data, secrets)?;
+                let archive = snapshot::stable_capture(&paths, data)?;
                 let bytes = archive::encode(&archive, &password)?;
                 Ok::<_, anyhow::Error>(json!({"data":archive::base64(&bytes),"filename":format!("palboo-{}{}.palboo{}", archive.created_at, if data { "-full" } else { "-settings" }, if password.is_empty() { "" } else { ".age" })}))
             }).await??;
             return Ok(result);
         }
         ensure!(["preview", "copy"].contains(&op.as_str()), "未知备份操作");
-        let archive = if op == "copy" {
+        let mut archive = if op == "copy" {
             let source = targets::find(&paths, input["source"].as_str().unwrap_or("current"))?;
             ensure!(source.path != target.path, "来源和目标不能相同");
             let source_version = source.version.as_ref().context("无法确认来源版本")?;
@@ -263,12 +262,13 @@ impl Coordinator {
                     <= semver::Version::parse(crate::config::VERSION)?,
                 "来源版本较新，请先更新当前 Palboo"
             );
-            snapshot::stable_capture(&Paths::new(Some(source.path))?, data, secrets)?
+            snapshot::stable_capture(&Paths::new(Some(source.path))?, data)?
         } else {
             let bytes = archive::unbase64(input["data"].as_str().context("请选择备份文件")?)?;
             let password = input["password"].as_str().unwrap_or("").to_owned();
             tokio::task::spawn_blocking(move || archive::decode(&bytes, &password)).await??
         };
+        archive.sections.remove("secrets");
         let version = target
             .version
             .as_ref()
@@ -277,19 +277,21 @@ impl Coordinator {
             semver::Version::parse(version)? >= semver::Version::parse(&archive.app_version)?,
             "目标版本较旧，请更新后再导入此备份"
         );
-        let selected: Vec<String> =
+        let mut selected: Vec<String> =
             serde_json::from_value(input["sections"].clone()).context("请选择要恢复的模块")?;
+        selected.retain(|id| id != "secrets");
+        ensure!(!selected.is_empty(), "请选择要恢复的配置模块");
         if !target.current
             && let Ok(runtime) = crate::lifecycle::Runtime::read(&target_paths)
             && runtime.alive().await
         {
-            let password = if archive.sections.contains_key("secrets") {
-                uuid::Uuid::new_v4().to_string()
-            } else {
-                String::new()
-            };
-            let data = archive::base64(&archive::encode(&archive, &password)?);
-            let mut summary = relay(&runtime, json!({"op":"preview","data":data,"password":password,"target":"current","sections":selected})).await.context("目标暂不支持在线恢复，请更新目标 Palboo，或停止目标环境后重试")?;
+            let data = archive::base64(&archive::encode(&archive, "")?);
+            let mut summary = relay(
+                &runtime,
+                json!({"op":"preview","data":data,"target":"current","sections":selected}),
+            )
+            .await
+            .context("目标暂不支持在线恢复，请更新目标 Palboo，或停止目标环境后重试")?;
             let remote_id = summary["previewId"]
                 .as_str()
                 .context("目标预览响应无效")?
@@ -310,7 +312,13 @@ impl Coordinator {
         let mut names: FileChanges = selected
             .iter()
             .filter_map(|id| archive.sections.get(id))
-            .flat_map(|section| section.files.keys().map(|name| (name.clone(), None)))
+            .flat_map(|section| {
+                section
+                    .files
+                    .keys()
+                    .filter(|name| name.as_str() != snapshot::RETIRED_PROGRESS_FILE)
+                    .map(|name| (name.clone(), None))
+            })
             .collect();
         if selected.iter().any(|id| id == "data") {
             names.extend(archive.attachments.keys().map(|name| (name.clone(), None)));

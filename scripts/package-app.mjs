@@ -58,9 +58,9 @@ export function copyAgentMarketplace(market) {
       'skills/palboo/SKILL.md',
       'skills/palboo/references/cli.md',
       'skills/palboo/references/grok-bot.md',
-      'skills/palboo/references/progress.md',
+      'skills/palboo/references/cross-agent-memory.md',
+      'skills/palboo/scripts/antigravity.py',
       'scripts/grokbot.py',
-      'scripts/task.sh',
     ].map((file) => join('plugins/task-progress', file)),
   ];
   for (const path of paths) {

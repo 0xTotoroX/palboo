@@ -1,11 +1,11 @@
 /*
  * [INPUT]: Playwright Chromium、buildPanel、合成宿主与设置 fixture。
- * [OUTPUT]: 工作台真实布局、独立窗口出发反馈和收回落点的可见性与透明度、新聊天/Dots 范围、Dock 和状态栏统一入口、菜单收起、键盘与宿主生命周期回归；按 CPU 数有限并行，独立上下文、分阶段限时、可选截图及浏览器清理。
+ * [OUTPUT]: 工作台真实布局、侧栏拖动收放、独立窗口出发反馈和收回落点的可见性与透明度、新聊天/Dots 范围、Dock 和状态栏统一入口、菜单收起、键盘与宿主生命周期回归；按 CPU 数有限并行，独立上下文、分阶段限时、可选截图及浏览器清理。
  * [POS]: 独立浏览器验收，原生接续前采样整块浮层；只模拟后台桥，不请求模型、不读取真实聊天。
  * [PROTOCOL]: 变更时核对 tests/AGENTS.md；入口与地图由主任务维护。
  */
 import assert from 'node:assert/strict';
-import { pausePageClock } from './browser-motion.mjs';
+import { emulateMedia, pausePageClock } from './browser-motion.mjs';
 import { showRetainedSettings, workspaceAction } from './workbench-actions.mjs';
 import { independentFeatureCases } from './independent-features.mjs';
 import { featureSurfaceCases } from './feature-surfaces.mjs';
@@ -2043,6 +2043,80 @@ const cases = [
     },
     { virtualClock: true },
   ]),
+  [
+    'sidebar recognizes the current desktop ChatGPT main pane and its right tabs',
+    async (page) => {
+      await page.setViewportSize({ width: 1800, height: 960 });
+      await mode(page, true);
+      await workspaceAction(page, 'hide');
+      await page.waitForFunction(
+        () => window.__companionFloatingPanel.state.dockStatus === 'closed',
+      );
+      await page.evaluate(() => {
+        document.querySelector('.workspace').classList.remove('app-shell-main-content-frame');
+        const content = document.querySelector('#fixture-host-content');
+        const pane = document.createElement('div');
+        pane.dataset.appShellMainPane = 'true';
+        pane.style.cssText =
+          'display:flex;flex:1;flex-direction:column;min-width:0;overflow:hidden';
+        const bridge = document.createElement('div');
+        bridge.style.display = 'contents';
+        const active = document.createElement('div');
+        active.dataset.appShellActivePage = 'true';
+        active.style.cssText = 'display:flex;flex:1;flex-direction:column;min-width:0';
+        content.before(pane);
+        pane.append(bridge);
+        bridge.append(active);
+        active.append(content);
+        content.querySelector('.thread-scroll-container').dataset.pipAnchorHost =
+          'codex-main-thread';
+      });
+
+      await workspaceAction(page, 'show');
+      await page.waitForFunction(
+        () => {
+          const slot = document.querySelector('#fixture-dock-row > [data-palboo-dock]');
+          return slot?.dataset.expanded === 'true' && !slot.dataset.dockMotion;
+        },
+        undefined,
+        { timeout: 3000 },
+      );
+      const slot = await box(page, slotSelector);
+      for (const selector of [
+        '[data-app-shell-main-pane]',
+        '.thread-scroll-container',
+        '#composer-form',
+      ]) {
+        const region = await box(page, selector);
+        assert.ok(region.x + region.width <= slot.x + 1, selector + ' fits beside the dock');
+      }
+
+      await page.evaluate(() => {
+        const active = document.createElement('div');
+        active.dataset.appShellActivePage = 'true';
+        active.style.display = 'contents';
+        const tabs = document.createElement('aside');
+        tabs.dataset.appShellFocusArea = 'right-panel';
+        tabs.style.cssText = 'flex:0 0 420px';
+        tabs.textContent = '合成网页标签';
+        active.append(tabs);
+        document.querySelector('#fixture-dock-row').append(active);
+      });
+      await page.waitForSelector('[data-palboo-split-peer]');
+      const tabs = await box(page, '[data-app-shell-focus-area="right-panel"]');
+      near(
+        (await box(page, slotSelector)).x,
+        tabs.x + tabs.width,
+        'dock follows the right tab pane',
+      );
+      assert.equal(await page.locator(slotSelector).count(), 1);
+      await workspaceAction(page, 'hide');
+      await page.waitForFunction(
+        () => window.__companionFloatingPanel.state.dockStatus === 'closed',
+      );
+    },
+    { virtualClock: true },
+  ],
   [
     'sidebar recognizes the current split main chat and nested chat tab',
     async (page) => {
@@ -4727,6 +4801,109 @@ const cases = [
     { virtualClock: true },
   ],
   [
+    'dock drag can reverse during motion, release without snapping and cancel after collapse',
+    async (page) => {
+      await mode(page, true);
+      await emulateMedia(page, { reducedMotion: 'no-preference' });
+      const dock = page.locator(slotSelector);
+      const grip = page.getByRole('separator', { name: '调整工作台宽度' });
+      const rect = await grip.boundingBox();
+      const original = (await dock.boundingBox()).width;
+      const x = rect.x + rect.width / 2;
+      const y = rect.y + rect.height / 2;
+      const move = (width) => page.mouse.move(x + original - width, y);
+      // Sample the real transition deterministically, independent of driver timing.
+      await dock.evaluate((slot) => {
+        const animate = slot.animate.bind(slot);
+        slot.addEventListener('gotpointercapture', (event) => {
+          slot.capturedId = event.pointerId;
+        });
+        slot.animate = (...args) => {
+          const motion = animate(...args);
+          motion.pause();
+          motion.currentTime = 0;
+          return motion;
+        };
+      });
+      const finish = () => dock.evaluate((slot) => slot.getAnimations()[0].finish());
+      await move(original);
+      await page.mouse.down();
+      await move(180);
+      assert.equal(await dock.evaluate((slot) => getComputedStyle(slot, '::before').width), '60px');
+      await move(100);
+      assert.equal(await dock.getAttribute('data-dock-motion'), 'closing');
+      const partial = await dock.evaluate((slot) => {
+        const motion = slot.getAnimations()[0];
+        motion.currentTime = 45;
+        return slot.getBoundingClientRect().width;
+      });
+      assert.ok(partial > 0 && partial < 240);
+      await move(240);
+      assert.equal(await dock.getAttribute('data-dock-motion'), 'opening');
+      near((await dock.boundingBox()).width, partial, 'reversal continues from the painted frame');
+      await move(260);
+      near(
+        (await dock.boundingBox()).width,
+        partial,
+        'continued pull keeps the same opening timeline',
+      );
+      await finish();
+      near((await dock.boundingBox()).width, 260, 'opening reaches the moving pointer');
+      await move(280);
+      near((await dock.boundingBox()).width, 280, 'normal resizing resumes');
+      await move(240);
+      await move(90);
+      await page.mouse.up();
+      assert.equal(await dock.getAttribute('data-dock-motion'), 'closing');
+      assert.equal(
+        await dock.evaluate((slot) => slot.getAnimations()[0].effect.getTiming().duration),
+        220,
+      );
+      near((await dock.boundingBox()).width, 240, 'release preserves the current frame');
+      near(
+        await dock.evaluate(
+          (slot) => slot.querySelector('[data-dock-mounted]').getBoundingClientRect().width,
+        ),
+        240,
+        'content stays at minimum width',
+      );
+      await finish();
+      await dock.waitFor({ state: 'hidden' });
+      const saved = await page.evaluate(() => window.__companionFloatingPanel.panelPreferences());
+      assert.equal(saved.dockOpen, false);
+      near(saved.dockWidth, original, 'saved width survives a drag to close');
+      await workspaceAction(page, 'show');
+      await finish();
+      await grip.waitFor();
+      near((await dock.boundingBox()).width, original, 'reopen uses the original width');
+      await emulateMedia(page, { reducedMotion: 'reduce' });
+      for (const cancel of ['escape', 'blur', 'lostcapture', 'pointercancel']) {
+        await move(original);
+        await page.mouse.down();
+        await move(80);
+        assert.equal((await dock.boundingBox()).width, 0);
+        if (cancel === 'escape') await page.keyboard.press('Escape');
+        if (cancel === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+        if (cancel === 'lostcapture') {
+          await dock.evaluate((slot) => slot.releasePointerCapture(slot.capturedId));
+          await move(100);
+        }
+        if (cancel === 'pointercancel')
+          await dock.evaluate((slot) =>
+            slot.dispatchEvent(new PointerEvent('pointercancel', { pointerId: slot.capturedId })),
+          );
+        await page.mouse.up();
+        near((await dock.boundingBox()).width, original, cancel);
+        assert.equal(await page.locator('[data-resizing=true],[data-dock-dragging]').count(), 0);
+        assert.equal(
+          await dock.evaluate((slot) => slot.style.getPropertyValue('--csw-dock-pull')),
+          '',
+        );
+      }
+    },
+    { virtualClock: true },
+  ],
+  [
     'host and dock dividers stay independent across page zoom and narrow chat widths',
     async (page) => {
       await page.setViewportSize({ width: 2000, height: 1100 });
@@ -4839,9 +5016,24 @@ const cases = [
           'minimum sidebar stays available in a narrow chat',
         );
         const minimumGrip = await handle.boundingBox();
-        await page.mouse.move(minimumGrip.x + minimumGrip.width / 2, gy);
+        const minimumX = minimumGrip.x + minimumGrip.width / 2;
+        await page.mouse.move(minimumX, gy);
         await page.mouse.down();
-        await page.mouse.move(minimumGrip.x + 160 * zoom, gy, { steps: 8 });
+        await page.mouse.move(minimumX + 110 * zoom, gy);
+        near((await box(page, slotSelector)).width / zoom, 240, 'buffer keeps the minimum width');
+        await page.mouse.move(minimumX + 130 * zoom, gy);
+        near(
+          (await page.locator(slotSelector).boundingBox()).width,
+          0,
+          'only the Palboo grip can close the dock',
+        );
+        await page.mouse.move(minimumX + 10 * zoom, gy);
+        near(
+          (await page.locator(slotSelector).boundingBox()).width,
+          0,
+          'small reversal does not reopen',
+        );
+        await page.mouse.move(minimumX - 2 * zoom, gy);
         await page.mouse.up();
         await settle(page);
         assert.equal(
@@ -4851,7 +5043,7 @@ const cases = [
         near(
           (await box(page, slotSelector)).width / zoom,
           240,
-          'dragging past the minimum never closes the sidebar',
+          'pulling back reopens at the available minimum',
         );
       }
     },

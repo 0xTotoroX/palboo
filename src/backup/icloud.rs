@@ -112,7 +112,7 @@ fn export(state: &mut State, paths: &Paths, home: Option<&Path>, now: u64) -> Re
     let dir = home
         .and_then(|p| icloud_folder::open(p).ok())
         .context("folderUnavailable")?;
-    let mut archive = snapshot::stable_capture(paths, false, false)
+    let mut archive = snapshot::stable_capture(paths, false)
         .and_then(portable::settings)
         .map_err(|_| anyhow::anyhow!("snapshotFailed"))?;
     let fingerprint = snapshot::fingerprint(&archive)?;
@@ -171,8 +171,6 @@ async fn wait(next: Next, root: &Path) {
                                 p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
                                     snapshot::FILES.contains(&n)
                                         && ![
-                                            "secrets.json",
-                                            "progress.json",
                                             "terminology-store.json",
                                             "terminology-library.json",
                                             "terminology-manual.json",

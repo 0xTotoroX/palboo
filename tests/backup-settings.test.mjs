@@ -13,11 +13,10 @@ const targets = [
   { id: 'release', label: '正式版', path: '/synthetic/release', version: '1.6.0', current: false },
 ];
 const sections = [
-  ['settings', '功能与模型服务', true],
+  ['settings', '功能设置', true],
   ['appearance', '外观与字体', true],
   ['data', '任务与术语数据', false],
   ['machine', '本机目录与设备设置', false],
-  ['secrets', 'API 密钥', false],
 ].map(([id, label, enabled]) => ({ id, label, default: enabled }));
 const script = build({
   stdin: {
@@ -170,8 +169,8 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
   await page.locator('#backup-export-options').waitFor();
   assert.equal(await exportForm.locator('summary').count(), 0);
   assert.equal(await exportForm.getByLabel('备份密码').isVisible(), false);
-  await exportForm.getByRole('switch', { name: '包含 API 密钥', exact: true }).click();
   const exportButton = exportForm.getByRole('button', { name: '导出备份', exact: true });
+  await exportForm.getByRole('switch', { name: '加密备份', exact: true }).click();
   assert.equal(await exportButton.isDisabled(), true);
   await exportForm.getByLabel('备份密码', { exact: true }).fill('synthetic backup password');
   const before = await fileInput.boundingBox();
@@ -181,7 +180,6 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
   try {
     await Promise.all([page.waitForEvent('download'), exportButton.click()]);
     const exported = writes.find((w) => w.op === 'export');
-    assert.equal(exported.includeSecrets, true);
     assert.equal(exported.includeData, false);
     await feedback.waitFor();
     assert.deepEqual(
@@ -254,7 +252,6 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
   });
   assert.deepEqual(spacing.gaps, spacing.expected);
   await copyForm.getByLabel('目标环境', { exact: true }).selectOption('release');
-  await copyForm.getByLabel('API 密钥', { exact: true }).check();
   await copyForm.getByRole('button', { name: '预览复制', exact: true }).click();
   await drawer.waitFor();
   assert.match(await drawer.innerText(), /正式版/);
@@ -276,7 +273,6 @@ test('backup requires a reviewed operation and keeps feedback outside the form f
   });
   await restoreForm.getByLabel('任务与术语数据', { exact: true }).check();
   assert.equal(await restoreForm.getByLabel('目标环境').inputValue(), 'current');
-  assert.equal(await restoreForm.getByLabel('API 密钥', { exact: true }).isChecked(), false);
   assert.equal(await restoreForm.getByLabel('备份密码').count(), 0);
   await restoreForm.getByRole('button', { name: '预览恢复', exact: true }).click();
   await drawer.waitFor();

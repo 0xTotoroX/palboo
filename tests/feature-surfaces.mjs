@@ -80,8 +80,7 @@ export function featureSurfaceCases({ mode, createPopout, settle, output, bundle
         await page.getByLabel('显示功能', { exact: true }).selectOption('board');
         const board = page.locator('.csw-board-mount');
         await board.getByText('试点任务', { exact: true }).waitFor();
-        await board.getByText('试点任务', { exact: true }).click({ button: 'right' });
-        await page.getByRole('menuitem', { name: /详情/ }).click();
+        await board.getByText('试点任务', { exact: true }).dblclick();
         await board
           .getByRole('dialog', { name: '任务详情' })
           .getByLabel('分组', { exact: true })

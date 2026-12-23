@@ -284,7 +284,7 @@ pub async fn status(paths: &Paths) -> Result<()> {
 
 pub async fn doctor(paths: &Paths, endpoint: Option<String>) -> Result<()> {
     let config = paths.load()?;
-    let model = crate::model::Model::load(&config).with_key(paths.load_key()?);
+    let model = crate::model::Model::load(&config);
     let candidates = endpoint
         .or(config.cdp_endpoint)
         .map(|e| vec![e])

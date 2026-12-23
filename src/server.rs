@@ -1,5 +1,5 @@
-// [INPUT]: App、Runtime、app_mode/app_update、本机认证令牌、target/web 与 ui/panel/popout 资源。
-// [OUTPUT]: 正式/开发后台跟随已关联宿主真实退出并清理自有兼容层；独立 Chat 大纲监督随后台启动/退出； serve、认证任务/宿主字体/当前聊天 Git 历史/逐页预览偏好和共享启停设置 API、HTTP/SSE API、设置页、看板和弹出页资源及禁止缓存的阅读器资源；含原生呈现确认的窗口协议及受鉴权的无正文开发状态与仅开发模式开放的工作台唤起接口。
+// [INPUT]: App、Runtime、app_mode/app_update、本机认证令牌、按任务操作限定的图片数据、target/web 与 ui/panel/popout 资源。
+// [OUTPUT]: 正式/开发后台跟随已关联宿主真实退出并清理自有兼容层；独立 Chat 大纲监督随后台启动/退出； serve、认证任务/宿主字体/当前聊天 Git 历史/逐页预览偏好和跨 Agent 记忆增强与共享启停设置 API、HTTP/SSE API、设置页、看板和弹出页资源及禁止缓存的阅读器资源；含原生呈现确认的窗口协议及受鉴权的无正文开发状态与仅开发模式开放的工作台唤起接口。
 // [POS]: 浏览器监听 loopback；CLI 私有 Unix 套接字复用同一鉴权与关闭流程的服务入口，认证备份协调器在停止活动后重载App并保留监听地址；公开状态剔除聊天正文并携带设置界面外观快照；认证状态携带 Dev 设置地址供旧入口跳转；更新读取/检查/安装和模型控制、窗口租约共用鉴权；操作锁由对应服务管理。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -73,7 +73,6 @@ pub async fn serve(
         .context("Palboo 已在运行，请使用 start 打开已有面板")?;
     crate::backup::recover(&paths)?;
     paths.load()?;
-    paths.load_key()?;
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
         .context("面板端口被占用，可以使用 --port 0 自动分配")?;
@@ -106,6 +105,9 @@ pub async fn serve(
             crate::features::bot_setup::restore(&provider_paths).await;
         });
         tokio::spawn(async {
+            if let Err(error) = crate::agent_plan::reconcile() {
+                tracing::warn!(%error, "Palboo 步骤清单规则升级未完成");
+            }
             if let Err(error) = crate::agent_plugin::manage(false).await {
                 tracing::warn!(%error, "Palboo 插件更新未完成");
             }
@@ -259,7 +261,12 @@ fn router(service: Service) -> Router {
             "/web-library/choose-directory",
             post(choose_reader_directory),
         )
-        .route("/features", post(features))
+        .route(
+            "/features",
+            post(features).layer(DefaultBodyLimit::max(
+                crate::tasks::native::IMAGE_REQUEST_LIMIT,
+            )),
+        )
         .route("/workbench", post(workbench))
         .route("/grokbot/setup", post(grokbot_setup))
         .route("/terminology", get(terminology_state).post(terminology))
@@ -277,10 +284,21 @@ fn router(service: Service) -> Router {
         .route("/agent-delegation/plugin", post(install_agent_plugin))
         .route("/git/history", post(chat_git_history))
         .route("/surfaces", post(surfaces))
-        .route("/progress/state", get(progress_state))
-        .route("/progress/command", post(progress_command))
+        .route(
+            "/codex/update-plan",
+            get(codex_update_plan).post(save_codex_update_plan),
+        )
+        .route(
+            "/codex/cross-agent-memory",
+            get(memory_status).post(save_memory_status),
+        )
         .route("/tasks/state", get(tasks_state))
-        .route("/tasks/command", post(tasks_command))
+        .route(
+            "/tasks/command",
+            post(tasks_command).layer(DefaultBodyLimit::max(
+                crate::tasks::native::IMAGE_REQUEST_LIMIT,
+            )),
+        )
         .route("/state", get(state))
         .route("/host-fonts", get(host_font_catalog))
         .route("/host-fonts/{id}", get(host_font))
@@ -641,12 +659,27 @@ async fn open_settings(
 }
 async fn save_settings(
     State(service): State<Service>,
-    Json(patch): Json<crate::settings::Update>,
+    Json(patch): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
+    let patch =
+        serde_json::from_value(patch).map_err(|_| anyhow::anyhow!("设置字段无效或已停用"))?;
     Ok(Json(service.app.save_settings(patch).await?))
 }
-async fn test_settings(State(service): State<Service>) -> Result<Json<Value>, ApiError> {
-    Ok(Json(service.app.test_settings().await?))
+async fn test_settings(
+    State(service): State<Service>,
+    input: Option<Json<Value>>,
+) -> Result<Json<Value>, ApiError> {
+    use crate::model_requests::Scope;
+    let input = input.map(|Json(value)| value).unwrap_or_default();
+    let scope = match input["feature"].as_str() {
+        None if input["feature"].is_null() => Scope::Stepwise,
+        Some("next") => Scope::Stepwise,
+        Some("prompt-enhancement") => Scope::Prompt,
+        Some("terminology") => Scope::Terminology,
+        _ => return Err(anyhow::anyhow!("未知的模型测试功能").into()),
+    };
+    let revision = input["expectedRevision"].as_u64();
+    Ok(Json(service.app.test_feature_model(scope, revision, None).await?))
 }
 async fn list_models(State(service): State<Service>) -> Result<Json<Value>, ApiError> {
     Ok(Json(service.app.list_models().await?))
@@ -1017,7 +1050,7 @@ mod tests {
 
     use tower::ServiceExt;
     #[tokio::test]
-    async fn progress_routes_hold_an_independent_revision_and_reject_legacy_writers() {
+    async fn codex_update_plan_requires_auth_and_retired_progress_commands_fail() {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::new(Some(dir.path().into())).unwrap();
         let app = App::new(paths.clone(), Default::default(), None, false);
@@ -1050,77 +1083,30 @@ mod tests {
                 (status, serde_json::from_slice::<Value>(&bytes).unwrap())
             }
         };
-        let state_path = "/api/progress/state";
-        let cmd_path = "/api/progress/command";
-        let unauthorized = request(state_path, "other", None).await;
-        assert_eq!(unauthorized.0, StatusCode::UNAUTHORIZED);
-        let board_before = app.tasks.state().await;
-        // A slow EventKit read can hold this lock; local progress must still be available.
-        let board = app.tasks.inner.lock().await;
+        for body in [None, Some(json!({"enabled":true}))] {
+            assert_eq!(
+                request("/api/codex/cross-agent-memory", "other", body)
+                    .await
+                    .0,
+                StatusCode::UNAUTHORIZED
+            );
+        }
         assert_eq!(
-            request(state_path, "fixture", None).await,
-            (StatusCode::OK, json!({"scope":null,"revision":0,"runs":[]}))
+            request("/api/codex/update-plan", "other", None).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            request(
+                "/api/codex/update-plan",
+                "other",
+                Some(json!({"enabled":true}))
+            )
+            .await
+            .0,
+            StatusCode::UNAUTHORIZED
         );
         let run = uuid::Uuid::new_v4().to_string();
         let thread = uuid::Uuid::new_v4().to_string();
-        let report = json!({"action":"report","report":{"runId":run,"threadId":thread,"module":"review",
-            "title":"核验","goal":"测试进度","step":"阅读","status":"running","next":"检查两项"}});
-        let goal_database = dir.path().join("goals_1.sqlite");
-        app.tasks.progress.use_test_goals(goal_database.clone());
-        let no_goal = request(cmd_path, "fixture", Some(report.clone())).await;
-        assert_eq!(no_goal.0, StatusCode::BAD_REQUEST);
-        crate::tasks::goal::test_goal(&goal_database, &thread, &run, "active");
-        let (status, receipt) = request(cmd_path, "fixture", Some(report.clone())).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(receipt["id"], run);
-        assert_eq!(
-            request(cmd_path, "fixture", Some(report.clone())).await.1,
-            receipt
-        );
-        assert_eq!(
-            request(state_path, "fixture", None).await.1["runs"],
-            json!([])
-        );
-        crate::chat_project::tests::attach(&app, dir.path(), &thread).await;
-        let current = request(state_path, "fixture", None).await.1;
-        assert_eq!(current["runs"][0]["runId"], run);
-        let guidance = json!({"action":"set-guidance","scope":current["scope"],"revision":receipt["revision"],"runId":run,
-            "moduleId":"review","guidance":"先检查一项","deferred":true});
-        let (first, second) = tokio::join!(
-            request(cmd_path, "fixture", Some(guidance.clone())),
-            request(cmd_path, "fixture", Some(guidance))
-        );
-        assert!(
-            (first.0 == StatusCode::OK && second.0 == StatusCode::BAD_REQUEST)
-                || (second.0 == StatusCode::OK && first.0 == StatusCode::BAD_REQUEST)
-        );
-        let latest = request(state_path, "fixture", None).await.1;
-        assert_eq!(
-            latest,
-            if first.0 == StatusCode::OK {
-                first.1
-            } else {
-                second.1
-            }
-        );
-        assert_eq!(
-            latest["runs"][0]["modules"][0]["next"],
-            json!({"title":"先检查一项","edited":true,"deferred":true})
-        );
-        let replay = request(cmd_path, "fixture", Some(report)).await;
-        assert_eq!(replay.1["modules"], latest["runs"][0]["modules"]);
-        let get = json!({"action":"status","threadId":thread,"runId":run});
-        assert_eq!(
-            request(cmd_path, "fixture", Some(get.clone())).await.1["modules"],
-            replay.1["modules"]
-        );
-        let mut other = get;
-        other["threadId"] = json!(uuid::Uuid::new_v4().to_string());
-        assert_eq!(
-            request(cmd_path, "fixture", Some(other)).await.0,
-            StatusCode::BAD_REQUEST
-        );
-        drop(board);
         for legacy in [
             json!({"op":"syncProgress","id":run,"threadId":thread}),
             json!({"op":"progress","revision":1}),
@@ -1134,17 +1120,6 @@ mod tests {
                 StatusCode::BAD_REQUEST
             );
         }
-        assert_eq!(app.tasks.state().await, board_before);
-        assert!(!paths.root.join("tasks.json").exists());
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            std::fs::metadata(paths.root.join("progress.json"))
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777,
-            0o600
-        );
     }
 
     #[tokio::test]
@@ -1521,21 +1496,38 @@ async fn close_panel(State(service): State<Service>) -> Result<Json<Value>, ApiE
     Ok(Json(service.app.close_panel().await?))
 }
 
-async fn progress_state(State(service): State<Service>) -> Result<Json<Value>, ApiError> {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CodexSwitchRequest {
+    enabled: bool,
+}
+
+async fn codex_update_plan() -> Result<Json<Value>, ApiError> {
+    let enabled = tokio::task::spawn_blocking(crate::agent_plan::enabled)
+        .await
+        .map_err(anyhow::Error::from)??;
+    Ok(Json(json!({ "enabled": enabled })))
+}
+
+async fn save_codex_update_plan(
+    Json(input): Json<CodexSwitchRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let enabled = crate::agent_plan::set_enabled(input.enabled).await?;
+    Ok(Json(json!({ "enabled": enabled })))
+}
+
+async fn memory_status() -> Result<Json<crate::agent_memory::Status>, ApiError> {
     Ok(Json(
-        crate::chat_project::progress(&service.app, None, None).await?,
+        tokio::task::spawn_blocking(crate::agent_memory::read)
+            .await
+            .map_err(anyhow::Error::from)??,
     ))
 }
-async fn progress_command(
-    State(service): State<Service>,
-    Json(command): Json<Value>,
-) -> Result<Json<Value>, ApiError> {
-    if command["action"] == "set-guidance" {
-        return Ok(Json(
-            crate::chat_project::progress(&service.app, None, Some(command)).await?,
-        ));
-    }
-    Ok(Json(service.app.tasks.progress.command(command).await?))
+
+async fn save_memory_status(
+    Json(input): Json<CodexSwitchRequest>,
+) -> Result<Json<crate::agent_memory::Status>, ApiError> {
+    Ok(Json(crate::agent_memory::set_enabled(input.enabled).await?))
 }
 
 async fn tasks_state(State(service): State<Service>) -> Json<Value> {
@@ -1543,9 +1535,28 @@ async fn tasks_state(State(service): State<Service>) -> Json<Value> {
 }
 async fn tasks_command(
     State(service): State<Service>,
-    Json(command): Json<Value>,
+    headers: HeaderMap,
+    bytes: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
+    let command = task_payload("/tasks/command", &headers, &bytes)?;
     Ok(Json(service.app.task_command(command).await?))
+}
+
+fn task_payload(path: &str, headers: &HeaderMap, bytes: &[u8]) -> Result<Value, ApiError> {
+    if !headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"))
+    {
+        return Err(ApiError("仅接受 JSON 请求".into()));
+    }
+    let Json(input) =
+        Json::<Value>::from_bytes(bytes).map_err(|_| ApiError("无法解析请求".into()))?;
+    if bytes.len() > 64 * 1024 && !crate::tasks::native::image_request(path, &input) {
+        return Err(ApiError("请求内容过大".into()));
+    }
+    Ok(input)
 }
 
 async fn surfaces(
@@ -1572,8 +1583,10 @@ async fn workbench(
 
 async fn features(
     State(service): State<Service>,
-    Json(input): Json<Value>,
+    headers: HeaderMap,
+    bytes: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
+    let input = task_payload("/features", &headers, &bytes)?;
     Ok(Json(service.app.feature_request(input).await?))
 }
 

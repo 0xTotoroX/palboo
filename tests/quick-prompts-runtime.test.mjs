@@ -229,6 +229,7 @@ function runtimeFixture(draft = '') {
       lastAssistantHash: '',
     },
     stepwiseState: { stepwiseEpoch: 0, prompts: [], promptContext: null },
+    composerPresets: null,
     // Only the DOM boundary is synthetic. Identity and answer checks run from source.
     resolveActiveThreadRoot: () => (sourceAvailable ? root : null),
     rootForContext: () => root,
@@ -565,6 +566,7 @@ function suggestionFixture(mode) {
     chatRoot: () => message.node,
     chatBusy: () => false,
     findWorkAssistantMessage: () => message,
+    workAnswerComplete: (reply) => reply === message,
     assistantMessageId: (reply) => reply.id,
     findPreviousUserText: () => 'same question',
     configuredMaxPromptItems: () => 3,

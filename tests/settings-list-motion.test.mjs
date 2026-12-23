@@ -1,5 +1,5 @@
 /* [INPUT]: Real settings lists/model fields, synthetic settings service and built CSS.
- * [OUTPUT]: Structural reflow, row identity, provider transitions and immediate accessibility fallback.
+ * [OUTPUT]: Structural reflow, row identity, layout transitions and immediate accessibility fallback.
  * [POS]: Browser-only fixtures; never reads or changes live configuration.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import test from 'node:test';
@@ -21,14 +21,14 @@ test(
           loader: 'jsx',
           contents: `
 import React,{useEffect,useState}from'react';import{createRoot}from'react-dom/client';
-import{NextSettings}from'./ui/settings/next-settings';import {QuickPromptSettings} from './ui/settings/quick-prompt-settings';import{ModelSettings}from'./ui/settings/model-settings';
+import{NextSettings}from'./ui/settings/next-settings';import {QuickPromptSettings} from './ui/settings/quick-prompt-settings';
 import{SettingsForm}from'./ui/settings/settings-controls';import{useSettingsForm}from'./ui/settings/use-settings-form';
 import{useSettingsMotion}from'./ui/settings/settings-motion';
 import{TaskSettings}from'./ui/settings/task-settings';import{ModelOrganization}from'./ui/settings/model-organization';
 function App(){const editor=useSettingsForm(false,undefined,({configurationRevision,generationRevision,...v})=>v,()=>{});useEffect(()=>editor.load(window.fixture),[]);const root=useSettingsMotion('test');
 const [columns,setColumns]=useState([{id:'first',title:'首组'},{id:'second',title:'次组'}]);
 const [prefs,setPrefs]=useState({groups:[],pinned:[],presets:[]});
-return <div className="settings-app" ref={root}><SettingsForm editor={editor} notify={()=>{}} active><ModelSettings editor={editor} simple={false}/><NextSettings editor={editor}/><QuickPromptSettings editor={editor}/></SettingsForm>
+return <div className="settings-app" ref={root}><SettingsForm editor={editor} notify={()=>{}} active><NextSettings editor={editor}/><QuickPromptSettings editor={editor}/></SettingsForm>
 <TaskSettings tasks={{state:{store:{columns,bindings:{calendarId:''},tasks:[]}},command:async({op,title})=>{if(op==='createColumn')setColumns(v=>[...v,{id:'new',title}]);return true}}}/>
 <ModelOrganization state={{preferences:prefs, snapshot:{models:[]}}} busy={false} save={async patch=>{setPrefs(v=>({...v,...patch}));return true}} refresh={async()=>true}/></div>}
 createRoot(document.getElementById('root')).render(<App/>);`,
@@ -48,8 +48,7 @@ createRoot(document.getElementById('root')).render(<App/>);`,
       page.on('pageerror', (e) => errors.push(e.message));
       let settings = {
         ...structuredClone(fixtureSettings),
-        provider: 'codex',
-        directionSource: 'manual',
+        directionSource: 'auto',
         selectedDirections: fixtureSettings.directionLibrary.slice(0, 2).map((d) => d.id),
         quickPrompts: [
           { label: '重复', prompt: '相同' },
@@ -109,7 +108,7 @@ createRoot(document.getElementById('root')).render(<App/>);`,
         };
       }, settings);
       await page.addScriptTag({ content: script });
-      await page.locator('#provider').waitFor();
+      await page.locator('#max-items').waitFor();
       assert.equal(
         (await page.evaluate(() => window.motion)).filter((x) => x.list || x.field).length,
         0,
@@ -120,38 +119,6 @@ createRoot(document.getElementById('root')).render(<App/>);`,
           window.motion = [];
         });
       const animations = () => page.evaluate(() => window.motion);
-      // Provider changes retain their normal autosave; animation must not add another write.
-      await clear();
-      const beforeProvider = writes;
-      const providerSaved = page.waitForResponse(
-        (response) =>
-          response.url().endsWith('/api/settings') &&
-          response.request().method() === 'POST' &&
-          response.request().postDataJSON()?.provider === 'api',
-      );
-      await page.locator('#provider').selectOption('api');
-      let log = await animations();
-      assert.ok(log.some((x) => x.field === 'base-url' && x.duration === 180));
-      assert.ok(
-        log.filter((x) => x.field).every((x) => x.frames[0].transform === 'translateY(4px)'),
-      );
-      const measure = () =>
-        page.locator('#base-url').evaluate((el) => {
-          const box = el.getBoundingClientRect();
-          return { width: box.width, height: box.height };
-        });
-      const geometry = await measure();
-      await finishAnimations(page.locator('.settings-model-editor'));
-      await providerSaved;
-      assert.equal(settings.provider, 'api');
-      assert.equal(writes, beforeProvider + 1, 'animation does not duplicate provider autosave');
-      const settled = await measure();
-      assert.ok(
-        Math.abs(settled.width - geometry.width) < 0.01 &&
-          Math.abs(settled.height - geometry.height) < 0.01,
-        `provider transition changes field size: ${JSON.stringify({ geometry, settled })}`,
-      );
-      await clear();
       await page.evaluate(() => {
         window.__listRectCalls = 0;
         if (!window.__listRectPatched) {
@@ -165,27 +132,12 @@ createRoot(document.getElementById('root')).render(<App/>);`,
           };
         }
       });
-      await page.locator('#base-url').fill('https://fixture.test/v1');
+      await page.locator('#max-items').fill('5');
       assert.equal((await animations()).length, 0, 'typing never replays entry');
       assert.equal(
         await page.evaluate(() => window.__listRectCalls),
         0,
         'ordinary field edits never measure list geometry',
-      );
-      await page.locator('#provider').selectOption('codex');
-      await page.locator('#provider').selectOption('api');
-      assert.equal(await page.locator('#base-url').inputValue(), 'https://fixture.test/v1');
-      await finishAnimations(page.locator('.settings-model-editor'));
-      assert.equal(
-        await page
-          .locator('.settings-model-editor')
-          .evaluate(
-            (el) =>
-              el
-                .getAnimations({ subtree: true })
-                .filter((a) => a.effect.getTiming().duration === 180).length,
-          ),
-        0,
       );
       // Deleting the first of two identical prompts preserves the second row's DOM.
       await page
@@ -228,7 +180,7 @@ createRoot(document.getElementById('root')).render(<App/>);`,
         await page.getByRole('textbox', { name: '常用提示词 2 内容', exact: true }).inputValue(),
         '保留的草稿',
       );
-      log = await animations();
+      let log = await animations();
       assert.ok(
         log.some(
           (x) =>
@@ -278,6 +230,7 @@ createRoot(document.getElementById('root')).render(<App/>);`,
       await page.getByRole('textbox', { name: '常用提示词 3 名称', exact: true }).fill('新提示');
       await page.getByRole('textbox', { name: '常用提示词 3 内容', exact: true }).fill('新内容');
       // Existing IDs cover direction reorder/removal without remounting controls.
+      await page.getByLabel('方向来源').selectOption('manual');
       const firstDirection = page.locator('.direction-slot').first();
       const secondDirection = page.locator('.direction-slot').nth(1);
       await firstDirection.scrollIntoViewIfNeeded();
@@ -317,8 +270,6 @@ createRoot(document.getElementById('root')).render(<App/>);`,
       // Reduced motion cancels in flight and performs future operations immediately.
       await emulateMedia(page, { reducedMotion: 'reduce' });
       await clear();
-      await page.locator('#provider').selectOption('codex');
-      await page.locator('#provider').selectOption('api');
       await page.getByRole('button', { name: '添加提示词', exact: true }).click();
       assert.equal((await animations()).filter((x) => x.field || x.list).length, 0);
       await emulateMedia(page, { reducedMotion: 'no-preference' });
@@ -370,15 +321,6 @@ createRoot(document.getElementById('root')).render(<App/>);`,
         'narrow page has no horizontal overflow',
       );
       await emulateMedia(page, { reducedMotion: 'no-preference' });
-      await page.locator('#provider').focus();
-      await page.keyboard.press('ArrowUp');
-      await clear();
-      await page.locator('#provider').selectOption('codex');
-      assert.equal(
-        (await animations()).filter((x) => x.field).length,
-        0,
-        'keyboard provider switching is immediate',
-      );
       assert.deepEqual(errors, []);
     } finally {
       await browser.close();

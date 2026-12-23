@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
+import { fixtureSettings } from './fixtures.mjs';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 
@@ -86,345 +87,134 @@ async function buildModelSettings() {
         loader: 'jsx',
         resolveDir: process.cwd(),
         contents: `
-import React,{useEffect}from'react';import{createRoot}from'react-dom/client';
-import{ModelSettings}from'./ui/settings/model-settings';
+import React,{StrictMode,useEffect,useState}from'react';import{createRoot}from'react-dom/client';
+import{ModelSettings,useModelCatalog}from'./ui/settings/model-settings';
 import{SettingsForm}from'./ui/settings/settings-controls';
 import{useSettingsForm}from'./ui/settings/use-settings-form';
-import{fixtureSettings}from'./tests/fixtures.mjs';
-const baseline={...fixtureSettings,model:'Alpha'};
 function App(){
- const editor=useSettingsForm(false,undefined,({configurationRevision,generationRevision,...form})=>form,()=>{});
- useEffect(()=>editor.load(baseline),[]);
- return <div className="settings-app"><SettingsForm editor={editor} notify={()=>{}} active>
- <ModelSettings editor={editor} simple={false}/>
- <button type="button" data-settings-navigation onClick={()=>editor.load({...baseline,configurationRevision:baseline.configurationRevision+1,baseUrl:'http://changed.invalid'})}>模拟连接变更</button>
- </SettingsForm></div>
-};createRoot(document.getElementById('root')).render(<App/>);`,
+ const [visit,setVisit]=useState('next');
+ const catalog=useModelCatalog(visit);
+ const editor=useSettingsForm(false,undefined,({nextCodexModel,promptCodexModel,terminologyCodexModel})=>({nextCodexModel,promptCodexModel,terminologyCodexModel}),()=>{});
+ useEffect(()=>{window.loadModelSettings=editor.load;editor.load(window.initialSettings)},[]);
+ return <><button onClick={()=>setVisit(v=>v==='next'?'prompt-enhancement':'next')}>切页</button><SettingsForm editor={editor} notify={()=>{}} active><ModelSettings key={visit} editor={editor} feature={visit} catalog={catalog}/></SettingsForm></>;
+}
+createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMode>);`,
       },
       bundle: true,
       write: false,
       jsx: 'automatic',
-      define: { 'process.env.NODE_ENV': '"production"' },
     })
   ).outputFiles[0].text;
 }
 
-let modelBundle;
-const modelSettingsScript = () => (modelBundle ??= buildModelSettings());
-
-test('model dropdown loads saved-connection candidates without saving drafts and handles failure', async () => {
-  const script = await modelSettingsScript();
-  const browser = await chromium.launch({ headless: true });
-  try {
-    const page = await browser.newPage();
-    const errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    let reads = 0;
-    let writes = 0;
-    let response = { models: ['Alpha', 'Beta', 'Beta'] };
-    let status = 200;
-    let hold;
-    let release;
-    await page.route('http://settings.test/**', async (route) => {
-      if (route.request().url().endsWith('/api/settings/models')) {
-        reads++;
-        const body = JSON.stringify(response);
-        const responseStatus = status;
-        if (hold) await hold;
-        await route.fulfill({ status: responseStatus, contentType: 'application/json', body });
-      } else if (route.request().url().includes('/api/')) {
-        writes++;
-        await route.fulfill({
-          status: 400,
-          contentType: 'application/json',
-          body: '{"message":"no writes expected"}',
-        });
-      } else {
-        await route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
-      }
-    });
-    await page.goto('http://settings.test/');
-    await page.addStyleTag({
-      content: await readFile('ui/settings/settings-controls.css', 'utf8'),
-    });
-    await page.addScriptTag({ content: script });
-    const input = page.getByRole('combobox', { name: '模型名称', exact: true });
-    const arrow = page.getByRole('button', { name: '选择模型', exact: true });
-    const list = page.getByRole('listbox', { name: '选择模型' });
-    await input.waitFor();
-    assert.equal(reads, 0, 'rendering never requests a model list');
-    hold = new Promise((resolve) => {
-      release = resolve;
-    });
-    await arrow.click();
-    await page.getByText('正在读取模型…').waitFor();
-    release();
-    hold = undefined;
-    await list.getByRole('option', { name: 'Beta', exact: true }).waitFor();
-    assert.equal(
-      await list.getByRole('option').count(),
-      2,
-      'current exact ID does not hide alternatives',
-    );
-    assert.equal(await input.inputValue(), 'Alpha');
-    await input.fill('bet');
-    assert.deepEqual(await list.getByRole('option').allTextContents(), ['Beta']);
-    await input.fill('not-in-catalog');
-    await page.getByText('没有匹配的模型，可直接输入模型 ID。').waitFor();
-    await input.press('Escape');
-    await arrow.click();
-    await list.getByRole('option', { name: 'Beta', exact: true }).waitFor();
-    await list.getByRole('option', { name: 'Beta', exact: true }).click();
-    assert.equal(await input.inputValue(), 'Beta');
-    await input.press('ArrowDown');
-    await list.getByRole('option', { name: 'Alpha', exact: true }).waitFor();
-    await input.press('ArrowDown');
-    await input.press('Enter');
-    assert.equal(await input.inputValue(), 'Alpha', 'keyboard can choose an alternative');
-    await input.fill('unlisted-model');
-    await arrow.click(); // Typing already opened the filtered list: first click closes it.
-    await arrow.click();
-    await list.getByRole('option', { name: 'Beta', exact: true }).waitFor();
-    assert.equal(await input.inputValue(), 'unlisted-model', 'opening preserves custom ID draft');
-    await input.press('Escape');
-    assert.equal(await list.count(), 0);
-    assert.equal(writes, 0, 'opening, choosing and cancellation do not prematurely save');
-
-    status = 503;
-    response = { message: '模型列表暂不可用' };
-    await arrow.click();
-    await page.getByText(/模型列表暂不可用/).waitFor();
-    assert.equal(await input.inputValue(), 'unlisted-model', 'failed list does not destroy draft');
-    await input.press('Escape');
-    status = 200;
-    response = { models: [] };
-    await arrow.click();
-    await page.getByText('服务未返回模型列表，可直接输入模型 ID。').waitFor();
-    await input.press('Escape');
-
-    response = { models: ['Old-connection-model'] };
-    hold = new Promise((resolve) => {
-      release = resolve;
-    });
-    await arrow.click();
-    await page.getByText('正在读取模型…').waitFor();
-    await page.getByRole('button', { name: '模拟连接变更' }).click();
-    release();
-    hold = undefined;
-    response = { models: ['New-connection-model'] };
-    await arrow.click();
-    await list.getByRole('option', { name: 'New-connection-model', exact: true }).waitFor();
-    assert.equal(
-      await list.getByRole('option', { name: 'Old-connection-model', exact: true }).count(),
-      0,
-      'late old connection response cannot replace the new list',
-    );
-    await page.keyboard.press('Escape');
-    await page.getByLabel('API 地址', { exact: true }).fill('http://unsaved.invalid');
-    const readsBefore = reads;
-    await arrow.click();
-    await page.getByText('请先保存连接配置，再读取模型列表；也可直接输入模型 ID。').waitFor();
-    assert.equal(
-      reads,
-      readsBefore,
-      'unsaved connection never loads candidates from old connection',
-    );
-    assert.equal(writes, 0, 'opening from another field does not save its draft');
-    await page.keyboard.press('Escape');
-    assert.equal(await list.count(), 0, 'Escape closes even when another field retains focus');
-    assert.deepEqual(errors, []);
-  } finally {
-    await browser.close();
-  }
-});
-
-test(
-  'connection test shows inline waiting, outcomes, retry and save failure without stale success',
-  { timeout: 30000 },
-  async () => {
-    const script = await modelSettingsScript();
-    const browser = await chromium.launch({ headless: true });
-    try {
-      const page = await browser.newPage();
-      page.setDefaultTimeout(4000);
-      await page.clock.install();
-      let requests = 0;
-      const { fixtureSettings } = await import('./fixtures.mjs');
-      let savedSettings = { ...fixtureSettings, model: 'Alpha' };
-      let rejectSave = true;
-      let saveHold;
-      let releaseSave;
-      let response = { generationAttempted: true, items: [{}, {}] };
-      let status = 200;
-      let release;
-      let hold = new Promise((resolve) => {
-        release = resolve;
-      });
-      await page.route('http://settings.test/**', async (route) => {
-        if (route.request().url().endsWith('/api/settings/test')) {
-          requests++;
-          assert.equal(
-            route.request().postData(),
-            '{}',
-            'test uses server sample, not form or chat contents',
-          );
-          const body = JSON.stringify(response);
-          const resultStatus = status;
-          if (hold) await hold;
-          await route.fulfill({ status: resultStatus, contentType: 'application/json', body });
-        } else if (route.request().url().endsWith('/api/settings')) {
-          if (saveHold) await saveHold;
-          if (rejectSave) {
-            await route.fulfill({
-              status: 400,
-              contentType: 'application/json',
-              body: '{"message":"配置保存失败"}',
-            });
-          } else {
-            const { apiKey, clearApiKey, jevApiKey, clearJevApiKey, expectedRevision, ...patch } =
-              JSON.parse(route.request().postData());
-            savedSettings = {
-              ...savedSettings,
-              ...patch,
-              configurationRevision: savedSettings.configurationRevision + 1,
-            };
-            await route.fulfill({
-              contentType: 'application/json',
-              body: JSON.stringify(savedSettings),
-            });
-          }
-        } else await route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
-      });
-      await page.goto('http://settings.test/');
-      await page.addStyleTag({
-        content: await readFile('ui/settings/settings-controls.css', 'utf8'),
-      });
-      await page.addScriptTag({ content: script });
-      const testButton = page.locator('.settings-connection-test');
-      const feedback = page.locator('#model-test-feedback');
-      const input = page.getByRole('combobox', { name: '模型名称', exact: true });
-      await testButton.click();
-      await page.getByRole('button', { name: '正在测试…' }).waitFor();
-      assert.equal(await page.getByRole('button', { name: '正在测试…' }).isDisabled(), true);
-      await page.clock.runFor(2200);
-      assert.match(await feedback.textContent(), /正在测试模型连接.*已等待 2 秒/);
-      assert.equal(requests, 1, 'waiting does not repeat a paid generation call');
-      release();
-      hold = undefined;
-      await page.getByText(/^连接成功 · [\d.]+ 秒$/).waitFor();
-      assert.equal(await feedback.getAttribute('role'), 'status');
-      assert.equal(await testButton.isEnabled(), true);
-      assert.equal(await testButton.getAttribute('aria-describedby'), 'model-test-feedback');
-
-      status = 401;
-      response = { message: 'API 密钥无效' };
-      await testButton.click();
-      await page.getByText('请检查 API 密钥和模型访问权限，再测试连接。').waitFor();
-      assert.equal(await testButton.isEnabled(), true, 'failure is retryable');
-      status = 200;
-      response = { generationAttempted: false, items: [] };
-      await testButton.click();
-      await page.getByText('测试未完成，请重新验证模型连接。').waitFor();
-      assert.doesNotMatch(await feedback.textContent(), /连接成功/);
-
-      response = { generationAttempted: true, items: [] };
-      await testButton.click();
-      await page.getByText(/^连接成功 · [\d.]+ 秒$/).waitFor();
-      await input.fill('unsaved-model');
-      await input.press('Escape');
-      assert.equal(await feedback.count(), 0, 'editing clears a previous success');
-      const beforeSaveFailure = requests;
-      await page.getByRole('button', { name: '保存并测试', exact: true }).click();
-      await page.getByText('配置保存失败', { exact: true }).waitFor();
-      assert.equal(await page.getByRole('alert').count(), 1);
-      assert.equal(requests, beforeSaveFailure, 'save failure must not test older saved config');
-      assert.equal(await input.inputValue(), 'unsaved-model');
-
-      rejectSave = false;
-      saveHold = new Promise((resolve) => {
-        releaseSave = resolve;
-      });
-      await page.getByRole('button', { name: '保存并测试', exact: true }).click();
-      await page.getByRole('button', { name: '正在保存…' }).waitFor();
-      assert.match(await feedback.textContent(), /正在保存配置/);
-      assert.equal(requests, beforeSaveFailure);
-      releaseSave();
-      saveHold = undefined;
-      await page.getByText(/^连接成功 · [\d.]+ 秒$/).waitFor();
-      assert.equal(savedSettings.model, 'unsaved-model');
-      assert.equal(requests, beforeSaveFailure + 1, 'testing waits for successful save');
-    } finally {
-      await browser.close();
-    }
-  },
-);
-
-test('connection feedback belongs to the tested settings across edits and response outcomes', async (t) => {
-  const script = await modelSettingsScript();
+test('automatically loads the catalog once per visit, surfaces errors, and saves only the chosen feature', async (t) => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const context = await browser.newContext({ reducedMotion: 'reduce' });
-  for (const change of ['unchanged', 'draft', 'revision']) {
-    for (const outcome of ['success', 'incomplete', 'failure']) {
-      const label = JSON.stringify({ change, outcome });
-      const page = await context.newPage();
-      let release;
-      const held = new Promise((resolve) => {
-        release = resolve;
-      });
-      const calls = [];
-      await page.route('http://settings.test/**', async (route) => {
-        const path = new URL(route.request().url()).pathname;
-        if (path === '/')
-          return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
-        calls.push([path, route.request().postData()]);
-        await held;
-        return route.fulfill(
-          outcome === 'failure'
-            ? { status: 503, json: { message: 'fixture-offline' } }
-            : { json: { generationAttempted: outcome === 'success', items: [] } },
-        );
-      });
-      await page.goto('http://settings.test/');
-      await page.addScriptTag({ content: script });
-      const button = page.locator('.settings-connection-test');
-      const feedback = page.locator('#model-test-feedback');
-      await Promise.all([
-        page.waitForRequest((request) => request.url().endsWith('/api/settings/test')),
-        button.click(),
-      ]);
-      assert.equal(await button.getAttribute('aria-busy'), 'true', label);
-      assert.equal(await button.getAttribute('data-connection-state'), 'pending', label);
-      assert.equal(await feedback.isVisible(), true, label);
-      assert.equal(await button.isDisabled(), true, label);
-      if (change === 'draft') await page.locator('#model').fill('pending-edit');
-      if (change === 'revision') await page.getByRole('button', { name: '模拟连接变更' }).click();
-      release();
-      await page.locator('.settings-connection-test[aria-busy=false]').waitFor();
-      const stale = change !== 'unchanged';
-      const state =
-        stale || outcome === 'incomplete' ? 'idle' : outcome === 'failure' ? 'error' : 'success';
-      assert.equal(await button.getAttribute('data-connection-state'), state, label);
-      assert.equal(
-        await feedback.getAttribute('role'),
-        state === 'error' ? 'alert' : 'status',
-        label,
-      );
-      const expected = stale
-        ? /配置已更改，请重新测试/
-        : {
-            success: /连接成功/,
-            incomplete: /测试未完成/,
-            failure: /请检查 API 地址和模型名称，再测试连接/,
-          }[outcome];
-      assert.match(await feedback.textContent(), expected, label);
-      assert.equal(
-        await page.locator('#model').inputValue(),
-        change === 'draft' ? 'pending-edit' : 'Alpha',
-        label,
-      );
-      assert.deepEqual(calls, [['/api/settings/test', '{}']], label);
-      await page.close();
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  let saved = {
+    ...fixtureSettings,
+    nextCodexModel: null,
+    promptCodexModel: null,
+    terminologyCodexModel: null,
+  };
+  const patches = [];
+  let reads = 0;
+  await page.route('http://settings.test/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/')
+      return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
+    if (path.endsWith('/models')) {
+      reads++;
+      return reads === 1
+        ? route.fulfill({ status: 503, json: { message: '合成目录不可用' } })
+        : route.fulfill({ json: { models: ['Alpha', 'Beta'] } });
     }
-  }
+    const patch = route.request().postDataJSON();
+    patches.push(patch);
+    saved = { ...saved, ...patch, configurationRevision: saved.configurationRevision + 1 };
+    return route.fulfill({ json: saved });
+  });
+  await page.goto('http://settings.test/');
+  await page.evaluate((value) => {
+    window.initialSettings = value;
+  }, saved);
+  await page.addScriptTag({ content: await buildModelSettings() });
+  await page.getByRole('alert').getByText('合成目录不可用').waitFor();
+  const model = page.getByLabel('模型', { exact: true });
+  const testButton = page.locator('.settings-connection-test');
+  assert.equal(await model.inputValue(), 'pending');
+  assert.ok(await testButton.isDisabled());
+  assert.equal(reads, 1);
+  await page.getByRole('button', { name: '切页' }).click();
+  await model.locator('option[value="model:Beta"]').waitFor({ state: 'attached' });
+  assert.equal(reads, 2);
+  assert.ok(await testButton.isDisabled());
+  await assert.rejects(model.selectOption('model:arbitrary', { timeout: 150 }));
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/api/settings')),
+    model.selectOption('model:Beta'),
+  ]);
+  assert.deepEqual(patches, [
+    { expectedRevision: fixtureSettings.configurationRevision, promptCodexModel: 'Beta' },
+  ]);
+  await page.getByRole('button', { name: '测试连接', exact: true }).waitFor();
+  assert.equal(reads, 2);
+  assert.equal(saved.nextCodexModel, null);
+  assert.equal(saved.terminologyCodexModel, null);
+});
+
+test('connection test waits for a successful save, uses the feature and revision, and rejects stale feedback', async (t) => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  let saved = { ...fixtureSettings, nextCodexModel: 'Alpha' };
+  let rejectSave = true;
+  const tests = [];
+  let release;
+  let hold;
+  await page.route('http://settings.test/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/')
+      return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
+    if (path.endsWith('/models')) return route.fulfill({ json: { models: ['Alpha', 'Beta'] } });
+    if (path.endsWith('/test')) {
+      tests.push(route.request().postDataJSON());
+      if (hold) await hold;
+      return route.fulfill({ json: { generationAttempted: true } });
+    }
+    if (rejectSave) return route.fulfill({ status: 400, json: { message: '合成保存失败' } });
+    saved = {
+      ...saved,
+      ...route.request().postDataJSON(),
+      configurationRevision: saved.configurationRevision + 1,
+    };
+    return route.fulfill({ json: saved });
+  });
+  await page.goto('http://settings.test/');
+  await page.evaluate((value) => {
+    window.initialSettings = value;
+  }, saved);
+  await page.addScriptTag({ content: await buildModelSettings() });
+  const model = page.getByLabel('模型', { exact: true });
+  const button = page.locator('.settings-connection-test');
+  const feedback = page.locator('#next-codex-model-feedback');
+  await model.selectOption('model:');
+  await button.click();
+  await page.getByText('合成保存失败', { exact: true }).waitFor();
+  assert.deepEqual(tests, []);
+  rejectSave = false;
+  await button.click();
+  await feedback.filter({ hasText: /连接成功/ }).waitFor();
+  assert.equal(saved.nextCodexModel, '');
+  assert.deepEqual(tests, [{ expectedRevision: saved.configurationRevision, feature: 'next' }]);
+
+  hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  const started = page.waitForRequest((request) => request.url().endsWith('/api/settings/test'));
+  await button.click();
+  await started;
+  await model.selectOption('model:Beta');
+  release();
+  await feedback.filter({ hasText: '配置已更改，请重新测试。' }).waitFor();
 });

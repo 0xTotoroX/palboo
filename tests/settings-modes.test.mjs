@@ -22,6 +22,9 @@ test(
       rejectFeature = false,
       rejectSurface = false;
     let delegationEnabled = true;
+    let codexUpdatePlanEnabled = false;
+    let memoryEnabled = false,
+      memoryAvailable = true;
     const writes = [];
     const archiveReads = [];
     const webLibrary = {
@@ -32,7 +35,6 @@ test(
       folders: [],
       sites: [],
     };
-    let progressProject = 'project-a';
     const previewGeometry = [];
     let panelTheme = null;
     let hostLanguage = 'zh-CN';
@@ -221,6 +223,12 @@ test(
         } else if (path === '/api/agent-delegation/master') {
           if (body) delegationEnabled = body.enabled;
           value = { enabled: delegationEnabled };
+        } else if (path === '/api/codex/cross-agent-memory') {
+          if (body) memoryEnabled = body.enabled;
+          value = { enabled: memoryEnabled, available: memoryAvailable };
+        } else if (path === '/api/codex/update-plan') {
+          if (body) codexUpdatePlanEnabled = body.enabled;
+          value = { enabled: codexUpdatePlanEnabled };
         } else if (path === '/api/settings') {
           if (body) {
             if (rejectNext) {
@@ -241,35 +249,6 @@ test(
             }
           }
           value = settings;
-        } else if (path === '/api/progress/state') {
-          assert.equal(req.method, 'GET');
-          value = {
-            scope: progressProject,
-            revision: 3,
-            runs: progressProject
-              ? [
-                  {
-                    runId: 'run-' + progressProject,
-                    threadId: 'thread',
-                    goal: progressProject === 'project-a' ? '独立进度示例' : '另一项目的进度',
-                    summary: '',
-                    completed: false,
-                    archived: false,
-                    modules: [
-                      {
-                        id: 'checks',
-                        title: '核对',
-                        status: 'running',
-                        owner: '',
-                        step: '读取数据',
-                        changes: [],
-                        next: { title: '核对三项', deferred: false, edited: false },
-                      },
-                    ],
-                  },
-                ]
-              : [],
-          };
         } else if (path === '/api/features') {
           if (body?.op === 'move' && rejectFeature) {
             rejectFeature = false;
@@ -462,7 +441,7 @@ test(
       assert.deepEqual(await type('#app-update-title'), ['14px', '400', '21px']);
       for (const selector of [
         '#connection-title',
-        ...(advanced ? [] : ['#settings-model > h2', '#settings-backup > h2']),
+        ...(advanced ? [] : ['#settings-backup > h2']),
       ]) {
         assert.deepEqual(await type(selector), ['16px', '600', '24px'], selector);
       }
@@ -471,8 +450,8 @@ test(
       }
     };
     const openModel = async () => {
-      await category('model');
-      await page.locator('#settings-model #model').waitFor();
+      await category('next');
+      await page.locator('#next-codex-model').waitFor();
     };
     const roundTrip = async () => {
       const current = await page.locator('.settings-app').getAttribute('data-settings-category');
@@ -559,7 +538,7 @@ test(
       await page.getByRole('link', { name: '此选项在高级设置中', exact: true }).waitFor();
       await category('general');
       await page.locator('#settings-backup #backup-file').waitFor();
-      await page.locator('#settings-model #model').waitFor();
+      assert.equal(await page.locator('#next-codex-model').isVisible(), false);
       await expectGeneralTypography(false);
       assert.deepEqual(await page.locator('.settings-nav-group:last-child a').allTextContents(), [
         '通用',
@@ -571,8 +550,8 @@ test(
       assert.equal(await page.locator('#settings-connection').isVisible(), false);
       assert.equal(await page.locator('#settings-dev').isVisible(), false);
       await page.evaluate(() => (location.hash = '#settings-model'));
-      await page.locator('#settings-model:focus').waitFor();
-      await page.getByLabel('API 协议', { exact: true }).waitFor();
+      await page.locator('#next-codex-model:focus').waitFor();
+      await page.locator('#next-codex-model').waitFor();
       assert.equal(await page.locator('#settings-limits').isVisible(), false);
       await page.evaluate(() => (location.hash = '#settings-backup'));
       await page.locator('#settings-backup:focus').waitFor();
@@ -655,7 +634,7 @@ test(
       const rows = page.locator('#feature-placements');
       await page.waitForFunction(
         () =>
-          document.querySelectorAll('#feature-placements select[id^="placement-"]').length === 10,
+          document.querySelectorAll('#feature-placements select[id^="placement-"]').length === 9,
       );
       assert.equal(
         await rows
@@ -704,7 +683,6 @@ test(
         await rows.locator('#placement-model option[value="edge"]').textContent(),
         '贴边',
       );
-      assert.equal(await rows.locator('#placement-task-progress').isVisible(), false);
       if (process.env.PALBOO_TEST_SCREENSHOTS === '1') {
         await mkdir('target/reports', { recursive: true });
         await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
@@ -775,12 +753,6 @@ test(
         await ordinaryLinks.locator('#settings-surfaces:focus').waitFor();
         await ordinaryLinks.evaluate(() => (location.hash = '#settings-surfaces/placement-next'));
         await ordinaryLinks.locator('#placement-next:focus').waitFor();
-        await ordinaryLinks.evaluate(
-          () => (location.hash = '#settings-surfaces/placement-task-progress'),
-        );
-        await ordinaryLinks.waitForFunction(
-          () => document.activeElement?.getAttribute('aria-label') === '启用长任务进度',
-        );
       } finally {
         await ordinaryLinks.close();
       }
@@ -838,7 +810,7 @@ test(
       const featureGroups = {
         对话与模型: ['常用提示词', '提示词优化', '下一步建议', '模型切换'],
         阅读与理解: ['回答大纲', '术语释义', '阅读与网页'],
-        任务与协作: ['任务清单', '长任务进度', 'Agent 委派'],
+        任务与协作: ['任务清单', 'Agent 委派', 'Codex 步骤清单', '跨 Agent 记忆增强'],
         历史记录: ['Git', '聊天归档'],
       };
       const featureNames = Object.values(featureGroups).flat();
@@ -848,7 +820,6 @@ test(
         '启停反馈',
         '通用',
         'Codex 连接',
-        '模型服务',
         '备份与恢复',
       ];
       {
@@ -1384,8 +1355,9 @@ test(
             术语释义: '#settings-terminology',
             阅读与网页: '#settings-sites',
             任务清单: '#settings-board',
-            长任务进度: '#settings-task-progress',
             'Agent 委派': '#settings-agent-delegation',
+            'Codex 步骤清单': '#settings-codex-update-plan',
+            '跨 Agent 记忆增强': '#settings-cross-agent-memory',
             聊天归档: '#settings-chat-archive',
             Git: '#settings-git-history',
           }[name];
@@ -1394,44 +1366,110 @@ test(
         }),
         '#settings-lifecycle',
       ]);
-      await featureLinks.getByText('长任务进度', { exact: true }).click();
-      assert.equal(
-        await page.locator('.settings-nav-children a[aria-current="page"]').getAttribute('href'),
-        '#settings-task-progress',
+      const memorySwitch = page.locator('#settings-cross-agent-memory-enabled');
+      assert.equal(await page.locator('#placement-cross-agent-memory').count(), 0);
+      await memorySwitch.click();
+      await page.locator('#settings-cross-agent-memory-enabled[aria-checked=true]').waitFor();
+      assert.equal(memoryEnabled, true);
+      assert.equal(codexUpdatePlanEnabled, false);
+      memoryAvailable = false;
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await page
+        .getByText('请在 Codex 安装或更新 Palboo 插件并启用。', { exact: true })
+        .first()
+        .waitFor();
+      await memorySwitch.click();
+      await page
+        .locator('#settings-cross-agent-memory-enabled[aria-checked=false]:disabled')
+        .waitFor();
+      assert.equal(memoryEnabled, false);
+      memoryAvailable = true;
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await page.locator('#settings-cross-agent-memory-enabled:enabled').waitFor();
+      writes.length = 0;
+      await featureLinks.getByText('跨 Agent 记忆增强', { exact: true }).click();
+      const memoryPreview = page.locator('#cross-agent-memory-preview');
+      const memorySource = memoryPreview.locator('button[data-memory-source]');
+      await memorySource.waitFor();
+      if ((await memorySource.getAttribute('aria-expanded')) === 'true') await memorySource.click();
+      await memorySource.click();
+      await memoryPreview.getByText('周四测完，周五发布。', { exact: true }).waitFor();
+      assert.equal(writes.length, 0);
+      await openSettingsPage(page, 'overview');
+      const codexUpdatePlan = page.locator('#settings-codex-update-plan-enabled');
+      assert.equal(await codexUpdatePlan.isVisible(), true);
+      assert.equal(await page.locator('#placement-codex-update-plan').count(), 0);
+      assert.equal(await page.locator('#settings-features .settings-help').count(), 0);
+      assert.equal(await codexUpdatePlan.getAttribute('aria-checked'), 'false');
+      await codexUpdatePlan.click();
+      await page.waitForFunction(
+        () =>
+          document
+            .querySelector('#settings-codex-update-plan-enabled')
+            ?.getAttribute('aria-checked') === 'true',
       );
+      assert.equal(codexUpdatePlanEnabled, true);
       assert.equal(
-        await page
-          .locator('.settings-nav-children a[href="#settings-overview"]')
-          .getAttribute('aria-current'),
-        null,
+        writes.some((entry) => entry.path === '/api/codex/update-plan'),
+        true,
       );
-      const progress = page.locator('[data-settings-page="task-progress"]');
-      const run = progress.getByRole('region', { name: '独立进度示例', exact: true });
-      await run.getByRole('heading', { name: /独立进度示例/ }).waitFor();
-      await run.getByText('0/1', { exact: true }).waitFor();
-      await progress.getByRole('button', { name: /核对/ }).click();
-      await progress.getByRole('button', { name: '暂缓计划' }).click();
-      await progress.getByRole('button', { name: '恢复计划' }).waitFor();
-      // Switching projects need not change the store revision. The edited preview must follow scope.
-      progressProject = 'project-b';
-      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-      const secondRun = progress.getByRole('region', { name: '另一项目的进度', exact: true });
-      await secondRun.waitFor();
-      assert.equal(await run.count(), 0);
-      await secondRun.getByRole('button', { name: /核对/ }).click();
-      await secondRun.getByRole('button', { name: '暂缓计划' }).waitFor();
-      progressProject = null;
-      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-      await progress.getByText('作品集方案', { exact: true }).waitFor();
-      assert.equal(await progress.locator('.preview-status').count(), 0);
-      assert.equal(await secondRun.count(), 0);
-      assert.equal(await run.count(), 0);
-      progressProject = 'project-a';
-      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-      await run.waitFor();
-      await run.getByRole('button', { name: /核对/ }).click();
-      await run.getByRole('button', { name: '暂缓计划' }).waitFor();
-      assert.equal(writes.length, 0, 'progress preview edits stay in memory');
+      await codexUpdatePlan.click();
+      await page.waitForFunction(
+        () =>
+          document
+            .querySelector('#settings-codex-update-plan-enabled')
+            ?.getAttribute('aria-checked') === 'false',
+      );
+      assert.equal(codexUpdatePlanEnabled, false);
+      writes.length = 0;
+      await featureLinks.getByText('Codex 步骤清单', { exact: true }).click();
+      await page.getByRole('heading', { level: 1, name: 'Codex 步骤清单', exact: true }).waitFor();
+      assert.equal(
+        writes.length,
+        0,
+        'opening Codex step checklist details writes no configuration',
+      );
+      {
+        const planPage = page.locator('[data-settings-page="codex-update-plan"]:not([hidden])');
+        await planPage
+          .locator('.settings-codex-plan-note')
+          .getByText(
+            '开启后，Palboo 会在本机 Codex 全局指令中加入多步任务规则，新对话生效。关闭时仅移除这段规则并停用步骤清单。',
+            {
+              exact: true,
+            },
+          )
+          .waitFor();
+        const planPreview = page.locator('#codex-update-plan-preview');
+        const planCard = planPreview.locator('[data-codex-plan-card]');
+        const planPill = planPreview.locator('[data-codex-plan-pill]');
+        await planCard.waitFor();
+        assert.match(await planPill.innerText(), /第 2 \/ 3 步/);
+        await planPreview.locator('[data-codex-plan-step="2"]').click();
+        assert.match(await planPill.innerText(), /第 3 \/ 3 步/);
+        await planPreview.locator('[data-codex-plan-step="2"]').click();
+        assert.match(await planPill.innerText(), /已完成 3 \/ 3 步/);
+        await planPill.click();
+        assert.equal(await planCard.count(), 0);
+        await planPill.click();
+        await planCard.waitFor();
+        assert.equal(writes.length, 0, 'codex step checklist preview stays local');
+        await Promise.all([
+          page.waitForResponse(
+            (response) => response.url().endsWith('/api/settings/preview') && response.ok(),
+          ),
+          page.getByRole('button', { name: '收起联动预览', exact: true }).click(),
+        ]);
+        assert.equal(appearance.hiddenSettingsPreviews.includes('codex-update-plan'), true);
+        await Promise.all([
+          page.waitForResponse(
+            (response) => response.url().endsWith('/api/settings/preview') && response.ok(),
+          ),
+          page.getByRole('button', { name: '显示联动预览', exact: true }).click(),
+        ]);
+        assert.equal(appearance.hiddenSettingsPreviews.includes('codex-update-plan'), false);
+      }
+      writes.length = 0;
       await category('overview');
       await featureLinks.getByText('回答大纲', { exact: true }).click();
       await page.getByRole('heading', { level: 1, name: '回答大纲', exact: true }).waitFor();
@@ -1776,58 +1814,35 @@ test(
       assert.equal(terminology.preferences.enabled, true);
       writes.length = 0;
       await openModel();
-      await page.getByRole('main', { name: '模型服务', exact: true }).waitFor();
+      await page.getByRole('main', { name: '下一步建议', exact: true }).waitFor();
       assert.equal(await page.locator('#settings-model > h2').count(), 0);
-      assert.equal(await page.locator('#model').isVisible(), true);
+      assert.equal(await page.locator('#next-codex-model').isVisible(), true);
       assert.equal(await page.locator('.settings-current-model').count(), 0);
       assert.equal(
         await page.getByRole('button', { name: '测试连接', exact: true }).isVisible(),
         true,
       );
-      assert.equal(
-        await page.locator('#protocol').isVisible(),
-        true,
-        'custom API can select its protocol in either mode',
-      );
+      assert.equal(await page.locator('#provider,#protocol,#api-key').count(), 0);
       const modelViewport = page.viewportSize();
       for (const width of [360, 982]) {
         await page.setViewportSize({ width, height: modelViewport.height });
-        const fields = await Promise.all(
-          ['#provider', '#protocol', '#model'].map((id) => page.locator(id).boundingBox()),
-        );
-        const [source, ...otherFields] = fields;
-        assert.ok(otherFields.every((field) => Math.abs(field.width - source.width) <= 1));
-        assert.ok(
-          otherFields.every(
-            (field) => Math.abs(field.x + field.width - source.x - source.width) <= 1,
-          ),
-        );
-        const testButton = await page.locator('.settings-connection-test').boundingBox();
-        assert.ok(Math.abs(testButton.height - source.height) <= 1);
-        assert.ok(testButton.y >= fields.at(-1).y + fields.at(-1).height);
+        const modelBox = await page.locator('#next-codex-model').boundingBox();
+        const testButton = await page.locator('.settings-connection-test:visible').boundingBox();
+        assert.ok(modelBox.x >= 0 && modelBox.x + modelBox.width <= width + 1);
+        assert.ok(testButton.y >= modelBox.y + modelBox.height);
       }
       await page.setViewportSize(modelViewport);
       await category('overview');
       await page.goBack();
       await page.waitForFunction(
-        () => document.querySelector('.settings-app').dataset.settingsCategory === 'model',
+        () => document.querySelector('.settings-app').dataset.settingsCategory === 'next',
       );
-      assert.equal(await page.getByLabel('模型名称', { exact: true }).isVisible(), true);
+      assert.equal(await page.locator('#next-codex-model').isVisible(), true);
       assert.equal(writes.length, 0);
-      const model = page.getByLabel('模型名称', { exact: true }),
-        key = page.getByLabel('API 密钥', { exact: true });
+      const model = page.locator('#next-codex-model');
       const modelNode = await model.elementHandle();
-      const firstSave = page.waitForResponse(
-        (response) =>
-          response.url().endsWith('/api/settings') && response.request().method() === 'POST',
-      );
-      await model.fill('未保存模型草稿');
-      await key.fill('fixture-secret-draft');
-      // Blur of model to key schedules a normal save; wait for it before exercising navigation-only edits.
-      await (await firstSave).finished();
-      await page.locator('.settings-save[data-save-state="dirty"]').waitFor({ state: 'attached' });
-      writes.length = 0;
-      await key.fill('fixture-unsaved-key');
+      const countDraft = page.locator('#max-items');
+      await countDraft.fill('5');
       await chooseTheme('深色');
       await expectTheme('dark');
       publishTheme('light');
@@ -1835,7 +1850,7 @@ test(
       await chooseTheme('浅色');
       await expectTheme('light');
       await chooseTheme('自动');
-      assert.equal(await key.inputValue(), 'fixture-unsaved-key');
+      assert.equal(await countDraft.inputValue(), '5');
       assert.equal(await model.evaluate((n, original) => n === original, modelNode), true);
       assert.equal(writes.length, 3);
       assert.ok(
@@ -1848,13 +1863,13 @@ test(
       writes.length = 0; // Theme-only saves never submit the focused model/key draft.
       await category('general');
       assert.equal(await model.isVisible(), false);
-      await category('model');
-      assert.equal(await model.inputValue(), '未保存模型草稿');
-      assert.equal(await key.inputValue(), 'fixture-unsaved-key');
+      await category('next');
+      assert.equal(await model.inputValue(), 'model:');
+      assert.equal(await countDraft.inputValue(), '5');
       assert.equal(await model.evaluate((n, original) => n === original, modelNode), true);
       await roundTrip();
       assert.equal(await model.isVisible(), true);
-      assert.equal(await key.inputValue(), 'fixture-unsaved-key');
+      assert.equal(await countDraft.inputValue(), '5');
       assert.equal(writes.length, 0, 'page changes do not save typed drafts');
       // On a short screen the open folder hides fixed save feedback so the last menu row stays clickable.
       const previousViewport = page.viewportSize();
@@ -1882,7 +1897,7 @@ test(
         'save feedback does not cover the last menu destination',
       );
       await page.getByRole('link', { name: '通用', exact: true }).click();
-      assert.equal(await key.inputValue(), 'fixture-unsaved-key');
+      assert.equal(await countDraft.inputValue(), '5');
       assert.equal(writes.length, 0);
       await page.setViewportSize(previousViewport);
       const splitWrites = writes.length;
@@ -1896,9 +1911,9 @@ test(
         'overview',
       ]) {
         await category(id);
-        assert.equal(await model.isVisible(), false, `${id} does not include model configuration`);
-        assert.equal(await model.inputValue(), '未保存模型草稿');
-        assert.equal(await key.inputValue(), 'fixture-unsaved-key');
+        assert.equal(await model.isVisible(), id === 'next', `${id}: next-model visibility`);
+        assert.equal(await model.inputValue(), 'model:');
+        assert.equal(await countDraft.inputValue(), '5');
         assert.equal(await model.evaluate((n, original) => n === original, modelNode), true);
         assert.equal(await page.getByLabel('搜索术语', { exact: true }).isVisible(), false);
         if (['outline', 'next', 'board', 'model-control'].includes(id))
@@ -2107,19 +2122,19 @@ test(
       await roundTrip();
       assert.equal(await group.inputValue(), '未保存分组');
       assert.equal(await group.isVisible(), true);
-      await category('model');
+      await category('next');
       // 前面的普通失焦允许保存；先完成它，再单独验证模式切换不保存新的限额草稿。
       await page.locator('.settings-save[data-save-state="saving"]').waitFor({ state: 'detached' });
       if (await page.locator('.settings-save[data-save-state="dirty"]').count())
         await page.getByRole('button', { name: '保存设置', exact: true }).click();
       await page.locator('.settings-save[data-save-state="saved"]').waitFor({ state: 'attached' });
-      const limits = page.locator('#settings-limits');
-      await limits.getByRole('heading', { name: '上下文与连接细节' }).waitFor();
-      await page.getByLabel('输入字符上限', { exact: true }).fill('18000');
+      const generationGroup = page.locator('#settings-directions');
+      await generationGroup.getByRole('heading', { name: '建议生成' }).waitFor();
+      await countDraft.fill('3');
       await roundTrip();
-      await limits.getByRole('heading', { name: '上下文与连接细节' }).waitFor();
-      assert.equal(await limits.locator('.settings-detail').count(), 0);
-      assert.equal(await page.getByLabel('输入字符上限', { exact: true }).inputValue(), '18000');
+      await generationGroup.getByRole('heading', { name: '建议生成' }).waitFor();
+      assert.equal(await generationGroup.locator('#next-codex-model').count(), 1);
+      assert.equal(await countDraft.inputValue(), '3');
       const before = writes.length;
       await roundTrip();
       assert.equal(
@@ -2129,7 +2144,7 @@ test(
           writes.map(({ path, body }) => ({
             path,
             keys: Object.keys(body),
-            maxInputChars: body.maxInputChars,
+            maxItems: body.maxItems,
           })),
         ),
       );
@@ -2141,18 +2156,18 @@ test(
       // Do not let the automation scroll the sidebar into view before clicking.
       await page.locator('.settings-nav a[href="#settings-overview"]').evaluate((n) => n.click());
       await page.getByRole('main', { name: '总览', exact: true }).waitFor();
-      await page.locator('.settings-nav a[href="#settings-model"]').evaluate((n) => n.click());
-      await page.getByRole('main', { name: '模型服务', exact: true }).waitFor();
+      await page.locator('.settings-nav a[href="#settings-next"]').evaluate((n) => n.click());
+      await page.getByRole('main', { name: '下一步建议', exact: true }).waitFor();
       assert.ok(
         Math.abs((await page.evaluate(() => scrollY)) - scroll) < 3,
         `detail reading position restored: before=${scroll}, after=${await page.evaluate(() => scrollY)}`,
       );
       rejectNext = true;
-      await model.fill('失败后保留模型');
-      await page.locator('label[for="provider"]').click();
+      await countDraft.fill('6');
+      await page.locator('label[for="next-codex-model"]').click();
       await page.locator('.settings-feedback').filter({ hasText: '合成保存失败' }).waitFor();
       await roundTrip();
-      assert.equal(await model.inputValue(), '失败后保留模型');
+      assert.equal(await countDraft.inputValue(), '6');
       await page.setViewportSize({ width: 1100, height: 850 });
       assert.equal(await page.getByLabel('详细设置分类').isVisible(), false);
       assert.equal(await page.getByRole('link', { name: '总览', exact: true }).isVisible(), true);
@@ -2335,14 +2350,14 @@ test(
       }
       assert.equal(writes.length, count, 'legacy mode and hashes never reset configuration');
       await page.goto(origin + '/#settings-limits/timeout');
-      await page.getByRole('main', { name: '模型服务', exact: true }).waitFor();
-      await page.getByLabel('请求超时（秒）', { exact: true }).waitFor();
-      assert.equal(await limits.locator('.settings-detail').count(), 0);
+      await page.getByRole('main', { name: '下一步建议', exact: true }).waitFor();
+      await page.locator('#next-codex-model').waitFor();
+      assert.equal(await generationGroup.locator('#next-codex-model').count(), 1);
       assert.equal(settings.directionSource, fixtureSettings.directionSource);
       assert.equal(appearance.ui.fontSizes.outline, 17);
       assert.equal(tasks.store.syncEnabled, false);
 
-      assert.equal(await page.locator('#timeout:focus').count(), 1);
+      assert.equal(await page.locator('#next-codex-model:focus').count(), 1);
       assert.equal(await page.locator('#settings-model .settings-detail-trigger').count(), 0);
       // Previews consume existing saved snapshots; rejected saves never look successful.
       await page.setViewportSize({ width: 1360, height: 900 });
@@ -2377,7 +2392,7 @@ test(
         .filter({ hasText: '合成功能位置保存失败' })
         .waitFor();
       assert.equal(await page.locator('#placement-outline').inputValue(), 'sidebar');
-      assert.equal(await page.locator('#feature-placements select[id^="placement-"]').count(), 10);
+      assert.equal(await page.locator('#feature-placements select[id^="placement-"]').count(), 9);
       const outlineAfter = await page.locator('#placement-outline').boundingBox();
       assert.ok(
         outlineBefore &&
@@ -2479,9 +2494,9 @@ test(
         '请把作品集第一版拆解成两天内可完成的具体步骤。',
       );
       assert.equal(writes.length, demoWrites, 'sample interactions do not write or send');
-      await category('model');
+      await category('next');
       const writesBeforeModelEdit = writes.length;
-      await model.fill('新的预览模型草稿');
+      await countDraft.fill('2');
       assert.equal(
         writes.length,
         writesBeforeModelEdit,
@@ -2498,13 +2513,10 @@ test(
         draftWrites,
         'mode selection never saves an unrelated model draft',
       );
-      await category('model');
-      assert.equal(await model.inputValue(), '新的预览模型草稿');
-      assert.equal(await preview.count(), 0);
-      assert.equal(
-        (await page.locator('#model-edit').textContent()).includes('fixture-unsaved-key'),
-        false,
-      );
+      await category('next');
+      assert.equal(await countDraft.inputValue(), '2');
+      assert.equal(await preview.isVisible(), true);
+      assert.equal((await generationGroup.textContent()).includes('fixture-unsaved-key'), false);
 
       for (const colorScheme of ['light', 'dark']) {
         await emulateMedia(page, {
@@ -2590,13 +2602,14 @@ test(
             'prompt-enhancement',
             'next',
             'board',
+            'codex-update-plan',
+            'cross-agent-memory',
             'model-control',
             'bots',
             'prompts',
             'terminology',
             'general',
             'connection',
-            'model',
             'backup',
           ]) {
             await category(id);
@@ -2630,12 +2643,11 @@ test(
                 assert.ok(order.body < 1, 'collapsed preview reserves no room for its body');
               }
             }
-            if (['general', 'connection', 'model', 'backup'].includes(id)) {
+            if (['general', 'connection', 'backup'].includes(id)) {
               assert.equal(await page.locator('.settings-preview').count(), 0);
               const fields = {
                 general: '#settings-advanced',
                 connection: '#connection-title',
-                model: '#model',
                 backup: '#backup-export-options',
               };
               for (const [owner, selector] of Object.entries(fields)) {
@@ -2996,11 +3008,7 @@ test(
       await peer.locator('html[data-settings-theme="dark"]').waitFor();
       await chooseTheme('浅色', peer);
       await expectTheme('light');
-      assert.equal(
-        await model.inputValue(),
-        '新的预览模型草稿',
-        'other tabs do not replace form drafts',
-      );
+      assert.equal(await countDraft.inputValue(), '2', 'other tabs do not replace form drafts');
       await page.reload();
       await themeButton('浅色').waitFor({ state: 'attached' });
       assert.equal(await themeButton('浅色').getAttribute('aria-pressed'), 'true');
@@ -3047,23 +3055,13 @@ test(
       );
       const beforeMotion = writes.length;
       await openModel();
-      await limits.waitFor();
+      await generationGroup.waitFor();
       assert.equal(await page.getByRole('navigation', { name: '设置分类' }).isVisible(), true);
-      const bounds = await limits.boundingBox();
+      const bounds = await generationGroup.boundingBox();
       const main = await page.getByRole('main').boundingBox();
       assert.ok(Math.abs(bounds.x - main.x) < 2);
       assert.ok(Math.abs(bounds.width - main.width) < 2);
-      const groupGap = await limits.evaluate(
-        (node) =>
-          node.getBoundingClientRect().top -
-          node.parentElement.querySelector('.settings-model-editor').getBoundingClientRect().bottom,
-      );
-      assert.equal(
-        groupGap,
-        await limits.evaluate((node) =>
-          parseFloat(getComputedStyle(node).getPropertyValue('--settings-group-gap')),
-        ),
-      );
+      assert.ok(await generationGroup.locator('#next-codex-model').isVisible());
       const nav = page.getByRole('link', { name: '总览', exact: true });
       await nav.press('Enter');
       assert.equal(
@@ -3072,9 +3070,9 @@ test(
         'keyboard navigation has no entry animation',
       );
       await openModel();
-      await limits.getByRole('heading', { name: '上下文与连接细节' }).waitFor();
+      await generationGroup.getByRole('heading', { name: '建议生成' }).waitFor();
       await emulateMedia(page, { reducedMotion: 'reduce' });
-      assert.equal(await limits.evaluate((n) => n.getAnimations().length), 0);
+      assert.equal(await generationGroup.evaluate((n) => n.getAnimations().length), 0);
       assert.equal(writes.length, beforeMotion, 'detail navigation never saves configuration');
       await category('general');
       const sourceBundle = await build({
@@ -3463,10 +3461,10 @@ test(
         ]) {
           await category(id);
           await page.evaluate(() => scrollTo(0, 0));
-          const result = await page.evaluate(() => ({
+          const result = await page.locator('main.settings-content').evaluate((content) => ({
             width: innerWidth,
             overflow: document.documentElement.scrollWidth > innerWidth,
-            text: document.querySelector('.settings-content').innerText,
+            text: content.innerText,
           }));
           assert.equal(result.overflow, false, `English ${id} fits ${width}px`);
           viewReports.push({ page: id, ...result });

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 当前工作台关联的聊天根、已提交的 local-thread scope 与宿主轮次分页接口。
- * [OUTPUT]: 最新完整问答、未就绪或页面回退；只缓存当前来源，异步读取不能覆盖新来源。
+ * [OUTPUT]: 核对本机路由及本轮完成状态后读取完整问答；只缓存当前来源，拒绝上一轮及迟到结果。
  * [POS]: Work 下一步与最新回答大纲共享的本机只读适配。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -22,7 +22,7 @@ function exchangeFromParts(turnKey, input, text) {
   return userText.trim() ? { turnKey, userText, text, markdown: text } : undefined;
 }
 
-async function readExchange(rpc, id) {
+async function readExchange(rpc, id, expectedTurnId) {
   if (typeof rpc.getThreadExecutionState === 'function') {
     const execution = await rpc.getThreadExecutionState(id);
     const busy = execution?.inProgress;
@@ -36,10 +36,12 @@ async function readExchange(rpc, id) {
       .catch(() => null);
     try {
       if (turn?.status === 'inProgress') return { busy: true };
-      if (['failed', 'interrupted'].includes(turn?.status)) return null;
-      if (turn?.status === 'completed') {
-        const exchange = exchangeFromParts(turn.turnId, turn.input, turn.response);
-        if (exchange) return exchange;
+      if (!expectedTurnId || turn?.turnId === expectedTurnId) {
+        if (['failed', 'interrupted'].includes(turn?.status)) return null;
+        if (turn?.status === 'completed') {
+          const exchange = exchangeFromParts(turn.turnId, turn.input, turn.response);
+          if (exchange) return exchange;
+        }
       }
     } finally {
       turn?.[Symbol.dispose]?.();
@@ -60,9 +62,10 @@ async function readExchange(rpc, id) {
     const { response } = page;
     if (!Array.isArray(response?.data) || response.data.length > 1) return undefined;
     const [turn] = response.data;
-    if (!turn) return response.nextCursor == null ? null : undefined;
+    if (!turn) return !expectedTurnId && response.nextCursor == null ? null : undefined;
     if (typeof turn.id !== 'string' || !turn.id) return undefined;
     if (turn.status === 'inProgress') return { busy: true };
+    if (expectedTurnId && turn.id !== expectedTurnId) return undefined;
     if (['failed', 'interrupted'].includes(turn.status) || turn.error) return null;
     if (turn.status !== 'completed' || turn.itemsView !== 'full' || !Array.isArray(turn.items))
       return undefined;
@@ -80,8 +83,24 @@ async function readExchange(rpc, id) {
   }
 }
 
+function routeHost(scope, id) {
+  const { hostId, routeConversationId, pathname } = scope.value;
+  // 新版主聊天的已提交 scope 可省略 hostId。仅采信同一聊天的原生本机路由。
+  return (
+    hostId ??
+    (routeConversationId === id && pathname === '/local/' + encodeURIComponent(id)
+      ? 'local'
+      : undefined)
+  );
+}
+
 export function createLocalWorkReader(getRuntime = loadedRuntime, getScope = nativeScope) {
   let entry;
+  let expectedTurn;
+  function invalidateExchange() {
+    // Preserve the last reply identity for historical navigation while the latest read refreshes.
+    if (entry) entry = { ...entry, expires: 0, pending: null };
+  }
   function scopeFor(root, id) {
     if (!root?.isConnected || !id || root.closest('[data-tab-id^="sidechat:"]')) return null;
     const scope = getScope(root);
@@ -112,13 +131,15 @@ export function createLocalWorkReader(getRuntime = loadedRuntime, getScope = nat
       (async () => {
         const runtime = await getRuntime();
         const hostKey = runtime.c.tl5a?.exports?.qX;
-        const host = () => scope.value.hostId ?? (hostKey && scope.get(hostKey, id));
+        const host = () =>
+          scope.value.hostId ?? (hostKey && scope.get(hostKey, id)) ?? routeHost(scope, id);
         if (entry !== target || scopeFor(root, id) !== scope || host() !== 'local') return;
         const manager = runtime.c.Dgwo?.exports?.V?.(scope, 'local');
         if (!manager) return;
         target.host = host;
         target.manager = manager;
-        const exchange = await readExchange(manager, id);
+        const turnId = expectedTurn?.threadId === id ? expectedTurn.turnId : undefined;
+        const exchange = await readExchange(manager, id, turnId);
         if (entry === target && scopeFor(root, id) === scope && host() === 'local') return exchange;
       })(),
     ])
@@ -126,6 +147,11 @@ export function createLocalWorkReader(getRuntime = loadedRuntime, getScope = nat
       .catch(() => undefined)
       .then((exchange) => {
         if (entry !== target) return false;
+        if (
+          expectedTurn?.threadId === id &&
+          (exchange === null || exchange?.turnKey === expectedTurn.turnId)
+        )
+          expectedTurn = undefined;
         // 重挂载或阶段回读同一份问答时保留 Markdown 标题缓存的弱引用身份。
         if (
           !exchange?.turnKey ||
@@ -142,6 +168,12 @@ export function createLocalWorkReader(getRuntime = loadedRuntime, getScope = nat
   }
   return {
     prepare,
+    isLocal(root, id) {
+      const scope = scopeFor(root, id);
+      if (!scope) return false;
+      const resolved = entry?.scope === scope ? entry.host?.() : undefined;
+      return (resolved ?? routeHost(scope, id)) === 'local';
+    },
     peek(root, id) {
       return entry?.root === root &&
         entry.id === id &&
@@ -217,11 +249,12 @@ export function createLocalWorkReader(getRuntime = loadedRuntime, getScope = nat
         }
       }
     },
-    clear() {
+    clear({ preserveTurn = false } = {}) {
       entry = null;
+      if (!preserveTurn) expectedTurn = undefined;
     },
     pageChanged(mutations) {
-      if (!entry?.value?.turnKey || entry.pending) return;
+      if (!entry?.value?.turnKey) return;
       const turn = '[data-content-search-turn-key]';
       const newest = entry.value.turnKey;
       const belongs = (node) =>
@@ -241,10 +274,12 @@ export function createLocalWorkReader(getRuntime = loadedRuntime, getScope = nat
               (node instanceof Element && (node.matches(turn) || node.querySelector(turn)))),
         );
       });
-      if (affected) entry.expires = 0;
+      if (!affected) return;
+      if (entry.pending) invalidateExchange();
+      else entry.expires = 0;
     },
-    changed(event) {
-      if (!entry || (event.source && event.source !== window) || event.data?.hostId !== 'local')
+    changed(event, threadId = entry?.id) {
+      if (!threadId || (event.source && event.source !== window) || event.data?.hostId !== 'local')
         return false;
       const data = event.data;
       const notice = data.method ? data : data.notification;
@@ -253,7 +288,7 @@ export function createLocalWorkReader(getRuntime = loadedRuntime, getScope = nat
         !(
           data.type === 'mcp-notification' &&
           (notice?.method === 'account/updated' ||
-            (notice?.params?.threadId === entry.id &&
+            (notice?.params?.threadId === threadId &&
               [
                 'turn/started',
                 'turn/completed',
@@ -265,7 +300,25 @@ export function createLocalWorkReader(getRuntime = loadedRuntime, getScope = nat
         )
       )
         return false;
-      entry = null;
+      const method = notice?.method || data.type;
+      if (
+        [
+          'account/updated',
+          'thread/closed',
+          'thread/rollback',
+          'codex-app-server-connection-changed',
+        ].includes(method)
+      ) {
+        if (!entry && !expectedTurn) return false;
+        expectedTurn = undefined;
+        entry = null;
+      } else {
+        // 宿主通知可能先于只读快照，期间只接受通知对应的轮次。
+        const turnId = notice?.params?.turn?.id;
+        if (method === 'turn/started' && typeof turnId === 'string' && turnId)
+          expectedTurn = { threadId, turnId };
+        invalidateExchange();
+      }
       return true;
     },
   };

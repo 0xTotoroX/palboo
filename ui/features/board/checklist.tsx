@@ -1,8 +1,8 @@
-/* [INPUT]: 当前列表的有序任务、Apple 分区、子任务折叠状态、保存命令、详情入口、新建草稿及空输入失焦回调。
- * [OUTPUT]: 列表内的分区与待办、Tab/Shift+Tab 缩进、完成划线/收走、图标恢复及无底板内联添加行；失败保留原任务。
+/* [INPUT]: 当前列表的有序任务、临时多选、Apple 分区及原地新增目标、子任务折叠状态、保存命令、详情入口、新建草稿及空输入失焦回调。
+ * [OUTPUT]: 分区图标收放、当前分区路径、单击编辑与双击进入、行尾子任务收放、连续图文录入、同级排序、标题编辑与录入层级变更、实心圆完成和恢复。
  * [POS]: 同页清单的任务操作与键盘交互。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。 */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { tr } from '../../shared/i18n.js';
 import { Icon } from '../../shared/icons/react';
 import {
@@ -14,17 +14,29 @@ import {
   type TaskState,
 } from './api';
 import { listSections, type BoardList } from './apple-lists';
+import { catalogRequestId, TaskFold, Trail, type Crumb } from './outline';
 import { EditableTitle } from './editable-title';
+import { ImageProgress, usePastedImages } from './pasted-images';
+import { nativeList, imageIds, moveActions, parentCommand } from './native-tasks';
 import { Recovery } from './recovery';
 import { activeTask, dragTasks } from './chat-task';
+import type { TaskSelection } from './task-selection';
 import { useComposerDrag } from '../../shared/composer-drag';
 
 type Command = (data: Record<string, unknown>) => Promise<unknown>;
-export type AddTarget = { column: string; parentId?: string | null; calendarId?: string };
+export type AddTarget = {
+  column: string;
+  parentId?: string | null;
+  calendarId?: string;
+  sectionId?: string;
+  imageKey?: string;
+  sectionRequest?: string;
+};
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function Checklist({
   tasks,
+  taskSelection,
   store,
   list,
   history,
@@ -37,6 +49,16 @@ export function Checklist({
   title,
   adding,
   addTarget,
+  sectionEditable,
+  saveSection,
+  focusSection,
+  sectionPath,
+  enterSection,
+  sectionFolded,
+  foldSection,
+  retarget,
+  focusRoot,
+  toggleSectionAdd,
   searching,
   isTaskCollapsed,
   onToggleTaskCollapse,
@@ -50,6 +72,7 @@ export function Checklist({
   setSettling,
 }: {
   tasks: Task[];
+  taskSelection: TaskSelection;
   store: TaskState['store'];
   list: BoardList;
   history: boolean;
@@ -62,20 +85,33 @@ export function Checklist({
   title: string;
   adding: boolean;
   addTarget: AddTarget;
+  sectionEditable: boolean;
+  saveSection: (id: string, name: string) => Promise<unknown>;
+  focusSection?: string;
+  sectionPath?: Crumb[];
+  enterSection: (id: string) => void;
+  sectionFolded: (id: string) => boolean;
+  foldSection: (id: string, closed: boolean) => void;
+  retarget: (target: Partial<AddTarget> & { title?: string }) => void;
+  focusRoot?: Task;
+  toggleSectionAdd: (section: string, origin: HTMLButtonElement) => void;
   searching: boolean;
   isTaskCollapsed: (id: string) => boolean;
   onToggleTaskCollapse: (id: string) => void;
   onStartSubtaskAdd: (task: Task, origin: HTMLButtonElement | null) => void;
-  onIndent: (task: Task, parent: Task) => Promise<boolean>;
-  onOutdent: (task: Task) => Promise<boolean>;
+  onIndent: (task: Task, parent: Task, title?: string) => Promise<boolean>;
+  onOutdent: (task: Task, title?: string) => Promise<boolean>;
   setTitle: (title: string) => void;
   dismissEmpty: () => void;
-  finishAdding: () => void;
+  finishAdding: (more?: boolean) => void;
   focusFallback: () => void;
   setSettling: (busy: boolean) => void;
 }) {
   const bindDrag = useComposerDrag();
-  const [collapsedSections, setCollapsedSections] = useState<string[]>([]);
+
+  const saveNext = useRef(false);
+  const submitting = useRef(false);
+  const addField = useRef<HTMLInputElement | null>(null);
   const [collapsedResults, setCollapsedResults] = useState<string[]>([]);
   useEffect(() => {
     if (!searching) setCollapsedResults([]);
@@ -83,6 +119,19 @@ export function Checklist({
   const canCreate = !store.bindings.allLists || calendarWritable(store, list.id);
   const root = useRef<HTMLDivElement>(null);
   const addForm = useRef<HTMLFormElement>(null);
+  const focusAfterExpand = useRef<{ field: HTMLInputElement; origin: Element | null } | null>(null);
+  const mountAddField = useCallback((field: HTMLInputElement | null) => {
+    addField.current = field;
+    // Expanding a collapsed parent can mount the new field while the save still disables it.
+    focusAfterExpand.current = field?.disabled
+      ? { field, origin: (field.getRootNode() as Document | ShadowRoot).activeElement }
+      : null;
+  }, []);
+  const pictures = usePastedImages(
+    addTarget.imageKey ??
+      JSON.stringify([list.id, addTarget.calendarId, addTarget.parentId, addTarget.sectionId]),
+    store.syncEnabled && store.inlineImagesEnabled === true,
+  );
   const wasAdding = useRef(adding);
   const [finishing, setFinishing] = useState<Task | null>(null);
   const [composing, setComposing] = useState(false);
@@ -138,7 +187,7 @@ export function Checklist({
       window.removeEventListener('settings-motion-change', cleanup);
       window.removeEventListener('keydown', cleanup, true);
     };
-  }, [adding, addTarget.column, addTarget.parentId, addTarget.calendarId]);
+  }, [adding, addTarget.column, addTarget.parentId, addTarget.calendarId, addTarget.sectionId]);
 
   const rows = tasks.filter(
     (task) => task.id === finishing?.id || (taskGroup(task) === 'done') === history,
@@ -168,6 +217,11 @@ export function Checklist({
       });
   }
   useLayoutEffect(() => {
+    const waiting = focusAfterExpand.current;
+    if (waiting && !waiting.field.disabled) {
+      focusAfterExpand.current = null;
+      if (mayRestoreFocus(waiting.origin)) waiting.field.focus();
+    }
     const previous = positions.current;
     positions.current = null;
     if (previous && !reducedMotion())
@@ -255,31 +309,70 @@ export function Checklist({
     setFinishing(null);
     setSettling(false);
   }
-  async function handleIndent(task: Task, parent: Task) {
+  async function handleIndent(task: Task, parent: Task, title?: string) {
     if (busy || locked.current) return;
     locked.current = true;
     setSettling(true);
     capture();
-    const ok = await onIndent(task, parent);
+    const ok = await onIndent(task, parent, title);
     if (!alive.current) return;
     locked.current = false;
     setSettling(false);
     if (ok) restoreTitleFocus.current = task.id;
+    return ok;
   }
-  async function handleOutdent(task: Task) {
+  async function handleOutdent(task: Task, title?: string) {
     if (busy || locked.current) return;
     locked.current = true;
     setSettling(true);
     capture();
-    const ok = await onOutdent(task);
+    const ok = await onOutdent(task, title);
     if (!alive.current) return;
     locked.current = false;
     setSettling(false);
     if (ok) restoreTitleFocus.current = task.id;
+    return ok;
   }
 
   function renderAddForm(target: AddTarget, isSubtask = false) {
-    const label = tr(isSubtask ? '添加子任务' : '添加待办');
+    const canSection =
+      sectionEditable && !target.parentId && !target.sectionId && !pictures.hasImages;
+    const creating = target.sectionRequest;
+    const label = tr(creating ? '新建分区' : isSubtask ? '添加子任务' : '添加待办');
+    function switchType(section: boolean) {
+      retarget({ sectionRequest: section ? catalogRequestId() : undefined });
+      addField.current?.focus();
+    }
+    function indent(out: boolean) {
+      if (creating || focusRoot || busy || writeBlocked || submitting.current || pictures.loading)
+        return false;
+      if (out && target.parentId) {
+        const sectionId = sections.find((s) => s.tasks.some((t) => t.id === target.parentId))?.id;
+        retarget({ parentId: null, sectionId });
+        return true;
+      }
+      if (out || isSubtask) return false;
+      const peers = target.sectionId
+        ? sections.find((s) => s.id === target.sectionId)?.tasks
+        : unsectioned;
+      const parent = peers?.filter((t) => !t.fields.parentId).at(-1);
+      if (
+        !parent ||
+        taskReadOnly(parent, store) ||
+        parent.fields.completed ||
+        parent.deleteRequested ||
+        parent.conflict ||
+        parent.remote?.recurring ||
+        parent.remoteMissing
+      )
+        return false;
+      retarget({
+        parentId: parent.id,
+        sectionId: undefined,
+        column: parent.fields.column === 'waiting' ? 'todo' : parent.fields.column,
+      });
+      return true;
+    }
     const hasText = !!title.trim();
     return (
       <form
@@ -287,19 +380,54 @@ export function Checklist({
         className={`task-list-add${isSubtask ? ' task-list-add-subtask' : ''}`}
         onSubmit={(event) => {
           event.preventDefault();
-          if (busy || writeBlocked || finishing || composing || !title.trim()) return;
-          void command({
-            op: 'create',
-            fields: {
-              ...emptyFields(),
-              title: title.trim(),
-              column: target.column === 'done' ? 'todo' : target.column,
-              parentId: target.parentId ?? null,
-              ...(target.calendarId ? { calendarId: target.calendarId } : {}),
-            },
-          }).then((result) => {
-            if (result) finishAdding();
-          });
+          if (busy || writeBlocked || finishing || composing || !title.trim() || submitting.current)
+            return;
+          const more = saveNext.current;
+          saveNext.current = false;
+          submitting.current = true;
+          if (creating) {
+            if (!canSection) {
+              submitting.current = false;
+              return;
+            }
+            void saveSection(creating, title.trim())
+              .then((ok) => {
+                if (!ok) addField.current?.focus();
+              })
+              .finally(() => {
+                submitting.current = false;
+              });
+            return;
+          }
+          void pictures
+            .submit((pastedImages) =>
+              command({
+                op: 'create',
+                ...(target.sectionId && { sectionId: target.sectionId }),
+                ...(pastedImages.length > 0 && { pastedImages }),
+                // A just-created parent may still be waiting for its Apple ID. The service
+                // checks actual support and both identities before linking the new child.
+                ...(isSubtask && store.syncEnabled && { nativeParent: true }),
+                fields: {
+                  ...emptyFields(),
+                  title: title.trim(),
+                  column: target.column === 'done' ? 'todo' : target.column,
+                  parentId: target.parentId ?? null,
+                  ...(target.calendarId ? { calendarId: target.calendarId } : {}),
+                },
+              }),
+            )
+            .then((result) => {
+              if (result) finishAdding(more);
+              if ((more || !result) && addField.current && mayRestoreFocus(addField.current)) {
+                if (addField.current.disabled)
+                  focusAfterExpand.current = { field: addField.current, origin: addField.current };
+                else addField.current.focus();
+              }
+            })
+            .finally(() => {
+              submitting.current = false;
+            });
         }}
       >
         {hasText ? (
@@ -308,7 +436,7 @@ export function Checklist({
             className="task-list-add-icon"
             aria-label={tr('保存待办')}
             title={tr('保存待办')}
-            disabled={busy || writeBlocked || !!finishing || composing}
+            disabled={busy || writeBlocked || !!finishing || composing || pictures.loading}
           >
             <Icon name="check" />
           </button>
@@ -316,21 +444,35 @@ export function Checklist({
           <span className="task-list-add-icon" aria-hidden="true" />
         )}
         <input
+          ref={mountAddField}
           autoFocus
           aria-label={label}
           placeholder={label}
-          maxLength={1000}
+          maxLength={creating ? 100 : 1000}
           value={title}
-          data-editing={!!title.trim() || composing}
+          data-editing={!!title.trim() || composing || pictures.hasImages}
           disabled={busy || !!finishing}
-          onChange={(event) => setTitle(event.target.value)}
+          readOnly={pictures.loading}
+          onPaste={creating ? undefined : pictures.paste}
+          onChange={(event) => {
+            if (canSection && !creating && event.target.value === '## ') {
+              retarget({ title: '', sectionRequest: catalogRequestId() });
+            } else setTitle(event.target.value);
+          }}
           onCompositionStart={() => setComposing(true)}
           onCompositionEnd={() => setComposing(false)}
           onBlur={(event) => {
             setComposing(false);
             if (
               !title.trim() &&
+              !pictures.hasImages &&
               !composing &&
+              !(
+                event.relatedTarget instanceof Element &&
+                event.relatedTarget.closest(
+                  '.task-list-action,.board-section-add,.board-catalog-add',
+                )
+              ) &&
               !event.currentTarget.form?.contains(event.relatedTarget)
             )
               dismissEmpty();
@@ -340,12 +482,50 @@ export function Checklist({
               if (event.key === 'Enter') event.preventDefault();
               return;
             }
+            if (
+              event.key === 'Tab' &&
+              !event.ctrlKey &&
+              !event.altKey &&
+              !event.metaKey &&
+              indent(event.shiftKey)
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              return;
+            }
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              event.stopPropagation();
+              if (submitting.current || pictures.loading || busy) return;
+              if (!title.trim()) {
+                if (!pictures.hasImages) finishAdding();
+                return;
+              }
+              saveNext.current = !(event.metaKey || event.ctrlKey);
+              event.currentTarget.form?.requestSubmit();
+              return;
+            }
             if (event.key === 'Escape') {
               event.stopPropagation();
+              if (submitting.current) return;
+              if (pictures.loading) return;
+              pictures.clear();
               finishAdding();
             }
           }}
         />
+        {canSection && (
+          <button
+            className="task-change-kind"
+            type="button"
+            disabled={busy || writeBlocked || title.length > 100}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => switchType(!creating)}
+          >
+            {tr(creating ? '转为待办' : '转为分区')}
+          </button>
+        )}
+        {pictures.tray}
       </form>
     );
   }
@@ -356,11 +536,15 @@ export function Checklist({
       level: 2 | 3;
       subtasks?: Task[];
       prevRoot?: Task;
+      above?: Task;
+      below?: Task;
       hasChildrenInStore?: boolean;
     },
   ) {
     const completing = !history && finishing?.id === task.id;
     const completed = history || completing;
+    const draggable = canDrag && !busy && !finishing && activeTask(task);
+    const selected = draggable ? taskSelection.ids?.has(task.id) : undefined;
     const calendarReadOnly = taskReadOnly(task, store);
     const readonly =
       calendarReadOnly ||
@@ -379,16 +563,42 @@ export function Checklist({
       options.level === 2 &&
       !task.fields.parentId &&
       addTarget.parentId === task.id;
-    const taskCollapsed = !searching && !addingChildHere && isTaskCollapsed(task.id);
-    const canBeParent = !history && options.level === 2 && !task.fields.parentId;
+    const resultKey = 'task:' + task.id;
+    const taskCollapsed =
+      !addingChildHere &&
+      (searching ? collapsedResults.includes(resultKey) : isTaskCollapsed(task.id));
+    const canAddChild =
+      !history &&
+      options.level === 2 &&
+      !task.fields.parentId &&
+      canCreate &&
+      !list.unavailable &&
+      !calendarReadOnly &&
+      !task.remoteMissing &&
+      !task.conflict &&
+      !task.remote?.recurring &&
+      !task.deleteRequested &&
+      !completed;
     const canIndent =
+      !searching &&
       !history &&
       !readonly &&
       options.level === 2 &&
       !task.fields.parentId &&
       !options.hasChildrenInStore &&
       !!options.prevRoot;
-    const canOutdent = !history && !readonly && !!task.fields.parentId;
+    const canOutdent = !searching && !history && !readonly && !!task.fields.parentId;
+    const images = imageIds(store, task);
+    const pendingSection = store.pendingSections?.[task.id];
+    const moves =
+      history || readonly || searching
+        ? []
+        : moveActions(store, task, options.above, options.below, command);
+    const localParent =
+      task.fields.parentId && list.tasks.find((t) => t.id === task.fields.parentId);
+    const nativeParent =
+      task.remote && nativeList(store, task)?.parents?.[task.remote.id.toLowerCase()];
+    const link = localParent && nativeParent === '' && parentCommand(store, task, localParent);
 
     return (
       <li
@@ -419,53 +629,79 @@ export function Checklist({
             disabled={readonly}
             onClick={(event) => void toggle(task, event.currentTarget.closest('li')!)}
           >
-            <span className="task-list-circle">{completed && <Icon name="check" />}</span>
+            <span className="task-list-circle" aria-hidden="true" />
           </button>
           <EditableTitle
             title={task.fields.title}
+            pasteImages={
+              !history &&
+              !readonly &&
+              !!images &&
+              nativeList(store, task)?.canAdd === true &&
+              !store.pendingImages?.[task.id]
+            }
             rename={
               !readonly && !history
-                ? (title) =>
+                ? (title, pastedImages) =>
                     command({
                       op: 'update',
+                      ...(pastedImages?.length && { pastedImages, expectedImages: images }),
                       id: task.id,
                       expectedTask: task,
                       fields: { ...task.fields, title },
                     })
                 : undefined
             }
-            actions={[
-              { label: tr('任务详情'), run: () => edit(task) },
-              ...(canBeParent && canCreate && !readonly
-                ? [
-                    {
-                      label: tr('添加子任务'),
-                      run: (origin: HTMLButtonElement) => onStartSubtaskAdd(task, origin),
-                    },
-                  ]
-                : []),
-            ]}
+            indent={
+              canIndent && options.prevRoot
+                ? (title) => handleIndent(task, options.prevRoot!, title)
+                : undefined
+            }
+            outdent={canOutdent ? (title) => handleOutdent(task, title) : undefined}
+            focus={() => edit(task)}
           >
-            {(bindings, start) => (
+            {(bindings) => (
               <button
                 {...bindings}
                 type="button"
                 className="task-list-title"
+                data-indent={canIndent ? options.prevRoot?.id : undefined}
+                data-outdent={canOutdent || undefined}
+                draggable={draggable && !readonly && !searching}
+                aria-pressed={selected}
                 {...dragTasks(
                   bindDrag,
-                  task.fields.title,
-                  () => [
-                    task,
-                    ...(options.level === 2
-                      ? list.tasks.filter((child) => child.fields.parentId === task.id)
-                      : []),
-                  ],
-                  canDrag && !busy && !finishing && activeTask(task),
+                  store,
+                  draggable,
+                  selected
+                    ? taskSelection.selectedLists
+                    : () => {
+                        const children =
+                          options.level === 2
+                            ? list.tasks.filter((child) => child.fields.parentId === task.id)
+                            : [];
+                        return [{ list, tasks: [task, ...children] }];
+                      },
                 )}
                 disabled={busy || !!finishing}
-                onClick={start ?? (() => edit(task))}
+                onMouseDown={(event) => {
+                  if (event.shiftKey && event.currentTarget.draggable) event.preventDefault();
+                }}
+                onClick={(event) => {
+                  if (taskSelection.select(event, task.id)) return;
+                  bindings.onClick?.(event);
+                }}
                 onKeyDown={(event) => {
                   bindings.onKeyDown?.(event);
+                  if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
+                    const move = moves.find(
+                      (m) => m.label === tr(event.key === 'ArrowUp' ? '上移待办' : '下移待办'),
+                    );
+                    if (move) {
+                      event.preventDefault();
+                      move.run();
+                    }
+                  }
                   if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || event.altKey) return;
                   if (event.shiftKey && canOutdent) {
                     event.preventDefault();
@@ -480,23 +716,56 @@ export function Checklist({
               </button>
             )}
           </EditableTitle>
+          {!history && !!images?.length && (
+            <span className="task-row-counts">
+              {!!images?.length && (
+                <button
+                  type="button"
+                  className="task-photo-indicator"
+                  aria-label={tr('图片附件') + ' ' + images.length}
+                  onClick={() => edit(task)}
+                >
+                  <Icon name="task-photo" />
+                </button>
+              )}
+            </span>
+          )}
           {!history && hasSubtasks && (
+            <TaskFold
+              title={task.fields.title}
+              collapsed={taskCollapsed}
+              disabled={busy || !!finishing}
+              toggle={() => {
+                if (searching)
+                  setCollapsedResults((ids) =>
+                    taskCollapsed ? ids.filter((id) => id !== resultKey) : [...ids, resultKey],
+                  );
+                else onToggleTaskCollapse(task.id);
+              }}
+            />
+          )}
+          {canAddChild && (
             <button
               type="button"
-              className="task-list-subtasks-toggle"
-              disabled={busy || !!finishing}
-              aria-expanded={!taskCollapsed}
-              aria-label={tr(taskCollapsed ? '展开子任务：{{value1}}' : '收起子任务：{{value1}}', {
-                value1: task.fields.title,
-              })}
-              title={tr(taskCollapsed ? '展开子任务' : '收起子任务')}
-              onClick={() => onToggleTaskCollapse(task.id)}
+              className="task-list-action task-list-subtask-add"
+              disabled={readonly}
+              title={tr('添加子任务')}
+              aria-label={tr('添加子任务：{{value1}}', { value1: task.fields.title })}
+              aria-expanded={addingChildHere}
+              onMouseDown={(event) => {
+                if (addingChildHere) event.preventDefault();
+              }}
+              onClick={(event) => onStartSubtaskAdd(task, event.currentTarget)}
             >
-              <Icon name={taskCollapsed ? 'chevron-right' : 'chevron-down'} />
-              <span>{subtasks.length}</span>
+              <Icon name="plus" />
             </button>
           )}
         </div>
+        {link && !history && !readonly && (
+          <button type="button" className="task-link-parent" onClick={() => void command(link)}>
+            {tr('同步本地父项到提醒事项')}
+          </button>
+        )}
         {(task.conflict || task.remoteMissing) && (
           <Recovery
             task={task}
@@ -505,12 +774,38 @@ export function Checklist({
             command={command}
           />
         )}
+        {pendingSection?.review && !history && (
+          <div className="task-paste-progress" role="status">
+            <span>{tr('待办已保存，分区待核对')}</span>
+            {(['retry', 'dismiss'] as const).map((action) => (
+              <button
+                key={action}
+                type="button"
+                disabled={busy || writeBlocked}
+                onClick={() =>
+                  void command({
+                    op: 'reviewSection',
+                    action,
+                    id: task.id,
+                    listId: pendingSection.listId,
+                    sectionId: pendingSection.sectionId,
+                  })
+                }
+              >
+                {tr(action === 'retry' ? '重试' : '保留当前位置')}
+              </button>
+            ))}
+          </div>
+        )}
+        <ImageProgress store={store} task={task} command={command} busy={busy || !!finishing} />
         {!history && ((hasSubtasks && !taskCollapsed) || addingChildHere) && (
           <ul
             className="task-list-subtasks"
             aria-label={tr('子任务：{{value1}}', { value1: task.fields.title })}
           >
-            {subtasks.map((sub) => renderTaskRow(sub, { level: 3 }))}
+            {subtasks.map((sub, i) =>
+              renderTaskRow(sub, { level: 3, above: subtasks[i - 1], below: subtasks[i + 1] }),
+            )}
             {addingChildHere && (
               <li className="task-list-add-item">{renderAddForm(addTarget, true)}</li>
             )}
@@ -548,11 +843,20 @@ export function Checklist({
     let previous: Task | undefined;
     return (
       <ul className="task-list-rows" aria-label={label}>
-        {rootTasks.map((task) => {
+        {rootTasks.map((task, i) => {
           const prevRoot = previous;
-          if (!task.fields.parentId && !taskReadOnly(task, store)) previous = task;
+          previous =
+            !task.fields.parentId &&
+            !taskReadOnly(task, store) &&
+            !task.remote?.recurring &&
+            !task.conflict &&
+            !task.remoteMissing
+              ? task
+              : undefined;
           return renderTaskRow(task, {
             level: 2,
+            above: rootTasks[i - 1],
+            below: rootTasks[i + 1],
             subtasks: childrenMap.get(task.id),
             prevRoot,
             hasChildrenInStore: activeParentIds.has(task.id),
@@ -563,40 +867,156 @@ export function Checklist({
   }
 
   const { sections, unsectioned } = listSections(list, store, rows);
+  if (focusRoot) {
+    const children = rows.filter((t) => t.fields.parentId === focusRoot.id);
+    const canAdd =
+      !history &&
+      !focusRoot.fields.completed &&
+      !focusRoot.fields.parentId &&
+      canCreate &&
+      !list.unavailable &&
+      !taskReadOnly(focusRoot, store) &&
+      !focusRoot.conflict &&
+      !focusRoot.remoteMissing &&
+      !focusRoot.remote?.recurring &&
+      !focusRoot.deleteRequested;
+    if (!canAdd && !children.length) return null;
+    return (
+      <div ref={root} className="task-branch-root">
+        <ul className="task-list-rows">
+          {children.map((sub, i) =>
+            renderTaskRow(sub, { level: 3, above: children[i - 1], below: children[i + 1] }),
+          )}
+        </ul>
+        {canAdd && adding && addTarget.parentId === focusRoot.id && renderAddForm(addTarget, true)}
+      </div>
+    );
+  }
   const fullSections = canDrag && searching ? listSections(list, store, list.tasks).sections : null;
   return (
     <div ref={root} data-busy={busy || !!finishing || undefined}>
-      {renderRows(unsectioned, list.title)}
-      {!history && adding && !addTarget.parentId && renderAddForm(addTarget)}
+      {!focusSection && renderRows(unsectioned, list.title)}
+      {!history &&
+        adding &&
+        !addTarget.parentId &&
+        !focusSection &&
+        !addTarget.sectionId &&
+        renderAddForm(addTarget)}
       {sections.map((section) => {
-        if (!section.tasks.length) return null;
-        const expanded = !(searching ? collapsedResults : collapsedSections).includes(section.id);
+        if (focusSection && focusSection !== section.id) return null;
+        const active = adding && addTarget.sectionId === section.id;
+        if (!section.tasks.length && !sectionEditable && !active && !focusSection) return null;
+        const expanded = searching
+          ? !collapsedResults.includes(section.id)
+          : !sectionFolded(section.id);
+        function toggleBranch() {
+          if (searching)
+            setCollapsedResults((ids) =>
+              expanded ? [...ids, section.id] : ids.filter((id) => id !== section.id),
+            );
+          else foldSection(section.id, expanded);
+        }
         return (
-          <section className="task-group" key={section.id} aria-label={section.title}>
-            <button
-              type="button"
-              className="task-group-toggle"
-              {...dragTasks(
-                bindDrag,
-                section.title,
-                fullSections?.find(({ id }) => id === section.id)?.tasks ?? section.tasks,
-                canDrag && section.tasks.some(activeTask),
+          <section
+            className="task-group"
+            data-section-id={section.id}
+            key={section.id}
+            aria-label={section.title}
+          >
+            <div className="task-branch-heading">
+              <button
+                type="button"
+                className="task-section-fold"
+                aria-expanded={expanded}
+                disabled={!section.tasks.length}
+                aria-label={tr(expanded ? '收起分区：{{title}}' : '展开分区：{{title}}', {
+                  title: section.title,
+                })}
+                onClick={toggleBranch}
+              >
+                <Icon name="task-section" />
+              </button>
+              <Trail items={sectionPath} current={section.title}>
+                <EditableTitle
+                  branch
+                  title={section.title}
+                  focus={
+                    focusSection
+                      ? undefined
+                      : history
+                        ? toggleBranch
+                        : () => enterSection(section.id)
+                  }
+                  rename={
+                    sectionEditable && !busy && !writeBlocked && !finishing
+                      ? (title) =>
+                          command({
+                            op: 'editHierarchy',
+                            action: 'renameSection',
+                            listId: list.id,
+                            sectionId: section.id,
+                            expectedTitle: section.title,
+                            title,
+                          })
+                      : undefined
+                  }
+                >
+                  {(bindings) => (
+                    <button
+                      type="button"
+                      {...bindings}
+                      className="task-group-toggle"
+                      aria-current={sectionPath ? 'page' : undefined}
+                      {...dragTasks(
+                        bindDrag,
+                        store,
+                        canDrag && section.tasks.some(activeTask),
+                        () => [
+                          {
+                            list,
+                            tasks:
+                              fullSections?.find(({ id }) => id === section.id)?.tasks ??
+                              section.tasks,
+                          },
+                        ],
+                      )}
+                      title={
+                        store.appleSectionsFresh === false
+                          ? tr('上次读取的分区归属')
+                          : bindings.title
+                      }
+                    >
+                      <span className="task-group-title">{section.title}</span>
+                    </button>
+                  )}
+                </EditableTitle>
+              </Trail>
+              {sectionEditable && (
+                <button
+                  type="button"
+                  className="board-section-add"
+                  disabled={busy || writeBlocked || !!finishing}
+                  aria-label={tr('添加待办：{{title}}', { title: section.title })}
+                  title={tr('添加待办：{{title}}', { title: section.title })}
+                  aria-expanded={active && expanded}
+                  onMouseDown={(event) => {
+                    if (active) event.preventDefault();
+                  }}
+                  onClick={(event) => {
+                    if (!expanded) foldSection(section.id, false);
+                    if (!active || expanded) toggleSectionAdd(section.id, event.currentTarget);
+                  }}
+                >
+                  <Icon name="plus" />
+                </button>
               )}
-              aria-expanded={expanded}
-              title={store.appleSectionsFresh === false ? tr('上次读取的分区归属') : undefined}
-              onClick={() =>
-                (searching ? setCollapsedResults : setCollapsedSections)((ids) =>
-                  expanded ? [...ids, section.id] : ids.filter((id) => id !== section.id),
-                )
-              }
-            >
-              <Icon
-                name={expanded ? 'chevron-down' : 'chevron-right'}
-                className="task-group-chevron"
-              />
-              <span className="task-group-title">{section.title}</span>
-            </button>
-            {expanded && renderRows(section.tasks, section.title)}
+            </div>
+            {expanded && (
+              <div className="task-section-children">
+                {renderRows(section.tasks, section.title)}
+                {active && renderAddForm(addTarget)}
+              </div>
+            )}
           </section>
         );
       })}

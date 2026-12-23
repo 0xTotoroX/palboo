@@ -1,6 +1,6 @@
 // [INPUT]: App、有效模型配置与私有配置/密钥文件。
-// [OUTPUT]: 持久批量归档开关与预览撤销、三种方向来源/库/位置/Jev 设置、只读内置目录及独立密钥保存、并发保存版本与有效生成版本；常用语独立开关/点击模式/仅名称显示，短名称选填，快捷指令编辑只接受列表和必填修订号；Codex模型目录复用宿主快切。
-// [POS]: 设置事务边界；共享连接和各功能请求分域取消；无关大纲开关与常用提示词修改不取消生成；maxInputChars=0 表示完整最近一问一答，旧正数上限保留。
+// [OUTPUT]: 修订保护、方向库及位置、独立常用语设置、Codex 模型选择及显式连接测试。
+// [POS]: 设置事务边界；共享连接及三项模型选择分域取消；旧限额字段仅用于兼容。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
 use crate::{model::Model, state::App};
@@ -31,22 +31,17 @@ pub struct Options {
     pub token_meter_enabled: bool,
     pub chat_archive_enabled: bool,
     pub git_history_enabled: bool,
-    pub task_progress_enabled: bool,
     pub grokbot_enabled: bool,
     pub grokbot_auto_sync: bool,
     pub generation_mode: String,
-    pub protocol: String,
-    pub api_key_env: String,
     pub max_items: usize,
     pub direction_source: crate::directions::DirectionSource,
     pub direction_library: Vec<crate::directions::Direction>,
     #[serde(default)]
     pub direction_catalog_version: u32,
     pub selected_directions: Vec<String>,
-    pub jev: crate::jev::Options,
     pub quick_prompts: Vec<QuickPrompt>,
     pub max_input_chars: usize,
-    pub max_output_tokens: usize,
     pub timeout_ms: u64,
 }
 
@@ -56,7 +51,7 @@ mod tests {
     use crate::config::{Config, Paths};
 
     #[tokio::test]
-    async fn feature_toggles_isolate_requests_and_shared_connection_invalidates_all() {
+    async fn feature_models_and_toggles_invalidate_only_their_own_requests() {
         use crate::model_requests::Scope;
         let temp = tempfile::tempdir().unwrap();
         let app = App::new(
@@ -84,7 +79,19 @@ mod tests {
         app.save_settings(serde_json::from_value(json!({"timeoutMs":121000})).unwrap())
             .await
             .unwrap();
+        assert!(terms.check().is_ok(), "legacy timeout has no runtime effect");
+        let step = app.model_requests.lease(Scope::Stepwise);
+        let prompt = app.model_requests.lease(Scope::Prompt);
+        let expansion = app.model_requests.lease(Scope::Expansion);
+        // Seed a legacy shared choice, then change only the terminology feature to follow.
+        app.model.write().await.terminology_selection = Some("legacy-fixed".into());
+        app.save_settings(serde_json::from_value(json!({"terminologyCodexModel":""})).unwrap())
+            .await
+            .unwrap();
+        assert!(step.check().is_ok());
+        assert!(prompt.check().is_ok());
         assert!(terms.check().is_err());
+        assert!(expansion.check().is_err());
     }
 
     #[tokio::test]
@@ -98,7 +105,6 @@ mod tests {
             ("sideChatHandoffEnabled", true),
             ("sideChatIndependentEnabled", true),
             ("gitHistoryEnabled", true),
-            ("taskProgressEnabled", false),
             ("tokenMeterEnabled", true),
             ("grokbotEnabled", false),
             ("grokbotAutoSync", true),
@@ -286,7 +292,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn complete_context_setting_persists_and_invalidates_generation() {
+    async fn legacy_context_setting_persists_without_invalidating_generation() {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::new(Some(dir.path().into())).unwrap();
         let old: Config = serde_json::from_str(r#"{"stepwise":{"maxInputChars":12000}}"#).unwrap();
@@ -299,7 +305,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(saved["maxInputChars"], 0);
-        assert_ne!(saved["generationRevision"], before["generationRevision"]);
+        assert_eq!(saved["generationRevision"], before["generationRevision"]);
         assert_eq!(paths.load().unwrap().stepwise.max_input_chars, 0);
         assert!(
             app.save_settings(serde_json::from_value(json!({"maxInputChars":100})).unwrap())
@@ -397,71 +403,87 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn preserves_keys_unrelated_fields_and_rejects_stale_updates() {
+    async fn legacy_custom_api_requires_explicit_codex_selection_and_leaves_keys_untouched() {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::new(Some(dir.path().into())).unwrap();
-        let mut config = Config {
-            provider: Some("api".into()),
-            model: Some("example-model".into()),
-            cdp_endpoint: Some("http://127.0.0.1:9229".into()),
-            ..Default::default()
-        };
-        config
-            .extra
-            .insert("futureOption".into(), json!({"keep":true}));
-        let app = App::new(paths.clone(), config, None, false);
-        let saved = app
+        let secret_file = paths.root.join("secrets.json");
+        let invalid_secrets = b"not even readable as JSON";
+        std::fs::write(&secret_file, invalid_secrets).unwrap();
+        std::fs::write(paths.config(), json!({
+            "provider":"api","model":"legacy","baseUrl":"http://localhost:9",
+            "cdpEndpoint":"http://127.0.0.1:9229","futureOption":{"keep":true},
+            "stepwise":{"directionSource":"smart","jev":{"consent":true},"selectedDirections":["gaps","advance"]}
+        }).to_string()).unwrap();
+        let app = App::new(paths.clone(), paths.load().unwrap(), None, false);
+        let initial = app.settings().await;
+        assert!(initial["codexModel"].is_null());
+        assert_eq!(initial["directionSource"], "auto");
+        assert_eq!(initial["selectedDirections"], json!(["gaps", "advance"]));
+        assert!(!initial["available"].as_bool().unwrap());
+        assert!(
+            app.test_settings(None, None)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("旧自定义 API")
+        );
+        for patch in [
+            json!({"apiKey":"test"}),
+            json!({"provider":"codex"}),
+            json!({"model":"legacy"}),
+            json!({"baseUrl":"http://localhost:9"}),
+            json!({"protocol":"auto"}),
+            json!({"clearJevApiKey":true}),
+            json!({"jev":{"consent":true}}),
+        ] {
+            assert!(serde_json::from_value::<Update>(patch).is_err());
+        }
+        let changed = app
             .save_settings(Update {
-                api_key: Some("fixture-secret".into()),
+                max_items: Some(2),
                 ..Default::default()
             })
             .await
             .unwrap();
-        assert_eq!(saved["storedApiKey"], true);
-        assert!(!saved.to_string().contains("fixture-secret"));
-        app.save_settings(Update {
-            api_key: Some(String::new()),
-            max_items: Some(2),
-            ..Default::default()
-        })
-        .await
-        .unwrap();
-        assert_eq!(paths.load_key().unwrap().as_deref(), Some("fixture-secret"));
-        assert_eq!(paths.load().unwrap().extra["futureOption"]["keep"], true);
-        assert_eq!(
-            paths.load().unwrap().cdp_endpoint.as_deref(),
-            Some("http://127.0.0.1:9229")
-        );
+        assert!(changed["codexModel"].is_null());
+        let before = std::fs::read(paths.config()).unwrap();
         assert!(
             app.save_settings(Update {
+                codex_model: Some("arbitrary".into()),
+                ..Default::default()
+            })
+            .await
+            .is_err()
+        );
+        assert_eq!(before, std::fs::read(paths.config()).unwrap());
+        assert!(
+            app.save_settings(Update {
+                codex_model: Some(String::new()),
                 expected_revision: Some(1),
-                model: Some("stale".into()),
                 ..Default::default()
             })
             .await
             .is_err()
         );
-        assert!(
-            app.save_settings(Update {
-                max_items: Some(99),
-                api_key: Some("must-not-save".into()),
+        let activated = app
+            .save_settings(Update {
+                codex_model: Some(String::new()),
                 ..Default::default()
             })
             .await
-            .is_err()
-        );
-        assert_eq!(paths.load_key().unwrap().as_deref(), Some("fixture-secret"));
-        assert_eq!(
-            paths.load().unwrap().model.as_deref(),
-            Some("example-model")
-        );
-        app.save_settings(Update {
-            clear_api_key: true,
-            ..Default::default()
-        })
-        .await
-        .unwrap();
-        assert!(paths.load_key().unwrap().is_none());
+            .unwrap();
+        assert_eq!(activated["codexModel"], "");
+        let saved = paths.load().unwrap();
+        assert_eq!(saved.next_codex_model.as_deref(), Some(""));
+        assert_eq!(saved.auxiliary_model(), None);
+        assert!(activated["promptCodexModel"].is_null());
+        assert!(activated["terminologyCodexModel"].is_null());
+        for scope in [crate::model_requests::Scope::Prompt, crate::model_requests::Scope::Terminology] {
+            assert!(app.test_feature_model(scope, None, None).await.unwrap_err().to_string().contains("旧自定义 API"));
+        }
+        assert_eq!(saved.extra["futureOption"]["keep"], true);
+        assert_eq!(saved.cdp_endpoint.as_deref(), Some("http://127.0.0.1:9229"));
+        assert_eq!(std::fs::read(secret_file).unwrap(), invalid_secrets);
     }
 }
 
@@ -479,18 +501,14 @@ impl Default for Options {
             token_meter_enabled: true,
             chat_archive_enabled: true,
             git_history_enabled: true,
-            task_progress_enabled: false,
             grokbot_enabled: false,
             grokbot_auto_sync: true,
             generation_mode: "manual".into(),
-            protocol: "responses".into(),
-            api_key_env: "PALBOO_API_KEY".into(),
             max_items: 3,
             direction_source: Default::default(),
             direction_library: crate::directions::defaults(),
             direction_catalog_version: crate::directions::CATALOG_VERSION,
             selected_directions: vec![],
-            jev: Default::default(),
             quick_prompts: ["继续", "执行"]
                 .into_iter()
                 .map(|text| QuickPrompt {
@@ -499,7 +517,6 @@ impl Default for Options {
                 })
                 .collect(),
             max_input_chars: 0,
-            max_output_tokens: 2000,
             timeout_ms: 120000,
         }
     }
@@ -510,6 +527,11 @@ impl Default for Options {
 pub struct Update {
     pub host_restart_policy: Option<crate::config::HostRestartPolicy>,
     pub expected_revision: Option<u64>,
+    // Old clients used codexModel for Stepwise; new clients send the feature keys.
+    pub codex_model: Option<String>,
+    pub next_codex_model: Option<String>,
+    pub prompt_codex_model: Option<String>,
+    pub terminology_codex_model: Option<String>,
     pub enabled: Option<bool>,
     pub quick_prompts_enabled: Option<bool>,
     pub quick_prompt_click_mode: Option<String>,
@@ -521,28 +543,15 @@ pub struct Update {
     pub token_meter_enabled: Option<bool>,
     pub chat_archive_enabled: Option<bool>,
     pub git_history_enabled: Option<bool>,
-    pub task_progress_enabled: Option<bool>,
     pub grokbot_enabled: Option<bool>,
     pub grokbot_auto_sync: Option<bool>,
     pub generation_mode: Option<String>,
-    pub provider: Option<String>,
-    pub model: Option<String>,
-    pub base_url: Option<String>,
-    pub protocol: Option<String>,
-    pub api_key: Option<String>,
-    pub clear_api_key: bool,
-    pub api_key_env: Option<String>,
     pub max_items: Option<usize>,
     pub direction_source: Option<crate::directions::DirectionSource>,
     pub direction_library: Option<Vec<crate::directions::Direction>>,
     pub selected_directions: Option<Vec<String>>,
-    pub jev: Option<crate::jev::Options>,
-    pub jev_consent: Option<bool>,
-    pub jev_api_key: Option<String>,
-    pub clear_jev_api_key: bool,
     pub quick_prompts: Option<Vec<QuickPrompt>>,
     pub max_input_chars: Option<usize>,
-    pub max_output_tokens: Option<usize>,
     pub timeout_ms: Option<u64>,
 }
 
@@ -563,16 +572,12 @@ impl App {
             "terminologyImportsPending": crate::terminology_import::pending(&self.paths.root).unwrap_or(false),
             "modelControlEnabled": self.model_control.lock().await.preferences.enabled,
             "webLibraryEnabled": self.web_library.enabled(),
-            "provider": model.provider, "model": model.name,
-            "baseUrl": model.base_url, "available": info.available, "reason": info.reason,
-            "apiKeyConfigured": model.has_key() || model.provider == "codex" && info.available,
-            "storedApiKey": self.paths.load_key().ok().flatten().is_some(),
-            "jevKeyConfigured": model.has_jev_key(),
-            "storedJevApiKey": self.paths.load_named_key("jevApiKey").ok().flatten().is_some(),
-            "baseUrlConfigured": model.provider == "codex" || !model.base_url.is_empty(),
+            "codexModel": model.selection, "available": info.available, "reason": info.reason,
+            "nextCodexModel": model.selection,
+            "promptCodexModel": model.prompt_selection,
+            "terminologyCodexModel": model.terminology_selection,
             "configurationRevision": self.settings_revision.load(std::sync::atomic::Ordering::SeqCst),
             "generationRevision": self.generation_revision.load(std::sync::atomic::Ordering::SeqCst),
-            "environmentOverrides": model.environment_overrides(),
         }).as_object().unwrap().clone());
         value
     }
@@ -618,12 +623,6 @@ impl App {
                     .filter(|v| *v != config.stepwise.grokbot_enabled),
             ),
             (
-                crate::features::TASK_PROGRESS,
-                patch
-                    .task_progress_enabled
-                    .filter(|v| *v != config.stepwise.task_progress_enabled),
-            ),
-            (
                 crate::features::GIT_HISTORY,
                 patch
                     .git_history_enabled
@@ -644,21 +643,24 @@ impl App {
         if let Some(value) = patch.host_restart_policy {
             next.host_restart_policy = value;
         }
-        if let Some(value) = patch.provider {
-            if !["codex", "api"].contains(&value.as_str()) {
-                bail!("不支持的模型来源");
+        let selections = [
+            (&mut next.next_codex_model, patch.next_codex_model.or(patch.codex_model)),
+            (&mut next.prompt_codex_model, patch.prompt_codex_model),
+            (&mut next.terminology_codex_model, patch.terminology_codex_model),
+        ];
+        let catalog = if selections.iter().any(|(_, value)| value.as_ref().is_some_and(|id| !id.is_empty())) {
+            self.codex_model_catalog(false).await?
+        } else {
+            vec![]
+        };
+        for (selection, value) in selections {
+            if let Some(value) = value {
+                anyhow::ensure!(
+                    value.is_empty() || catalog.contains(&value),
+                    "该模型不在当前 Codex 模型菜单中"
+                );
+                *selection = Some(value);
             }
-            next.provider = Some(value);
-        }
-        if let Some(value) = patch.model {
-            next.model = Some(value.trim().to_owned());
-        }
-        if let Some(value) = patch.base_url {
-            let value = value.trim();
-            if !value.is_empty() {
-                crate::model::api_base(value)?;
-            }
-            next.base_url = Some(value.trim_end_matches('/').to_owned());
         }
         let options = &mut next.stepwise;
         if let Some(value) = patch.enabled {
@@ -686,9 +688,6 @@ impl App {
         if let Some(value) = patch.grokbot_auto_sync {
             options.grokbot_auto_sync = value;
         }
-        if let Some(value) = patch.task_progress_enabled {
-            options.task_progress_enabled = value;
-        }
         if let Some(value) = patch.git_history_enabled {
             options.git_history_enabled = value;
         }
@@ -712,29 +711,6 @@ impl App {
                 bail!("生成模式无效");
             }
             options.generation_mode = value;
-        }
-        if let Some(value) = patch.protocol {
-            if ![
-                "responses",
-                "chat_completions",
-                "anthropic_messages",
-                "auto",
-            ]
-            .contains(&value.as_str())
-            {
-                bail!("API 协议无效");
-            }
-            options.protocol = value;
-        }
-        if let Some(value) = patch.api_key_env {
-            let value = value.trim();
-            if !value.is_empty()
-                && (!value.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-                    || value.starts_with(|c: char| c.is_ascii_digit()))
-            {
-                bail!("密钥环境变量名无效");
-            }
-            options.api_key_env = value.to_owned();
         }
         if let Some(mut value) = patch.quick_prompts {
             if value.len() > 8 {
@@ -764,12 +740,6 @@ impl App {
             }
             options.max_input_chars = value;
         }
-        if let Some(value) = patch.max_output_tokens {
-            if !(128..=16000).contains(&value) {
-                bail!("输出 token 上限应为 128–16000");
-            }
-            options.max_output_tokens = value;
-        }
         if let Some(value) = patch.timeout_ms {
             if !(1000..=300000).contains(&value) {
                 bail!("超时应为 1–300 秒");
@@ -785,68 +755,29 @@ impl App {
         if let Some(value) = patch.selected_directions {
             options.selected_directions = value;
         }
-        if let Some(value) = patch.jev {
-            options.jev = value;
-        }
-        if let Some(value) = patch.jev_consent {
-            options.jev.consent = value;
-        }
         crate::directions::validate(&mut options.direction_library, &options.selected_directions)?;
-        options.jev.validate()?;
-        let old_jev_key = self.paths.load_named_key("jevApiKey")?;
-        let jev_key = if patch.clear_jev_api_key {
-            None
-        } else {
-            patch
-                .jev_api_key
-                .filter(|key| !key.trim().is_empty())
-                .or(old_jev_key.clone())
-        };
-        if jev_key
-            .as_ref()
-            .is_some_and(|key| key.len() > 8192 || key.contains(['\r', '\n']))
-        {
-            bail!("Jev 密钥格式无效");
-        }
-        let old_key = self.paths.load_key()?;
-        let key = if patch.clear_api_key {
-            None
-        } else {
-            patch
-                .api_key
-                .filter(|key| !key.trim().is_empty())
-                .or(old_key.clone())
-        };
-        if key
-            .as_ref()
-            .is_some_and(|key| key.len() > 8192 || key.contains(['\r', '\n']))
-        {
-            bail!("API 密钥格式无效");
-        }
-        self.paths.save_keys(key.as_deref(), jev_key.as_deref())?;
-        if let Err(error) = self.paths.save(&next) {
-            self.paths
-                .save_keys(old_key.as_deref(), old_jev_key.as_deref())?;
-            return Err(error);
-        }
+        self.paths.save(&next)?;
         if config.stepwise.chat_archive_enabled != next.stepwise.chat_archive_enabled {
             self.chat_archive_access
                 .lock()
                 .unwrap()
                 .set_enabled(next.stepwise.chat_archive_enabled);
         }
-        let model = Model::load(&next).with_key(key).with_jev_key(jev_key);
+        let model = Model::load(&next);
         {
             let mut current = self.model.write().await;
             if !current.same_service_config(&model) {
                 self.model_requests
                     .invalidate(crate::model_requests::Scope::Shared);
             }
-            if current.options.prompt_enhancement_enabled
-                != model.options.prompt_enhancement_enabled
+            if current.prompt_selection != model.prompt_selection
+                || current.options.prompt_enhancement_enabled != model.options.prompt_enhancement_enabled
             {
                 self.model_requests
                     .invalidate(crate::model_requests::Scope::Prompt);
+            }
+            if current.terminology_selection != model.terminology_selection {
+                self.model_requests.invalidate(crate::model_requests::Scope::Terminology);
             }
             if !current.same_generation_config(&model) {
                 self.model_requests
@@ -882,13 +813,36 @@ impl App {
         Ok(settings)
     }
 
-    pub async fn test_settings(&self) -> Result<Value> {
-        let guard = self.model.read().await;
-        let model = guard.clone().with_lease(
-            self.model_requests
-                .lease(crate::model_requests::Scope::Shared),
+    pub async fn test_settings(
+        &self,
+        expected_revision: Option<u64>,
+        source: Option<&std::sync::Arc<crate::cdp::Client>>,
+    ) -> Result<Value> {
+        self.test_feature_model(crate::model_requests::Scope::Stepwise, expected_revision, source).await
+    }
+
+    pub async fn test_feature_model(
+        &self,
+        scope: crate::model_requests::Scope,
+        expected_revision: Option<u64>,
+        source: Option<&std::sync::Arc<crate::cdp::Client>>,
+    ) -> Result<Value> {
+        let transition = self.transition.lock().await;
+        anyhow::ensure!(
+            expected_revision.is_none_or(|expected| expected
+                == self
+                    .settings_revision
+                    .load(std::sync::atomic::Ordering::SeqCst)),
+            "设置已在其他窗口更新，请重新载入后再测试"
         );
+        let guard = self.model.read().await;
+        let model = guard.clone().for_scope(scope).with_lease(self.model_requests.lease(scope));
         drop(guard);
+        drop(transition);
+        let client = self.desktop_client().await;
+        let model = self
+            .until_shutdown(self.resolve_auxiliary_model(model, source.or(client.as_ref()), None))
+            .await?;
         let response = self.until_shutdown(model.complete_json(
             "Return the JSON object {\"ok\":true}.",
             "This is a connection test. Return only the requested JSON object.",
@@ -900,17 +854,6 @@ impl App {
     }
 
     pub async fn list_models(&self) -> Result<Value> {
-        let model = self.model.read().await.clone().with_lease(
-            self.model_requests
-                .lease(crate::model_requests::Scope::Shared),
-        );
-        let models = if model.provider == "codex" {
-            self.until_shutdown(model.run_request(self.codex_model_catalog()))
-                .await?
-        } else {
-            self.until_shutdown(model.run_request(model.list_models()))
-                .await?
-        };
-        Ok(json!({"models":models}))
+        Ok(json!({"models":self.until_shutdown(self.codex_model_catalog(true)).await?}))
     }
 }

@@ -287,8 +287,8 @@ export default {
   '下一步。\n让对话继续推进。': 'Next steps.\nKeep the conversation moving.',
   '根据最近一问一答，给出可以继续的下一步。选中建议，填入输入框，接着推进你的想法。':
     'Get useful next steps from your latest question and answer. Choose a suggestion, add it to the input, and keep developing your idea.',
-  '自动生成或手动刷新。方向可以自选、自动探索或智能挑选；内置方向可以编辑，也能添加自己的方向。填入或直接发送，由你选择。生成建议需配置模型服务。':
-    'Generate automatically or refresh manually. Pick directions yourself, explore freely, or use smart selection. Edit built-in directions or add your own. Choose whether to insert or send. Requires a configured model service.',
+  '自动生成或手动刷新。方向可以自选或自动探索；内置方向可以编辑，也能添加自己的方向。填入或直接发送，由你选择。建议由 Codex 模型生成。':
+    'Generate automatically or refresh manually. Pick directions yourself or explore freely. Edit built-in directions or add your own. Choose whether to insert or send. Suggestions use the selected Codex model.',
   '大纲。\n长回答也能快速定位。': 'Outline.\nFind your place in long answers.',
   '把回答里的标题变成目录。方案、步骤、检查清单，想回看哪一段，就直接跳到哪一段。':
     'Turn response headings into a table of contents. Jump straight to the plan, step, or checklist you want to revisit.',

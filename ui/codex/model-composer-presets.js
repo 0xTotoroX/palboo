@@ -82,7 +82,8 @@ function presetGlass(entries, signal) {
   const lenses = new Map();
   const size = new ResizeObserver((changes) => {
     for (const { target, contentRect } of changes) {
-      if (!contentRect.height || !entries.contains(target)) continue;
+      if (!(target instanceof HTMLElement) || !contentRect.height || !entries.contains(target))
+        continue;
       try {
         if (!lenses.has(target)) lenses.set(target, createSvgGlass(target));
         lenses.get(target).refresh('clear');
@@ -214,9 +215,11 @@ export function installComposerPresets({ isCurrent, request, themeRoot = null })
 
     const picker = pickerFor(session.trigger);
     presets.forEach((preset, index) => {
+      const button = entries.children[index];
+      if (!(button instanceof HTMLButtonElement)) return;
       const active = sameModelSelection(snapshot.current, preset.selection);
-      entries.children[index].disabled = !selectable(snapshot, picker, preset.selection);
-      entries.children[index].setAttribute('aria-pressed', String(active));
+      button.disabled = !selectable(snapshot, picker, preset.selection);
+      button.setAttribute('aria-pressed', String(active));
     });
     session.syncEnd();
     host.hidden = !presets.length;
@@ -328,7 +331,7 @@ export function installComposerPresets({ isCurrent, request, themeRoot = null })
     const before =
       now?.trigger?.matches('button[data-selected-reasoning-effort]') &&
       now.trigger.getClientRects().length &&
-      placement(now);
+      placement({ composer: now.composer, trigger: now.trigger, root: now.root });
     if (!before) {
       detach();
       return;

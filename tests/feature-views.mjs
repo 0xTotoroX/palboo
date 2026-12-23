@@ -321,8 +321,7 @@ try {
     'rgba(0, 0, 0, 0)',
   );
   await page.screenshot({ path: join(output, 'board-liquid.png') });
-  await board.getByText('隔离任务', { exact: true }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /详情/ }).click();
+  await board.getByText('隔离任务', { exact: true }).dblclick();
   await board
     .getByRole('dialog', { name: '任务详情' })
     .getByLabel('分组', { exact: true })
@@ -337,8 +336,7 @@ try {
     .waitFor({ state: 'detached' });
   await board.locator('[data-board-list="doing"]').getByText('隔离任务', { exact: true }).waitFor();
   assert.equal(task.fields.column, 'doing');
-  await board.getByText('隔离任务', { exact: true }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /详情/ }).click();
+  await board.getByText('隔离任务', { exact: true }).dblclick();
   await board
     .getByRole('dialog', { name: '任务详情' })
     .getByLabel('分组', { exact: true })

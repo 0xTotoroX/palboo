@@ -2,7 +2,7 @@ import { titles } from '../../shared/features';
 import { useLocale } from '../../shared/use-locale';
 import { tr } from '../../shared/i18n.js';
 /* [INPUT]: Task API, optional surface-supplied state and read recovery, header slot and polling policy.
- * [OUTPUT]: A group-selectable task list with original write targets, retained disclosure and drafts.
+ * [OUTPUT]: Board-scoped history, moves, context menu, editable breadcrumbs, per-branch and scoped bulk disclosure, scoped drafts and safe task operations.
  * [POS]: Task-only application entry; no Codex/model dependencies.
  * [PROTOCOL]: Keep board/AGENTS.md in sync. */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -22,22 +22,41 @@ import {
   type TaskState,
 } from './api';
 import { TaskDetails, type TaskDraft } from './details';
+import { parentCommand, imageIds } from './native-tasks';
+import { TaskPictures, useDetailPictures } from './detail-pictures';
 import { Checklist, type AddTarget } from './checklist';
 import { TaskSearch } from './search';
 import { EditableTitle } from './editable-title';
-import { GroupMenu } from './group-menu';
+import {
+  TaskFold,
+  Trail,
+  boardRoot,
+  useBranch,
+  useFolds,
+  catalogRequestId,
+  type Branch,
+  type OutlineView,
+  type Crumb,
+} from './outline';
+import { location, relocation, useBoardDrag } from './move';
+import { useBoardHistory } from './history';
+import { useBoardActions } from './actions';
+import { GroupPath } from './group-menu';
 import { TaskFeedback } from './notice';
 import { createPending, inflightSyncNotice, reviewSync, type TaskNotice } from './feedback';
 import { activeTask, dragTasks } from './chat-task';
+import { useTaskSelection } from './task-selection';
 import { useComposerDrag } from '../../shared/composer-drag';
 import {
   ListGroups,
   allGroups,
+  ungrouped,
   appleGroups,
   inGroup,
   boardLists,
   groupKeys,
   listGroup,
+  listSections,
   matchesList,
   matchesTask,
   type BoardList,
@@ -52,11 +71,12 @@ function sameTarget(a: AddDraft, b: AddDraft) {
     a.scope === b.scope &&
     a.column === b.column &&
     a.calendarId === b.calendarId &&
+    a.sectionId === b.sectionId &&
     (a.parentId ?? null) === (b.parentId ?? null)
   );
 }
 
-export type BoardView = {
+export type BoardView = OutlineView & {
   editor?: TaskDraft | null;
   search: string;
   searchOpen?: boolean;
@@ -68,6 +88,7 @@ export type BoardView = {
   savedAdds?: AddDraft[];
   appleGroup?: string;
   completed?: boolean;
+  revealedParents?: string[];
   collapsedGroups?: string[];
   collapsedLists?: string[];
   listScrollTop?: number;
@@ -103,13 +124,17 @@ export function Board({
     readError,
     notice: commandNotice,
     busy: taskBusy,
-    command,
+    command: send,
     review,
     reload,
   } = useTasks(poll, request, suppliedState, view?.pendingReview, true, {
     disconnected: !!connectionError,
     lastReadAt,
   });
+  const [warning, setWarning] = useState<TaskNotice | null>(null);
+  const warn = (text: string) => setWarning({ text, failed: true });
+  const edits = useBoardHistory(state, send, warn);
+  const { command } = edits;
   const readNotice: TaskNotice | null = readError ? { text: readError, failed: true } : null;
   const retryRead = connectionError && refreshSource ? refreshSource : reload;
   const [dismissedOccurrence, setDismissedOccurrence] = useState<number>();
@@ -131,8 +156,13 @@ export function Board({
   const returnSearchFocus = useRef(false);
 
   const addOrigin = useRef<HTMLButtonElement | null>(null);
-  const [collapsedGroups, setCollapsedGroups] = useState(view?.collapsedGroups ?? []);
-  const [collapsedLists, setCollapsedLists] = useState(view?.collapsedLists ?? []);
+  // 展开全部只临时显示原来收起的子任务，避免逐条写入任务服务。
+  const [revealedParents, setRevealedParents] = useState<string[]>(view?.revealedParents ?? []);
+  const groupFolds = useFolds('group', view?.collapsedGroups);
+  const listFolds = useFolds('list', view?.collapsedLists);
+  const sectionFolds = useFolds('section', view?.foldedSections);
+  const { keys: collapsedGroups } = groupFolds;
+  const { keys: collapsedLists } = listFolds;
   const [searchFold, setSearchFold] = useState({
     query: '',
     groups: [] as string[],
@@ -217,9 +247,10 @@ export function Board({
   const [draft, setDraft] = useState<TaskDraft | null>(
     view?.editor?.task?.id && view.editor.fields ? view.editor : null,
   );
+  const pictures = useDetailPictures();
   const removalFocus = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    if (draft || !removalFocus.current) return;
+    if (draft?.open || !removalFocus.current) return;
     const target = removalFocus.current;
     removalFocus.current = null;
     const searchInput = (headerActions ?? element.current)?.querySelector<HTMLInputElement>(
@@ -237,7 +268,12 @@ export function Board({
     const group = row?.closest('[data-board-list]');
     const toggles = Array.from(
       group?.querySelectorAll<HTMLButtonElement>('.task-list-row > .task-list-toggle') ?? [],
-    ).filter((button) => !row?.contains(button) && !button.disabled && !button.closest('[hidden]'));
+    ).filter(
+      (button) =>
+        !row?.contains(button) &&
+        !button.disabled &&
+        !button.closest('.board-list-content[hidden],.board-list-group-content[hidden]'),
+    );
     const next = toggles.find(
       (button) =>
         row && (row.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
@@ -245,7 +281,7 @@ export function Board({
     const target =
       next ??
       toggles.at(-1) ??
-      group?.querySelector<HTMLButtonElement>('.board-list-toggle') ??
+      group?.querySelector<HTMLButtonElement>('.board-list-name') ??
       group?.closest('[data-board-group]')?.querySelector<HTMLButtonElement>('[data-board-fold]');
     const result = await command(
       {
@@ -262,6 +298,7 @@ export function Board({
     }
   }
   function updateDraft(next: TaskDraft | null) {
+    if (!next) pictures.clear();
     if (view) view.editor = next;
     setDraft(next);
   }
@@ -277,8 +314,6 @@ export function Board({
   const lists = store ? boardLists(store, columns, tasks) : new Map<string, BoardList>();
   const query = searchOpen ? search.trim().toLowerCase() : '';
   const groups = apple ? appleGroups(lists, store?.appleCatalogAccounts) : [];
-  const defaultList = lists.get(apple ? (store?.bindings.calendarId ?? '') : defaultColumnId);
-  const project = groups.filter((group) => group.title === 'Project');
   const current = groups.find((group) => group.key === requestedGroup);
   const prior =
     requestedGroup && !current ? groups.filter((group) => group.legacyKey === requestedGroup) : [];
@@ -287,13 +322,59 @@ export function Board({
   useEffect(() => {
     if (migrated) setRequestedGroup(migrated);
   }, [migrated]);
-  const selection =
-    current?.key ??
-    migrated ??
-    project.find((group) => defaultList && inGroup(defaultList, group.key))?.key ??
-    project[0]?.key ??
-    allGroups;
+  const selection = current?.key ?? migrated ?? allGroups;
+  const { branch, go } = useBranch(view, scroll, selection);
   const visibleLists = Array.from(lists.values()).filter((list) => inGroup(list, selection));
+  const taskSelection = useTaskSelection(scroll, visibleLists);
+  const dragTree = useBoardDrag(
+    store,
+    !history &&
+      !searchOpen &&
+      !busy &&
+      !settling &&
+      !connectionError &&
+      !writeBlocked &&
+      (taskSelection.ids?.size ?? 0) <= 1,
+    command,
+    (id) => {
+      if (isTaskCollapsed(id)) void setCollapsed(id, false, true);
+    },
+  );
+  const actions = useBoardActions(
+    store,
+    busy || settling || !!connectionError || writeBlocked,
+    history,
+    !!query,
+    edits,
+    warn,
+    (task) => editTask(task),
+    changeLevel,
+    (id) => {
+      if (isTaskCollapsed(id)) void setCollapsed(id, false, true);
+    },
+  );
+  const scopedList = branch && visibleLists.find((list) => list.id === branch.listId);
+  const scopedSection = scopedList?.calendar?.sections?.find((sec) => sec.id === branch?.sectionId);
+  const focusList = !history && !searchOpen ? scopedList : undefined;
+  const focusSection = focusList ? scopedSection : undefined;
+  function chooseGroup(key: string) {
+    taskSelection.clear();
+    setListAdding(false);
+    go(undefined, key);
+    setRequestedGroup(key);
+    scroll.current?.focus({ preventScroll: true });
+  }
+  function navigate(to?: Branch) {
+    taskSelection.clear();
+    setListAdding(false);
+    setSearchOpen(false);
+    setSearch('');
+    go(to);
+    scroll.current?.focus({ preventScroll: true });
+  }
+  function back() {
+    navigate(focusList && focusSection ? { listId: focusList.id } : undefined);
+  }
 
   function draftTarget(d: AddDraft) {
     if (!store || (d.scope && d.scope !== scope)) return;
@@ -301,6 +382,8 @@ export function Board({
     const list = id !== undefined && lists.get(id);
     if (!list || !inGroup(list, selection)) return;
     if (apple ? !calendarWritable(store, list.id) : !!d.calendarId) return;
+    if (d.sectionId && !list.calendar?.sections?.some((section) => section.id === d.sectionId))
+      return;
     if (d.parentId) {
       const parent = list.tasks.find((t) => t.id === d.parentId);
       if (
@@ -324,7 +407,13 @@ export function Board({
     setAddDrafts((previous) => {
       const saved = previous.find((d) => sameTarget(d, target));
       const others = previous.filter((d) => d !== saved && d.title);
-      return [saved ?? target, ...others];
+      return [
+        saved ?? {
+          ...target,
+          imageKey: Array.from(crypto.getRandomValues(new Uint32Array(3))).join('-'),
+        },
+        ...others,
+      ];
     });
     setListAdding(true);
   }
@@ -332,8 +421,12 @@ export function Board({
     ? searchFold.query === query
       ? searchFold.groups
       : []
-    : collapsedGroups;
-  const foldedLists = query ? (searchFold.query === query ? searchFold.lists : []) : collapsedLists;
+    : visibleLists.map((list) => listGroup(list).key).filter(groupFolds.has);
+  const foldedLists = query
+    ? searchFold.query === query
+      ? searchFold.lists
+      : []
+    : visibleLists.map(listKey).filter(listFolds.has);
 
   function listKey(list: BoardList) {
     return JSON.stringify([scope, list.id]);
@@ -346,11 +439,11 @@ export function Board({
         const current = previous.query === query ? previous : { query, groups: [], lists: [] };
         return { ...current, [type]: toggle(current[type]) };
       });
-    } else if (type === 'groups') setCollapsedGroups(toggle);
-    else setCollapsedLists(toggle);
+    } else if (type === 'groups') groupFolds.set(key, !groupFolds.has(key));
+    else listFolds.set(key, !listFolds.has(key));
   }
-  function toggleAdd(list: BoardList, origin: HTMLButtonElement) {
-    const resume = draftList === list && !quickAdd?.parentId;
+  function toggleAdd(list: BoardList, origin: HTMLButtonElement, sectionId?: string) {
+    const resume = draftList === list && !quickAdd?.parentId && quickAdd?.sectionId === sectionId;
     if (adding && resume) {
       setListAdding(false);
       origin.focus({ preventScroll: true });
@@ -359,8 +452,8 @@ export function Board({
     addOrigin.current = origin;
     const key = listKey(list);
     const group = listGroup(list).key;
-    setCollapsedGroups((ids) => ids.filter((id) => id !== group));
-    setCollapsedLists((ids) => ids.filter((id) => id !== key));
+    groupFolds.set(group, false);
+    listFolds.set(key, false);
     if (resume) setListAdding(true);
     else
       openAdd({
@@ -368,6 +461,7 @@ export function Board({
         column: apple ? defaultColumnId : list.id,
         title: '',
         parentId: null,
+        sectionId,
         ...(apple ? { calendarId: list.id } : {}),
       });
   }
@@ -390,8 +484,10 @@ export function Board({
         appleGroup: requestedGroup,
         editor: draft,
         completed: history,
+        revealedParents,
         collapsedGroups,
         collapsedLists,
+        foldedSections: sectionFolds.keys,
       });
   }, [
     view,
@@ -404,8 +500,10 @@ export function Board({
     requestedGroup,
     draft,
     history,
+    revealedParents,
     collapsedGroups,
     collapsedLists,
+    sectionFolds.keys,
   ]);
   useEffect(() => {
     const resize = (e: Event) => {
@@ -437,11 +535,22 @@ export function Board({
   if (!state.store.boardEnabled)
     return <div className="loading">{tr('任务清单已停用，请在设置页开启。')}</div>;
   const selected = groups.find((group) => group.key === selection);
+  // 路径跟随列表的实际归属。从总览直接进入时，当前筛选范围仍是「全部」。
+  function ancestors(list?: BoardList): Crumb[] {
+    const crumbs: Crumb[] = [{ label: boardRoot, jump: () => chooseGroup(allGroups) }];
+    const key = list && !list.unavailable ? listGroup(list).key : selection;
+    const group = groups.find((g) => g.key === key);
+    if (group && group.key !== allGroups && !(group.key === ungrouped && groups.length === 2))
+      crumbs.push({ label: group.label, jump: () => chooseGroup(group.key) });
+    return crumbs;
+  }
+  const path = focusList ? ancestors(focusList) : [];
+  if (focusList && focusSection) path.push({ label: focusList.title, jump: back });
   function groupActions(group: typeof selected) {
     if (!group?.anchor || !group.id || history || busy || settling || writeBlocked) return {};
     const { anchor: listId, id: groupId, title: expectedTitle, key } = group;
     function createList() {
-      const requestId = crypto.randomUUID();
+      const requestId = catalogRequestId();
       return async (title: string) => {
         const result = await command<{ id: string }>(
           {
@@ -458,7 +567,7 @@ export function Board({
           setSearchOpen(false);
           setSearch('');
           setRequestedGroup(selection);
-          setCollapsedGroups((ids) => ids.filter((id) => id !== key));
+          groupFolds.set(key, false);
           if (result.id) {
             addOrigin.current = null;
             openAdd({
@@ -492,22 +601,74 @@ export function Board({
       rename: state?.groupEditable ? renameGroup : undefined,
     };
   }
+  const canManage = apple && store.syncEnabled && !!state.hierarchyEditable && !history;
+  async function createSection(list: BoardList, requestId: string, title: string) {
+    const result = await command<{ id: string }>(
+      {
+        op: 'editHierarchy',
+        action: 'createSection',
+        listId: list.id,
+        requestId,
+        title,
+      },
+      { at: 'list:' + listKey(list) },
+    );
+    if (result?.id) {
+      setAddDrafts((current) =>
+        current.filter((d) => !(d.calendarId === list.id && !d.parentId && !d.sectionId)),
+      );
+      setSearchOpen(false);
+      setSearch('');
+      listFolds.set(listKey(list), false);
+      groupFolds.set(listGroup(list).key, false);
+      addOrigin.current = null;
+      openAdd({
+        scope,
+        column: defaultColumnId,
+        calendarId: list.id,
+        sectionId: result.id.toLowerCase(),
+        title: '',
+      });
+    }
+    return result;
+  }
   const entries = visibleLists.flatMap((list) => {
+    if (focusList && focusList.id !== list.id) return [];
     const nameMatch = !!query && matchesList(list, query);
     const matching =
       query && !nameMatch ? list.tasks.filter((task) => matchesTask(task, query)) : list.tasks;
     const hasRows = matching.some((task) => (taskGroup(task) === 'done') === history);
     const addingHere = adding && draftList === list;
-    const keepEmpty = settlingList === listKey(list) || addingHere;
-    const showEmpty = !history && !list.unavailable && (nameMatch || (!apple && !query));
+    const keepEmpty = focusList === list || settlingList === listKey(list) || addingHere;
+    const canFill =
+      canManage &&
+      list.calendar?.writable &&
+      (!list.tasks.length || !!list.calendar.sections?.length);
+    const showEmpty =
+      !history && !list.unavailable && (nameMatch || ((!apple || canFill) && !query));
     if (!hasRows && !keepEmpty && !showEmpty) return [];
     return [{ list, matching, hasRows }];
   });
   const canDrag = !history && !locked && !connectionError && !busy && !settling;
+  const dragLists = (sources: BoardList[], group?: string) =>
+    dragTasks(
+      bindDrag,
+      store,
+      canDrag && sources.some((list) => list.tasks.some(activeTask)),
+      () => sources.map((list) => ({ list, tasks: list.tasks })),
+      group,
+    );
   const hasRows = entries.some((entry) => entry.hasRows);
   const editingTask = tasks.find((task) => task.id === draft?.task.id);
+  const pictureConflict =
+    pictures.dirty &&
+    (!editingTask ||
+      history ||
+      !!store.pendingImages?.[editingTask.id] ||
+      JSON.stringify(imageIds(store, editingTask)) !== JSON.stringify(pictures.original));
   const editingList =
-    editingTask && lists.get(taskCalendarId(editingTask) || store.bindings.calendarId);
+    editingTask &&
+    Array.from(lists.values()).find((list) => list.tasks.some((t) => t.id === editingTask.id));
   const editorInGroup = !apple || !editingList || inGroup(editingList, selection);
   const showEditor =
     draft &&
@@ -560,29 +721,236 @@ export function Board({
       </button>
     ) : null;
   const isTaskCollapsed = (id: string) =>
-    store.collapsedTasks?.includes(id) ?? !!localCollapsedTasks[id];
+    !revealedParents.includes(id) &&
+    (store.collapsedTasks?.includes(id) ?? !!localCollapsedTasks[id]);
   async function setCollapsed(id: string, collapsed: boolean, passive = false) {
     if (locked || !store) return;
+    if (revealedParents.includes(id)) {
+      setRevealedParents((previous) => previous.filter((key) => key !== id));
+      if ((store.collapsedTasks?.includes(id) ?? !!localCollapsedTasks[id]) === collapsed) return;
+    }
     if (store.collapsedTasks === undefined) {
       setLocalCollapsedTasks((previous) => ({ ...previous, [id]: collapsed }));
       return;
     }
     await command({ op: 'collapse', target: 'task', id, collapsed }, { at: `task:${id}`, passive });
   }
+  function toggleTaskFold(id: string) {
+    if (quickAdd?.parentId === id && listAdding) setListAdding(false);
+    void setCollapsed(id, !isTaskCollapsed(id));
+  }
   const editTask = (task: Task) => {
-    if (draft?.task.id === task.id) return updateDraft({ ...draft, open: true });
+    if (
+      draft?.task.id === task.id &&
+      (pictures.dirty || JSON.stringify(draft.fields) !== JSON.stringify(draft.task.fields))
+    )
+      return updateDraft({ ...draft, open: true });
     if (
       draft &&
-      JSON.stringify(draft.fields) !== JSON.stringify(draft.task.fields) &&
+      (pictures.dirty || JSON.stringify(draft.fields) !== JSON.stringify(draft.task.fields)) &&
       !confirm(tr('放弃之前未保存的任务修改？'))
     )
       return;
+    pictures.clear();
     updateDraft({
       task: structuredClone(task),
       fields: structuredClone(task.fields),
       open: true,
     });
   };
+  function addChild(list: BoardList, task: Task, origin: HTMLButtonElement | null) {
+    addOrigin.current = origin;
+    setSearchOpen(false);
+
+    if (listAdding && quickAdd?.parentId === task.id) {
+      setListAdding(false);
+      origin?.focus({ preventScroll: true });
+      return;
+    }
+    const col = apple ? (task.fields.column === 'waiting' ? 'todo' : task.fields.column) : list.id;
+    if (isTaskCollapsed(task.id)) void setCollapsed(task.id, false, true);
+    openAdd({
+      scope,
+      column: col,
+      title: '',
+      parentId: task.id,
+      ...(apple ? { calendarId: list.id } : {}),
+    });
+  }
+  async function changeLevel(task: Task, parent: Task | null, title?: string) {
+    if (!store) return false;
+    const label = title ?? task.fields.title;
+    const destination = {
+      ...location(store, task),
+      parentId: parent?.id ?? null,
+      column: parent?.fields.column ?? task.fields.column,
+    };
+    const native =
+      label === task.fields.title && (parent || !store.bindings.allLists)
+        ? parentCommand(store, task, parent)
+        : null;
+    const move = store.syncEnabled
+      ? (native ?? relocation(store, task, destination, label))
+      : {
+          op: 'update',
+          id: task.id,
+          expectedTask: task,
+          fields: {
+            ...task.fields,
+            title: label,
+            parentId: destination.parentId,
+            column: destination.column,
+          },
+        };
+    const result = await command({ ...move, revision: store.revision }, { at: 'task:' + task.id });
+    if (result && parent && isTaskCollapsed(parent.id)) await setCollapsed(parent.id, false, true);
+    return !!result;
+  }
+  function renderChecklist(list: BoardList, matching: Task[], focusRoot?: Task) {
+    if (!store) return null;
+    const key = listKey(list);
+    const listAdd = adding && draftList === list;
+    const sectionEditable = !!(canManage && list.calendar?.writable && !list.unavailable);
+    return (
+      <Checklist
+        list={list}
+        focusRoot={focusRoot}
+        sectionEditable={sectionEditable && !searchOpen}
+        saveSection={(id, title) => createSection(list, id, title)}
+        focusSection={focusSection?.id}
+        sectionPath={focusSection ? path : undefined}
+        enterSection={(sectionId) => {
+          sectionFolds.set(JSON.stringify([key, sectionId]), false);
+          navigate({ listId: list.id, sectionId });
+        }}
+        sectionFolded={(sectionId) => sectionFolds.has(JSON.stringify([key, sectionId]))}
+        foldSection={(sectionId, closed) =>
+          sectionFolds.set(JSON.stringify([key, sectionId]), closed)
+        }
+        retarget={(target) => {
+          setAddDrafts((current) => current.map((d) => (d === quickAdd ? { ...d, ...target } : d)));
+          if (target.parentId && isTaskCollapsed(target.parentId))
+            void setCollapsed(target.parentId, false, true);
+        }}
+        toggleSectionAdd={(sectionId, origin) => toggleAdd(list, origin, sectionId)}
+        taskSelection={taskSelection}
+        tasks={matching}
+        store={store}
+        history={history}
+        canDrag={canDrag}
+        busy={busy || (settling && settlingList !== key)}
+        inflight={store?.inflight?.taskId}
+        command={(data) =>
+          command(data, {
+            at: data.id ? `task:${data.id}` : `add:${key}`,
+          })
+        }
+        writeBlocked={writeBlocked}
+        edit={editTask}
+        title={quickAdd?.title ?? ''}
+        adding={listAdd && (focusRoot ? quickAdd?.parentId === focusRoot.id : !draft?.open)}
+        addTarget={{
+          column: quickAdd?.column || defaultColumnId,
+          sectionId: quickAdd?.sectionId,
+          parentId: quickAdd?.parentId ?? null,
+          calendarId: quickAdd?.calendarId,
+          imageKey: quickAdd?.imageKey,
+          sectionRequest: quickAdd?.sectionRequest,
+        }}
+        searching={!!query}
+        isTaskCollapsed={isTaskCollapsed}
+        onToggleTaskCollapse={toggleTaskFold}
+        onStartSubtaskAdd={(task, origin) => addChild(list, task, origin)}
+        onIndent={(task, parent, title) => changeLevel(task, parent, title)}
+        onOutdent={(task, title) => changeLevel(task, null, title)}
+        setTitle={(title) =>
+          setAddDrafts((current) => current.map((d) => (d === quickAdd ? { ...d, title } : d)))
+        }
+        dismissEmpty={() => setListAdding(false)}
+        finishAdding={(more = false) => {
+          if (more) {
+            setAddDrafts((current) =>
+              current.map((d) => (d === quickAdd ? { ...d, title: '' } : d)),
+            );
+            return;
+          }
+          setListAdding(false);
+          setAddDrafts((current) => current.filter((d) => d !== quickAdd));
+          (addOrigin.current?.isConnected ? addOrigin.current : searchButtonRef.current)?.focus({
+            preventScroll: true,
+          });
+        }}
+        focusFallback={() => {
+          const searchInput = (headerActions ?? element.current)?.querySelector<HTMLInputElement>(
+            '.board-search',
+          );
+          const add = element.current?.querySelector<HTMLButtonElement>(
+            `[data-board-list="${CSS.escape(list.id)}"] .board-list-add`,
+          );
+          (searchInput ?? (add?.disabled ? null : add) ?? searchButtonRef.current)?.focus({
+            preventScroll: true,
+          });
+        }}
+        setSettling={(active) =>
+          setSettlingList((previous) => (active ? key : previous === key ? null : previous))
+        }
+      />
+    );
+  }
+  function leaveTask() {
+    if (!draft || busy) return;
+    if (quickAdd?.parentId === draft.task.id) setListAdding(false);
+    removalFocus.current =
+      scroll.current?.querySelector<HTMLElement>(
+        `[data-list-task="${CSS.escape(draft.task.id)}"] > .task-list-row > .task-list-title`,
+      ) ?? scroll.current;
+    updateDraft({ ...draft, open: false });
+  }
+  const taskRoot =
+    editingTask && editingList && !history && !editingTask.fields.parentId
+      ? editingTask
+      : undefined;
+  const addingInTask = !!taskRoot && adding && quickAdd?.parentId === taskRoot.id;
+  const hasTaskChildren =
+    !!taskRoot &&
+    !!editingList?.tasks.some((t) => t.fields.parentId === taskRoot.id && taskGroup(t) !== 'done');
+  const hideTaskChildren = hasTaskChildren && !addingInTask && isTaskCollapsed(taskRoot.id);
+  const parent = editingTask?.fields.parentId
+    ? editingList?.tasks.find((t) => t.id === editingTask.fields.parentId)
+    : undefined;
+  const section =
+    editingList &&
+    editingTask &&
+    listSections(editingList, store, [editingTask]).sections.find((s) => s.tasks.length);
+  const taskPath: Crumb[] = ancestors(editingList).map(({ label, jump }) => ({
+    label,
+    jump: () => {
+      leaveTask();
+      setSearchOpen(false);
+      setSearch('');
+      setHistory(false);
+      jump();
+    },
+  }));
+  if (editingList && !editingList.unavailable) {
+    const listId = editingList.id;
+    taskPath.push({
+      label: editingList.title,
+      jump: () => {
+        leaveTask();
+        navigate({ listId });
+      },
+    });
+    if (section)
+      taskPath.push({
+        label: section.title,
+        jump: () => {
+          leaveTask();
+          navigate({ listId, sectionId: section.id });
+        },
+      });
+  }
+  if (parent) taskPath.push({ label: parent.fields.title, jump: () => editTask(parent) });
   const searchButton = (
     <button
       ref={searchButtonRef}
@@ -598,6 +966,53 @@ export function Board({
       <Icon name="search" />
     </button>
   );
+  const roots = entries
+    .filter(
+      ({ list, hasRows }) =>
+        !list.unavailable && (focusSection ? hasRows : hasRows || list.calendar?.sections?.length),
+    )
+    .map(({ list }) => list);
+  const groupRoots = !focusList && selection === allGroups;
+  const expandAll = roots.every((list) => {
+    const group = listGroup(list);
+    if (groupRoots && group.title) return groupFolds.has(group.key);
+    return focusSection
+      ? sectionFolds.has(JSON.stringify([listKey(list), focusSection.id]))
+      : listFolds.has(listKey(list));
+  });
+  function foldAll() {
+    if (!store) return;
+
+    setListAdding(false);
+    taskSelection.clear();
+    if (groupRoots)
+      groupFolds.set(roots.map((list) => listGroup(list).key).filter(Boolean), !expandAll);
+    if (!focusSection) listFolds.set(roots.map(listKey), !expandAll);
+    sectionFolds.set(
+      roots.flatMap((list) =>
+        (list.calendar?.sections ?? [])
+          .filter((section) => !focusSection || section.id === focusSection.id)
+          .map((section) => JSON.stringify([listKey(list), section.id])),
+      ),
+      !expandAll,
+    );
+    const parents = new Set<string>();
+    for (const list of roots) {
+      const rows = focusSection
+        ? (listSections(list, store, list.tasks).sections.find((s) => s.id === focusSection.id)
+            ?.tasks ?? [])
+        : list.tasks;
+      for (const row of rows) if (row.fields.parentId) parents.add(row.fields.parentId);
+    }
+    setRevealedParents((previous) => [
+      ...previous.filter((id) => !parents.has(id)),
+      ...(expandAll
+        ? Array.from(parents).filter(
+            (id) => store.collapsedTasks?.includes(id) ?? localCollapsedTasks[id],
+          )
+        : []),
+    ]);
+  }
   const tools = searchOpen ? (
     <TaskSearch
       value={search}
@@ -614,6 +1029,17 @@ export function Board({
   ) : (
     <>
       {searchButton}
+      {!history && roots.length > 0 && (
+        <button
+          type="button"
+          aria-label={tr(expandAll ? '全部展开' : '全部折叠')}
+          title={tr(expandAll ? '全部展开' : '全部折叠')}
+          disabled={busy || settling}
+          onClick={foldAll}
+        >
+          <Icon name={expandAll ? 'task-expand-all' : 'task-collapse-all'} />
+        </button>
+      )}
       <button
         ref={historyButton}
         type="button"
@@ -631,24 +1057,107 @@ export function Board({
       ref={element}
       className={`board-app ${embedded ? 'embedded' : ''}`}
       data-view-mode="list"
+      data-board-overview={
+        (apple && selection === allGroups && !focusList && !history) || undefined
+      }
       data-completed-view={history || undefined}
       data-intrinsic-width="content"
+      data-native-task-drop=""
+      {...dragTree}
+      {...actions.bindings}
+      onKeyDown={(event) => {
+        if (
+          event.key === 'Escape' &&
+          !event.defaultPrevented &&
+          !draft?.open &&
+          !searchOpen &&
+          (focusList || selection !== allGroups) &&
+          !taskSelection.ids
+        ) {
+          event.stopPropagation();
+          if (focusList) back();
+          else chooseGroup(allGroups);
+        }
+      }}
     >
+      {actions.menu}
+      {warning && <TaskFeedback notice={warning} onDismiss={() => setWarning(null)} />}
       {!embedded && (
         <header className="board-header">
           <h1>{tr(history ? '已完成' : '待办事项')}</h1>
         </header>
       )}
-      {showEditor && (
+      {showEditor && draft.open && (
         <TaskDetails
+          key={draft.task.id}
+          trail={<Trail items={taskPath} />}
+          addChild={
+            editingTask &&
+            editingList &&
+            !history &&
+            !editingTask.fields.parentId &&
+            !editingTask.fields.completed &&
+            !editingList.unavailable
+              ? (origin) => addChild(editingList, editingTask, origin)
+              : undefined
+          }
+          addingChild={addingInTask}
+          childToggle={
+            hasTaskChildren && (
+              <TaskFold
+                title={taskRoot.fields.title}
+                collapsed={hideTaskChildren}
+                disabled={busy || settling || writeBlocked}
+                toggle={() => toggleTaskFold(taskRoot.id)}
+              />
+            )
+          }
+          branch={
+            taskRoot &&
+            editingList &&
+            (addingInTask || hasTaskChildren) && (
+              <div
+                className="task-list task-focused-children"
+                hidden={hideTaskChildren}
+                data-children={hasTaskChildren || undefined}
+              >
+                {renderChecklist(editingList, editingList.tasks, taskRoot)}
+              </div>
+            )
+          }
+          pictures={
+            editingTask &&
+            (!history || pictures.dirty) && (
+              <TaskPictures
+                key={editingTask.id}
+                task={editingTask}
+                store={store}
+                request={request}
+                changes={pictures}
+                conflict={pictureConflict}
+                readonly={
+                  taskReadOnly(editingTask, store) ||
+                  !!editingTask.remote?.recurring ||
+                  editingTask.fields.completed
+                }
+                disabled={
+                  busy ||
+                  pictures.files.loading ||
+                  writeBlocked ||
+                  !!store.pendingImages?.[editingTask.id] ||
+                  inflight?.taskId === editingTask.id
+                }
+              />
+            )
+          }
           draft={draft}
           current={editingTask}
           calendarReadOnly={!!editingTask && taskReadOnly(editingTask, store)}
           columns={apple ? [] : columns}
-          busy={busy}
-          writeLocked={writeBlocked || inflight?.taskId === draft.task.id}
-          notice={detailNotice}
-          noticeAction={detailNotice && noticeAction}
+          busy={busy || pictures.files.loading}
+          writeLocked={writeBlocked || pictureConflict || inflight?.taskId === draft.task.id}
+          notice={detailNotice || notice}
+          noticeAction={noticeAction}
           noticeRequired={noticeRequired}
           dismissNotice={dismissNotice}
           change={(fields) => updateDraft({ ...draft, fields })}
@@ -658,66 +1167,57 @@ export function Board({
               ? () => void removeTask(draft.task, true)
               : undefined
           }
-          close={() => updateDraft({ ...draft, open: false })}
+          close={leaveTask}
           reload={() => {
             const task = state.store.tasks.find((t) => t.id === draft.task.id);
-            if (task && confirm(tr('丢弃未保存修改并载入最新任务？')))
+            if (task && confirm(tr('丢弃未保存修改并载入最新任务？'))) {
+              pictures.clear();
               updateDraft({
                 task: structuredClone(task),
                 fields: structuredClone(task.fields),
                 open: true,
               });
+            }
           }}
           save={() => {
-            void command(
-              {
-                op: 'update',
-                id: draft.task.id,
-                expectedTask: draft.task,
-                fields: { ...draft.fields, title: draft.fields.title.trim() },
-              },
-              { at: `detail:${draft.task.id}` },
-            ).then((result) => {
-              if (result) updateDraft(null);
-            });
+            void pictures
+              .submit((patch) =>
+                command(
+                  {
+                    op: 'update',
+                    id: draft.task.id,
+                    expectedTask: draft.task,
+                    ...patch,
+                    fields: { ...draft.fields, title: draft.fields.title.trim() },
+                  },
+                  { at: `detail:${draft.task.id}` },
+                ),
+              )
+              .then((result) => {
+                if (result) updateDraft(null);
+              });
           }}
         />
       )}
-      <main className="board-main" data-feedback-host>
+      <main className="board-main" data-feedback-host hidden={!!(draft?.open && showEditor)}>
         {!headerActions && (
           <div className="task-list-toolbar">
             <div className="board-tools">{tools}</div>
           </div>
         )}
-        {apple && (
-          <div>
-            <EditableTitle
-              key={selection}
-              title={selected?.title ?? ''}
-              {...groupActions(selected)}
-            >
-              {(bindings) => (
-                <GroupMenu
-                  bindings={bindings}
-                  groups={groups}
-                  drag={dragTasks(
-                    bindDrag,
-                    groups.find(({ key }) => key === selection)?.title || '',
-                    visibleLists.flatMap((list) => list.tasks),
-                    canDrag &&
-                      selection !== allGroups &&
-                      visibleLists.some((list) => list.tasks.some(activeTask)),
-                  )}
-                  value={selection}
-                  disabled={busy || settling}
-                  change={(key) => {
-                    setRequestedGroup(key);
-                    if (scroll.current) scroll.current.scrollTop = 0;
-                  }}
-                />
-              )}
-            </EditableTitle>
-          </div>
+        {!focusList && apple && selection !== allGroups && selected && (
+          <GroupPath
+            key={selection}
+            label={selected.label}
+            title={selected.title}
+            groupKey={selection}
+            back={() => chooseGroup(allGroups)}
+            drag={dragLists(visibleLists, selected.title)}
+            {...groupActions(selected)}
+          />
+        )}
+        {embedded && history && selection === allGroups && (
+          <div className="board-history-title">{tr('已完成')}</div>
         )}
         {notice && !(draft?.open && showEditor) && (
           <TaskFeedback notice={notice} required={noticeRequired} onDismiss={dismissNotice}>
@@ -726,8 +1226,42 @@ export function Board({
         )}
         <div
           className="task-list"
+          tabIndex={-1}
           ref={scroll}
-          onKeyDown={groupKeys}
+          onClick={(event) => {
+            if (
+              event.target !== event.currentTarget ||
+              query ||
+              history ||
+              adding ||
+              busy ||
+              settling ||
+              writeBlocked ||
+              searchOpen
+            )
+              return;
+            // Blank space only creates when the destination is unambiguous.
+            const target = focusList ?? (entries.length === 1 ? entries[0].list : undefined);
+            if (!target) return;
+            const region = event.currentTarget.querySelector<HTMLElement>(
+              `[data-board-list="${CSS.escape(target.id)}"]`,
+            );
+            region
+              ?.querySelector<HTMLButtonElement>(
+                focusSection ? '.board-section-add' : '.board-list-add',
+              )
+              ?.click();
+          }}
+          onDragEnd={taskSelection.clear}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && taskSelection.ids) {
+              taskSelection.clear();
+              event.stopPropagation();
+            } else if (event.key === 'Escape' && focusList) {
+              event.stopPropagation();
+              back();
+            } else groupKeys(event);
+          }}
           onScroll={(event) => {
             if (view) view.listScrollTop = event.currentTarget.scrollTop;
           }}
@@ -735,13 +1269,15 @@ export function Board({
           <span ref={firstRow} className="task-scroll-edge" aria-hidden="true" />
           <ListGroups
             entries={entries}
-            drag={(key, heading) => {
-              const tasks = visibleLists
-                .filter((list) => listGroup(list).key === key)
-                .flatMap((list) => list.tasks);
-              return dragTasks(bindDrag, heading, tasks, canDrag && tasks.some(activeTask));
-            }}
-            selection={selection}
+            drag={(key, heading) =>
+              dragLists(
+                visibleLists.filter((list) => listGroup(list).key === key),
+                heading,
+              )
+            }
+            selection={focusList ? listGroup(focusList).key : selection}
+            showDirectory={apple && !focusList && selection === allGroups && !history && !query}
+            focusGroup={chooseGroup}
             choices={groups}
             groupActions={groupActions}
             collapsed={foldedGroups}
@@ -751,9 +1287,28 @@ export function Board({
             }}
             render={({ list, matching }) => {
               const key = listKey(list);
-              const expanded = list.unavailable || !foldedLists.includes(key);
+              // A focused section bypasses its hidden ancestor. The visible root still folds.
+              const expanded = !!focusSection || list.unavailable || !foldedLists.includes(key);
+              const enterList =
+                history || busy || settling || focusList === list
+                  ? undefined
+                  : () => {
+                      listFolds.set(key, false);
+                      navigate({ listId: list.id });
+                    };
+              const hasChildren =
+                !!list.calendar?.sections?.some(
+                  (s) =>
+                    !history ||
+                    matching.some((t) => t.remote && store.appleSections?.[t.remote.id] === s.id),
+                ) || matching.some((t) => (taskGroup(t) === 'done') === history);
               const listAdd = adding && draftList === list;
-              const rootAdd = listAdd && !quickAdd?.parentId;
+              const rootAdd = listAdd && !quickAdd?.parentId && !quickAdd?.sectionId;
+
+              const showListActions =
+                !history &&
+                (!searchOpen || (apple && !!query && matchesList(list, query))) &&
+                (!apple || calendarWritable(store, list.id));
               const addLabel = tr('添加待办：{{title}}', { title: list.title });
               return (
                 <section
@@ -762,11 +1317,13 @@ export function Board({
                   data-board-list={list.id}
                   aria-label={list.unavailable ? undefined : list.title}
                 >
-                  {!list.unavailable && (
+                  {!list.unavailable && !focusSection && (
                     <div className="board-list-heading">
                       <button
                         type="button"
                         className="board-list-toggle"
+                        data-empty={!hasChildren || undefined}
+                        disabled={!hasChildren}
                         aria-label={tr(expanded ? '收起列表：{{title}}' : '展开列表：{{title}}', {
                           title: list.title,
                         })}
@@ -778,206 +1335,90 @@ export function Board({
                           toggleFold('lists', key);
                         }}
                       >
-                        <Icon
-                          name={expanded ? 'chevron-down' : 'chevron-right'}
-                          className="task-group-chevron"
-                        />
+                        <Icon name="task-list" />
                       </button>
-                      <EditableTitle
-                        title={list.title}
-                        rename={
-                          !history &&
-                          !busy &&
-                          !writeBlocked &&
-                          !settling &&
-                          (!apple || (state.hierarchyEditable && list.calendar?.writable))
-                            ? (title) =>
-                                command(
-                                  apple
-                                    ? {
-                                        op: 'editHierarchy',
-                                        action: 'renameList',
-                                        listId: list.id,
-                                        expectedTitle: list.title,
-                                        title,
-                                      }
-                                    : {
-                                        op: 'renameColumn',
-                                        id: list.id,
-                                        title,
-                                        revision: store.revision,
-                                      },
-                                  { at: `list:${key}` },
-                                )
-                            : undefined
-                        }
-                      >
-                        {(bindings, start) => (
-                          <button
-                            type="button"
-                            className="board-list-name"
-                            {...bindings}
-                            {...dragTasks(
-                              bindDrag,
-                              list.title,
-                              list.tasks,
-                              canDrag && list.tasks.some(activeTask),
-                            )}
-                            onClick={start}
-                            aria-disabled={!start}
-                          >
-                            {list.title}
-                          </button>
-                        )}
-                      </EditableTitle>
-                      {!history &&
-                        (!searchOpen || (apple && !!query && matchesList(list, query))) &&
-                        (!apple || calendarWritable(store, list.id)) && (
-                          <button
-                            type="button"
-                            className="task-list-action board-list-add"
-                            aria-label={addLabel}
-                            title={addLabel}
-                            aria-expanded={rootAdd}
-                            disabled={busy || settling}
-                            onMouseDown={(event) => {
-                              if (rootAdd) event.preventDefault();
-                            }}
-                            onClick={(event) => {
-                              if (searchOpen) {
-                                setSearchOpen(false);
-                                setSearch('');
-                                setSearchFold({ query: '', groups: [], lists: [] });
+                      <Trail items={focusList ? path : undefined} current={list.title}>
+                        <EditableTitle
+                          branch
+                          title={list.title}
+                          focus={enterList}
+                          rename={
+                            !history &&
+                            !busy &&
+                            !writeBlocked &&
+                            !settling &&
+                            (!apple || (state.hierarchyEditable && list.calendar?.writable))
+                              ? (title) =>
+                                  command(
+                                    apple
+                                      ? {
+                                          op: 'editHierarchy',
+                                          action: 'renameList',
+                                          listId: list.id,
+                                          expectedTitle: list.title,
+                                          title,
+                                        }
+                                      : {
+                                          op: 'renameColumn',
+                                          id: list.id,
+                                          title,
+                                          revision: store.revision,
+                                        },
+                                    { at: `list:${key}` },
+                                  )
+                              : undefined
+                          }
+                        >
+                          {(bindings, start) => (
+                            <button
+                              type="button"
+                              className="board-list-name"
+                              aria-current={focusList ? 'page' : undefined}
+                              {...bindings}
+                              title={
+                                focusList
+                                  ? [list.title, bindings.title].filter(Boolean).join('\n')
+                                  : bindings.title
                               }
-                              toggleAdd(list, event.currentTarget);
-                            }}
-                          >
-                            <Icon name="plus" />
-                          </button>
-                        )}
+                              {...dragLists([list])}
+                              aria-disabled={!enterList && !start}
+                            >
+                              {list.title}
+                            </button>
+                          )}
+                        </EditableTitle>
+                      </Trail>
+                      {showListActions && (
+                        <button
+                          type="button"
+                          className="task-list-action board-list-add"
+                          aria-label={addLabel}
+                          title={tr('新建待办')}
+                          aria-expanded={rootAdd}
+                          disabled={busy || settling || writeBlocked}
+                          onMouseDown={(event) => {
+                            if (rootAdd) event.preventDefault();
+                          }}
+                          onClick={(event) => {
+                            if (searchOpen) {
+                              setSearchOpen(false);
+                              setSearch('');
+                              setSearchFold({ query: '', groups: [], lists: [] });
+                            }
+                            toggleAdd(list, event.currentTarget);
+                          }}
+                        >
+                          <Icon name="plus" />
+                        </button>
+                      )}
                     </div>
                   )}
                   <div
+                    data-focused={focusList ? (focusSection ? 'section' : 'list') : undefined}
                     className={list.unavailable ? undefined : 'board-list-content'}
                     hidden={!expanded}
                   >
-                    <Checklist
-                      list={list}
-                      tasks={matching}
-                      store={store}
-                      history={history}
-                      canDrag={canDrag}
-                      busy={busy || (settling && settlingList !== key)}
-                      inflight={store.inflight?.taskId}
-                      command={(data) =>
-                        command(data, {
-                          at: data.id ? `task:${data.id}` : `add:${key}`,
-                        })
-                      }
-                      writeBlocked={writeBlocked}
-                      edit={editTask}
-                      title={quickAdd?.title ?? ''}
-                      adding={listAdd}
-                      addTarget={{
-                        column: quickAdd?.column || defaultColumnId,
-                        parentId: quickAdd?.parentId ?? null,
-                        calendarId: quickAdd?.calendarId,
-                      }}
-                      searching={!!query}
-                      isTaskCollapsed={isTaskCollapsed}
-                      onToggleTaskCollapse={(id) => void setCollapsed(id, !isTaskCollapsed(id))}
-                      onStartSubtaskAdd={(task, origin) => {
-                        addOrigin.current = origin;
-                        setSearchOpen(false);
-                        if (listAdding && quickAdd?.parentId === task.id) {
-                          setListAdding(false);
-                          origin?.focus({ preventScroll: true });
-                          return;
-                        }
-                        const col = apple
-                          ? task.fields.column === 'waiting'
-                            ? 'todo'
-                            : task.fields.column
-                          : list.id;
-                        if (isTaskCollapsed(task.id)) void setCollapsed(task.id, false, true);
-                        openAdd({
-                          scope,
-                          column: col,
-                          title: '',
-                          parentId: task.id,
-                          ...(apple ? { calendarId: list.id } : {}),
-                        });
-                      }}
-                      onIndent={async (task, parent) => {
-                        const wasCollapsed = isTaskCollapsed(parent.id);
-                        const result = await command(
-                          {
-                            op: 'update',
-                            id: task.id,
-                            expectedTask: task,
-                            fields: {
-                              ...task.fields,
-                              column: parent.fields.column,
-                              parentId: parent.id,
-                            },
-                          },
-                          { at: `task:${task.id}` },
-                        );
-                        if (result && wasCollapsed) await setCollapsed(parent.id, false, true);
-                        return !!result;
-                      }}
-                      onOutdent={async (task) => {
-                        const result = await command(
-                          {
-                            op: 'update',
-                            id: task.id,
-                            expectedTask: task,
-                            fields: {
-                              ...task.fields,
-                              parentId: null,
-                            },
-                          },
-                          { at: `task:${task.id}` },
-                        );
-                        return !!result;
-                      }}
-                      setTitle={(title) =>
-                        setAddDrafts((current) =>
-                          current.map((d) => (d === quickAdd ? { ...d, title } : d)),
-                        )
-                      }
-                      dismissEmpty={() => setListAdding(false)}
-                      finishAdding={() => {
-                        setListAdding(false);
-                        setAddDrafts((current) => current.filter((d) => d !== quickAdd));
-                        (addOrigin.current?.isConnected
-                          ? addOrigin.current
-                          : searchButtonRef.current
-                        )?.focus({
-                          preventScroll: true,
-                        });
-                      }}
-                      focusFallback={() => {
-                        const searchInput = (
-                          headerActions ?? element.current
-                        )?.querySelector<HTMLInputElement>('.board-search');
-                        const add = element.current?.querySelector<HTMLButtonElement>(
-                          `[data-board-list="${CSS.escape(list.id)}"] .board-list-add`,
-                        );
-                        (
-                          searchInput ??
-                          (add?.disabled ? null : add) ??
-                          searchButtonRef.current
-                        )?.focus({
-                          preventScroll: true,
-                        });
-                      }}
-                      setSettling={(active) =>
-                        setSettlingList((previous) =>
-                          active ? key : previous === key ? null : previous,
-                        )
-                      }
-                    />
+                    {renderChecklist(list, matching)}
                   </div>
                 </section>
               );
@@ -990,7 +1431,7 @@ export function Board({
           )}
           <span ref={lastRow} className="task-scroll-edge" aria-hidden="true" />
         </div>
-        {headerActions && createPortal(tools, headerActions)}
+        {headerActions && !(draft?.open && showEditor) && createPortal(tools, headerActions)}
       </main>
     </div>
   );

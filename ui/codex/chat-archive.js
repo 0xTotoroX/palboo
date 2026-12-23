@@ -1,11 +1,12 @@
 /*
- * [INPUT]: 本地及云端 Codex、普通 ChatGPT 及 Work 对话的分页和归档接口。
+ * [INPUT]: 当前桌面的主窗格、账号及四种聊天来源的原生分页和归档接口。
  * [OUTPUT]: 单来源或四个来源的数量、短时归档预览、按需返回的会话资料及实际结果统计。
  * [POS]: 当前桌面连接内的批量归档，不读聊天正文或直接操作宿主存储。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
 import { chatGptArchiveHost, isChatGptArchiveSource } from './chatgpt-archive.js';
 import { loadedRuntime, nativeScope } from './side-chat-native.js';
+import { MAIN_CONTENT, visibleSurface } from './page-context.js';
 import {
   archiveProjectGroup,
   archiveTimestamp,
@@ -29,17 +30,17 @@ async function connect(source) {
   const runtime = await loadedRuntime().catch(() => {
     throw unsupported();
   });
-  const scope = [
+  const main = [...document.querySelectorAll(MAIN_CONTENT)].filter(visibleSurface);
+  const legacy = [
     '[data-app-action-sidebar-thread-row]',
     'aside.app-shell-left-panel',
     '[data-app-shell-active-page="true"]',
-  ]
-    .map((selector) => document.querySelector(selector))
-    .reduce(
-      (found, element) =>
-        found ?? nativeScope(element, (value) => typeof value.query?.fetch === 'function'),
-      null,
-    );
+  ].map((selector) => document.querySelector(selector));
+  const scope = [...main, ...legacy].reduce(
+    (found, element) =>
+      found ?? nativeScope(element, (value) => typeof value.query?.fetch === 'function'),
+    null,
+  );
   const host = runtime.c.Dgwo?.exports;
   const accounts = runtime.c.SPnB?.exports;
   if (!scope || !accounts?.chatGptAuthenticatedAccountId$ || !accounts.chatGptAuthenticatedUserId$)
@@ -62,14 +63,18 @@ async function connect(source) {
   const appServerPins = runtime.c.ay73?.exports?.XF;
   const services = runtime.c.GaA7?.exports?.appServices;
   const readState = runtime.c.Wbxh?.exports?.Ts;
-  if (!host?.V || !runtimeStatus || !automations || !appServerPins) throw unsupported();
-  const manager = host.V(scope, cloud ? 'durable' : 'local');
+  if (!host?.V || !automations || !appServerPins) throw unsupported();
+  const hostId = cloud ? 'durable' : 'local';
+  const manager = host.V(scope, hostId);
   if (
     typeof manager?.sendRequest !== 'function' ||
     typeof manager.archiveConversation !== 'function'
   )
     throw unsupported();
   const identityKey = (id) => (cloud ? id.replace(/^(?:durable:)?local:|^durable:/, '') : id);
+  // New desktops report runtime status directly on thread/list and thread/read.
+  const statusFor = (thread) =>
+    (!cloud && runtimeStatus ? scope.get(runtimeStatus, thread.id) : null) ?? thread.status;
   return {
     identity,
     sameAccount,
@@ -128,10 +133,16 @@ async function connect(source) {
           throw missingProjects();
         projects.set(project.id, { label: project.name || project.id, roots: project.rootPaths });
       }
+      const routes = serverIds?.value ?? {};
+      let aliasKey = hostId;
+      if (Object.keys(routes).some((key) => key.startsWith(`${hostId}:`))) {
+        // Select by this host's actual Codex home, even if the app remembers other homes.
+        const home = await services.executionPaths?.readCodexHome?.(hostId);
+        if (typeof home !== 'string' || !home) throw missingProjects();
+        aliasKey = `${hostId}:${home}`;
+      }
       const aliases = new Map();
-      for (const [id, server] of Object.entries(
-        serverIds?.value?.[cloud ? 'durable' : 'local'] ?? {},
-      )) {
+      for (const [id, server] of Object.entries(routes[aliasKey] ?? {})) {
         if (!projects.has(id) || typeof server !== 'string') continue;
         if (aliases.has(server)) throw missingProjects();
         aliases.set(server, id);
@@ -179,11 +190,10 @@ async function connect(source) {
       );
     },
     active(thread) {
-      const status = cloud ? thread.status : scope.get(runtimeStatus, thread.id);
-      return status?.type === 'active' || thread.status?.type === 'active';
+      return statusFor(thread)?.type === 'active' || thread.status?.type === 'active';
     },
     idle(thread) {
-      const status = cloud ? thread.status : (scope.get(runtimeStatus, thread.id) ?? thread.status);
+      const status = statusFor(thread);
       return ['idle', 'notLoaded'].includes(status?.type) && !status?.activeFlags?.length;
     },
     archive: (id) =>

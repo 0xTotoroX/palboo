@@ -1,7 +1,7 @@
 import { tr } from '../shared/i18n.js';
 /*
  * [INPUT]: 版本化设置 API、连接状态与服务端修订。
- * [OUTPUT]: 生成/Jev 独立密钥及表单的失焦/选择自动保存与手动保存共用队列，功能与常用语显示开关及确认后的密钥/方向/提示词删除单独保存，保留在途编辑和失败草稿，并在请求期间固定反馈来源。
+ * [OUTPUT]: 设置草稿、串行保存、修订保护及在途编辑合并。功能开关与方向／提示词删除独立保存。
  * [POS]: 设置表单事务；不执行模型生成、宿主重启或窗口操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -10,9 +10,10 @@ import { ApiError, request, type EditableSettings, type Settings } from './api';
 import { feedbackTarget } from './settings-feedback';
 import { pulseSaveSuccess } from './settings-motion';
 
+const modelFields = ['nextCodexModel', 'promptCodexModel', 'terminologyCodexModel'] as const;
+
 type ControlPatch = {
   directionSource?: EditableSettings['directionSource'];
-  jevConsent?: boolean;
   enabled?: boolean;
   quickPromptsEnabled?: boolean;
   quickPromptLabelOnly?: boolean;
@@ -22,22 +23,15 @@ type ControlPatch = {
   sideChatIndependentEnabled?: boolean;
   chatArchiveEnabled?: boolean;
   gitHistoryEnabled?: boolean;
-  taskProgressEnabled?: boolean;
   grokbotEnabled?: boolean;
   grokbotAutoSync?: boolean;
   directionLibrary?: EditableSettings['directionLibrary'];
   selectedDirections?: string[];
   quickPrompts?: EditableSettings['quickPrompts'];
-  clearApiKey?: true;
-  clearJevApiKey?: true;
 };
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 type Draft = {
   form: EditableSettings | null;
-  apiKey: string;
-  clearKey: boolean;
-  jevApiKey: string;
-  clearJevKey: boolean;
 };
 export function useSettingsForm(
   live: boolean,
@@ -48,10 +42,6 @@ export function useSettingsForm(
   const [saved, setSaved] = useState<Settings | null>(null);
   const [draft, setDraft] = useState<Draft>({
     form: null,
-    apiKey: '',
-    clearKey: false,
-    jevApiKey: '',
-    clearJevKey: false,
   });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -70,11 +60,7 @@ export function useSettingsForm(
   notifyRef.current = notify;
   const changed = () =>
     !!current.current.form &&
-    (!equal(current.current.form, baseline.current && editable(baseline.current)) ||
-      !!current.current.apiKey ||
-      current.current.clearKey ||
-      !!current.current.jevApiKey ||
-      current.current.clearJevKey);
+    !equal(current.current.form, baseline.current && editable(baseline.current));
   function update(value: Draft) {
     current.current = value;
     setDraft(value);
@@ -99,10 +85,6 @@ export function useSettingsForm(
     setSaved(value);
     update({
       form: editable(value),
-      apiKey: '',
-      clearKey: false,
-      jevApiKey: '',
-      clearJevKey: false,
     });
     conflict.current = false;
     setRemoteChanged(false);
@@ -132,13 +114,7 @@ export function useSettingsForm(
     };
   }, [live, revision]);
   useEffect(() => () => clearTimeout(timer.current), []);
-  const dirty =
-    !!draft.form &&
-    (!equal(draft.form, saved && editable(saved)) ||
-      !!draft.apiKey ||
-      draft.clearKey ||
-      !!draft.jevApiKey ||
-      draft.clearJevKey);
+  const dirty = !!draft.form && !equal(draft.form, saved && editable(saved));
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -167,23 +143,20 @@ export function useSettingsForm(
           if (
             !submitted.form ||
             !baseline.current ||
-            (!control &&
-              equal(submitted.form, editable(baseline.current)) &&
-              !submitted.apiKey &&
-              !submitted.clearKey &&
-              !submitted.jevApiKey &&
-              !submitted.clearJevKey)
+            (!control && equal(submitted.form, editable(baseline.current)))
           )
             continue;
           setFeedbackAt(editedAt.current);
+          const patch = control || { ...submitted.form };
+          if (!control) {
+            const previous = editable(baseline.current);
+            for (const key of modelFields) {
+              if (equal(submitted.form[key], previous[key]))
+                delete (patch as Partial<EditableSettings>)[key];
+            }
+          }
           const value = await request<Settings>('settings', {
-            ...(control || {
-              ...submitted.form,
-              apiKey: submitted.apiKey,
-              clearApiKey: submitted.clearKey,
-              jevApiKey: submitted.jevApiKey,
-              clearJevApiKey: submitted.clearJevKey,
-            }),
+            ...patch,
             expectedRevision: baseline.current.configurationRevision,
           });
           baseline.current = value;
@@ -209,7 +182,6 @@ export function useSettingsForm(
               'sideChatIndependentEnabled',
               'chatArchiveEnabled',
               'gitHistoryEnabled',
-              'taskProgressEnabled',
               'grokbotEnabled',
               'grokbotAutoSync',
             ] as const) {
@@ -221,21 +193,12 @@ export function useSettingsForm(
               form.directionSource === control.directionSource
             )
               form.directionSource = value.directionSource;
-            if (control.jevConsent !== undefined && form.jev.consent === control.jevConsent)
-              form.jev = { ...form.jev, consent: value.jev.consent };
             for (const key of ['directionLibrary', 'selectedDirections', 'quickPrompts'] as const) {
               if (control[key] !== undefined && equal(form[key], submitted.form[key]))
                 Object.assign(form, { [key]: value[key] });
             }
           }
-          update({
-            form,
-            apiKey: !control && latest.apiKey === submitted.apiKey ? '' : latest.apiKey,
-            clearKey: !control && latest.clearKey === submitted.clearKey ? false : latest.clearKey,
-            jevApiKey: !control && latest.jevApiKey === submitted.jevApiKey ? '' : latest.jevApiKey,
-            clearJevKey:
-              !control && latest.clearJevKey === submitted.clearJevKey ? false : latest.clearJevKey,
-          });
+          update({ form });
           setSaveError(value.presentationError || '');
           notifyRef.current(value.presentationError || '', !!value.presentationError);
         }
@@ -303,15 +266,12 @@ export function useSettingsForm(
       key === 'sideChatIndependentEnabled' ||
       key === 'chatArchiveEnabled' ||
       key === 'gitHistoryEnabled' ||
-      key === 'taskProgressEnabled' ||
       key === 'grokbotEnabled' ||
       key === 'grokbotAutoSync'
         ? { [key]: value }
-        : key === 'directionSource' && value !== 'smart'
+        : key === 'directionSource'
           ? { directionSource: value as EditableSettings['directionSource'] }
-          : key === 'jev' && previous.jev.consent && !(value as EditableSettings['jev']).consent
-            ? { jevConsent: false }
-            : null;
+          : null;
     if (control) {
       void saveRef
         .current(current.current, control)
@@ -320,23 +280,9 @@ export function useSettingsForm(
     }
     if (
       typeof value === 'boolean' ||
-      ['provider', 'protocol', 'generationMode', 'hostRestartPolicy', 'directionSource'].includes(
-        key,
-      )
+      [...modelFields, 'generationMode', 'hostRestartPolicy'].includes(key)
     )
       schedule();
-  }
-  function setApiKey(value: string) {
-    locateEdit();
-    update({ ...current.current, apiKey: value });
-  }
-  function removeApiKey(expectedRevision: number, kind: 'api' | 'jev' = 'api') {
-    if (flight.current) return Promise.reject(new Error(tr('正在保存配置，请稍后重试。')));
-    if (baseline.current?.configurationRevision !== expectedRevision)
-      return Promise.reject(new Error(tr('设置已变化，请关闭后重新确认删除。')));
-    if (kind === 'jev' ? current.current.jevApiKey : current.current.apiKey)
-      return Promise.reject(new Error(tr('请先保存或取消新密钥，再删除已保存的密钥。')));
-    return save(current.current, kind === 'jev' ? { clearJevApiKey: true } : { clearApiKey: true });
   }
   function removeEntry(
     kind: 'direction' | 'prompt',
@@ -357,30 +303,10 @@ export function useSettingsForm(
         : { quickPrompts: form.quickPrompts.filter((_, index) => index !== id) },
     );
   }
-  function setClearKey(value: boolean, autoSave = true) {
-    locateEdit();
-    update({ ...current.current, clearKey: value });
-    if (autoSave) schedule();
-  }
-  function setJevApiKey(value: string) {
-    locateEdit();
-    update({ ...current.current, jevApiKey: value, clearJevKey: false });
-  }
-  function setClearJevKey(value: boolean, autoSave = true) {
-    locateEdit();
-    update({ ...current.current, clearJevKey: value });
-    if (autoSave) schedule();
-  }
   return {
-    jevApiKey: draft.jevApiKey,
-    clearJevKey: draft.clearJevKey,
-    setJevApiKey,
-    setClearJevKey,
     saved,
     form: draft.form,
     dirty,
-    apiKey: draft.apiKey,
-    clearKey: draft.clearKey,
     remoteChanged,
     saving,
     saveError,
@@ -390,10 +316,7 @@ export function useSettingsForm(
     change,
     save,
     schedule,
-    setApiKey,
-    removeApiKey,
     removeEntry,
-    setClearKey,
   };
 }
 

@@ -1,4 +1,4 @@
-/* [INPUT]: Task command receipts and task projections. [OUTPUT]: User-facing task feedback. Includes local read recovery.
+/* [INPUT]: Task command receipts and task projections. [OUTPUT]: Separate native operation and base editing feedback. Includes local read recovery.
  * [POS]: Board and Reminders settings presentation. See board/AGENTS.md. */
 import { tr } from '../../shared/i18n.js';
 import type { TaskState } from './api';
@@ -44,6 +44,8 @@ const catalogChanged = [
   '列表不可写或已移出同步范围',
 ];
 const knownTaskErrors: Record<string, string> = {
+  '原分区已移走、已删除或不可写': '原分区已移走、已删除或不可写',
+  分区编辑暂不可用: '分区编辑暂不可用',
   请先选择新建任务的默认列表: '请先选择提醒事项列表。',
   请先核对此前未确认的同步操作: reviewSync,
   请先核对此前未完成的同步操作: reviewSync,
@@ -119,6 +121,17 @@ export function taskCommandFailure(
 ): TaskNotice {
   const message = rawMessage(error);
   const failed = true;
+  if (message === '待办已变化，无法安全撤销或重做。') return { text: message, failed };
+  if (data.op === 'reviewImages' || data.pastedImages || data.removedImages)
+    return { text: '未能确认保存，请保留草稿并核对待办。', failed };
+  if (data.op === 'relocate') return { text: '移动未确认，请刷新核对原列表和目标列表。', failed };
+  if (
+    typeof message === 'string' &&
+    (message === '子任务暂不可修改，请先核对' || message === '父任务暂不可修改，请先核对')
+  )
+    return { text: message, failed };
+  if (data.op === 'nativeTasks')
+    return { text: '图片或层级操作未确认，请刷新核对后重试。', failed };
   if (typeof message === 'string') {
     if (Object.hasOwn(knownTaskErrors, message)) {
       const text = knownTaskErrors[message];

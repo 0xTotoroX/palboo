@@ -3,6 +3,9 @@ import { tr } from '../shared/i18n.js';
 import { featureIcons } from '../shared/features';
 import type { FeaturePage } from '../shared/feature-order';
 
+export type SettingsFeaturePage =
+  Exclude<FeaturePage, 'bots'> | 'codex-update-plan' | 'cross-agent-memory';
+
 const sideChatSwitches = [
   {
     field: 'sideChatHandoffEnabled',
@@ -40,7 +43,7 @@ export const settingsFeatureGroups = [
     get title() {
       return tr('任务与协作');
     },
-    pages: ['board', 'task-progress', 'agent-delegation'],
+    pages: ['board', 'agent-delegation', 'codex-update-plan', 'cross-agent-memory'],
   },
   {
     get title() {
@@ -50,7 +53,7 @@ export const settingsFeatureGroups = [
   },
 ] satisfies {
   readonly title: string;
-  pages: Exclude<FeaturePage, 'bots'>[];
+  pages: SettingsFeaturePage[];
   switches?: typeof sideChatSwitches;
 }[];
 
@@ -68,8 +71,9 @@ export const overviewIcons = {
   terminology: featureIcons.terms,
   sites: featureIcons.sites,
   board: featureIcons.board,
-  'task-progress': featureIcons['task-progress'],
   'agent-delegation': featureIcons.bots,
+  'codex-update-plan': 'feature-progress',
+  'cross-agent-memory': 'chats',
   'chat-archive': 'history',
   'git-history': featureIcons['git-history'],
-} satisfies Record<Exclude<FeaturePage, 'bots'>, string>;
+} satisfies Record<SettingsFeaturePage, string>;

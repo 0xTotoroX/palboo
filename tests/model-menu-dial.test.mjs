@@ -2421,3 +2421,50 @@ test('twelve native efforts scroll in a window of eight with persistent pinned l
   assert.equal(await dial.locator('.level').last().locator('svg').count(), 1);
   assert.deepEqual(await p.evaluate(() => calls), []);
 });
+
+test('auxiliary model follows the identified Codex chat and rejects ordinary ChatGPT', async (t) => {
+  const p = await browser.newPage();
+  t.after(() => p.close());
+  await p.route('http://dial.model-host.test/**', (route) =>
+    route.fulfill({ body: '<!doctype html><body></body>' }),
+  );
+  await p.goto('http://dial.model-host.test/c/chat-a');
+  await p.evaluate(installModelControlFixture, { records, options: { two: true, bridge: true } });
+  await p.addScriptTag({ content: readFileSync('ui/codex/model.js', 'utf8') });
+  const result = await p.evaluate(async () => {
+    const control = window.__palbooModelControl;
+    const panes = [...document.querySelectorAll('form[data-codex-composer-root]')];
+    const [left, right] = panes.map((pane) => pane.querySelector('button'));
+    const first = await control.currentCodexModel('chat-a');
+    left.textContent = 'Beta medium';
+    assertFixture(right, 'Alpha low');
+    const switched = await control.currentCodexModel('chat-a');
+    const other = await control.currentCodexModel('chat-b');
+    const unknown = await control.currentCodexModel('absent');
+    left.setAttribute('aria-label', 'Select ChatGPT model');
+    const ordinary = await control.currentCodexModel('chat-a');
+    const catalog = await control.codexCatalog(false);
+    return {
+      first,
+      switched,
+      other,
+      unknown,
+      ordinary,
+      models: catalog.models.map((model) => model.id),
+      opens: host.triggerEvents,
+    };
+
+    function assertFixture(node, expected) {
+      if (node.textContent !== expected) throw Error('Unexpected second chat model');
+    }
+  });
+  assert.deepEqual(result, {
+    first: 'alpha',
+    switched: 'beta',
+    other: 'alpha',
+    unknown: null,
+    ordinary: null,
+    models: ['alpha', 'beta'],
+    opens: 0,
+  });
+});

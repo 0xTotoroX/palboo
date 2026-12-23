@@ -520,7 +520,7 @@ function readPanelState() {
     outlineError: outlineState.outlineError,
     bridgeStatus: stepwiseState.bridgeStatus,
     bridgeError: stepwiseState.bridgeError,
-    scanBusy: chatBusy(),
+    scanBusy: contextState.scanBusy || chatBusy(),
     scanStatus: contextState.scanStatus,
     ...appearance,
     accentColor: getComputedStyle(shellState.root).getPropertyValue('--csw-accent').trim(),
@@ -532,7 +532,10 @@ function readPanelState() {
 
 /** @param {import("../../shared/contracts").PanelCommand | {kind:"main-return-prepared" | "main-presented", revision:string}} command */
 function panelCommand(command) {
-  if (command?.kind === 'main-return-prepared' || command?.kind === 'main-presented') {
+  if (!command) return { ok: false, message: tr('不支持的浮窗操作。') };
+  if ('revision' in command) {
+    if (command.kind !== 'main-return-prepared' && command.kind !== 'main-presented')
+      return { ok: false, message: tr('不支持的浮窗操作。') };
     if (IS_POPOUT || !isCurrentRuntime()) return { ok: false };
     syncFeatureRevision(command.revision, true);
     return { ok: true };

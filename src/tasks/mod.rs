@@ -1,18 +1,19 @@
 // [INPUT]: Authenticated board commands, local store and EventKit DTO transport.
-// [OUTPUT]: Independent progress service, legacy migration, ordinary task edits and reminder sync.
+// [OUTPUT]: Task edits, subtree completion, verified relocation, scoped catalog names, staged images, reminder sync and native capabilities.
 // [POS]: Local task service; no dependency on Codex sessions or model control.
 // [PROTOCOL]: Keep tasks/AGENTS.md in sync when changing the contract.
 mod apple_lists;
 mod catalog;
 mod cleanup;
-pub(crate) mod goal;
 mod hierarchy;
 pub mod model;
-pub mod progress;
-pub(crate) mod progress_migration;
-pub(crate) mod progress_store;
+pub(crate) mod native;
+mod pasted_images;
+mod relocate;
+mod sections;
 #[cfg(test)]
 mod tests;
+mod tree;
 pub mod window;
 use crate::config::{Paths, write_private};
 use anyhow::{Context, Result, bail, ensure};
@@ -35,7 +36,6 @@ pub struct Service {
     pub inner: Mutex<Inner>,
     paths: Paths,
     desired: AtomicBool,
-    pub progress: Arc<progress_store::Service>,
     wake: Notify,
 }
 pub struct Inner {
@@ -43,6 +43,9 @@ pub struct Inner {
     error: Option<String>,
     pub status: String,
     checked_delete: bool,
+    native_available: bool,
+    native_epoch: u64,
+    native_lists: Value,
     catalog_generation: u64,
     hierarchy_editable: bool,
     group_editable: bool,
@@ -108,11 +111,17 @@ fn validate_and_sync_parent(
 }
 impl Inner {
     fn state(&self) -> Value {
-        json!({"store":self.store,"status":self.status,"error":self.error,
+        let mut result = json!({"store":self.store,"status":self.status,"error":self.error,
             "hierarchyEditable":self.store.sync_enabled && self.hierarchy_editable,
             "groupEditable":self.store.sync_enabled && self.store.bindings.all_lists && self.group_editable,
             "groupManagement":self.store.sync_enabled && self.store.bindings.all_lists && self.group_management,
-            "checkedDelete":self.store.sync_enabled && self.checked_delete})
+            "checkedDelete":self.store.sync_enabled && self.checked_delete});
+        if self.store.sync_enabled && self.native_available && self.native_lists.is_object() {
+            result["store"]["nativeLists"] = self.native_lists.clone();
+        }
+        result["store"]["inlineImagesEnabled"] =
+            json!(self.store.sync_enabled && self.native_available);
+        result
     }
 
     fn window_open(&mut self) -> bool {
@@ -123,31 +132,16 @@ impl Inner {
 }
 impl Service {
     pub fn load(paths: &Paths) -> Arc<Self> {
-        let mut migration_error = None;
         let loaded = match std::fs::read(paths.root.join("tasks.json")) {
-            Ok(bytes) => serde_json::from_slice::<progress_migration::Legacy>(&bytes)
+            Ok(bytes) => serde_json::from_slice::<Store>(&bytes)
                 .context("任务文件损坏，已停止写入以保留原数据")
-                .and_then(|mut file| {
-                    ensure!([1, 2].contains(&file.store.schema), "任务数据版本不受支持");
-                    if file.store.schema == 1 {
+                .and_then(|mut s| {
+                    ensure!([1, 2].contains(&s.schema), "任务数据版本不受支持");
+                    if s.schema == 1 {
                         let backup = paths.root.join("tasks-v1.json");
                         if !backup.exists() {
-                            let mut recovery: Value = serde_json::from_slice(&bytes)?;
-                            // Keep exact v1 bytes unless they include closed progress records.
-                            if progress_migration::strip_legacy_history(&mut recovery)? {
-                                write_private(&backup, &serde_json::to_vec_pretty(&recovery)?)?;
-                            } else {
-                                write_private(&backup, &bytes)?;
-                            }
+                            write_private(&backup, &bytes)?;
                         }
-                    }
-                    let split = file.needs_migration();
-                    if split {
-                        file.split(&paths.root)
-                            .inspect_err(|error| migration_error = Some(error.to_string()))?;
-                    }
-                    let s = &mut file.store;
-                    if s.schema == 1 {
                         s.schema = 2;
                         s.sync_enabled = false;
                         s.bindings.calendar_id.clear();
@@ -169,14 +163,7 @@ impl Service {
                             s.inflight = None;
                         }
                     }
-                    if split {
-                        write_private(
-                            &paths.root.join("tasks.json"),
-                            &serde_json::to_vec_pretty(s)?,
-                        )
-                        .inspect_err(|error| migration_error = Some(error.to_string()))?;
-                    }
-                    Ok(file.store)
+                    Ok(s)
                 }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Store::default()),
             Err(e) => Err(e.into()),
@@ -187,7 +174,6 @@ impl Service {
         };
         Arc::new(Self {
             desired: AtomicBool::new(store.sync_enabled),
-            progress: Arc::new(progress_store::Service::new(&paths.root, migration_error)),
             paths: paths.clone(),
             wake: Notify::new(),
             inner: Mutex::new(Inner {
@@ -195,6 +181,9 @@ impl Service {
                 error,
                 status: "尚未同步".into(),
                 checked_delete: false,
+                native_available: false,
+                native_epoch: 0,
+                native_lists: Value::Null,
                 catalog_generation: 0,
                 hierarchy_editable: false,
                 group_editable: false,
@@ -214,11 +203,24 @@ impl Service {
             "{}",
             inner.error.as_deref().unwrap_or("")
         );
+        next.pending_images
+            .retain(|key, _| next.tasks.iter().any(|t| t.id == *key));
+        next.pending_sections.retain(|key, _| {
+            next.tasks
+                .iter()
+                .any(|t| t.id == *key && !t.archived && !t.delete_requested)
+        });
+        tree::retain_links(&mut next);
         next.revision = inner.store.revision + 1;
         write_private(
             &self.paths.root.join("tasks.json"),
             &serde_json::to_vec_pretty(&next)?,
         )?;
+        for (key, pending) in &inner.store.pending_images {
+            if !next.pending_images.contains_key(key) {
+                pending.clean(&self.paths);
+            }
+        }
         inner.store = next;
         Ok(())
     }
@@ -236,6 +238,10 @@ impl Service {
                 "archive",
                 "remove",
                 "deleteBoth",
+                "nativeTasks",
+                "relocate",
+                "reviewImages",
+                "reviewSection",
                 "resolve",
                 "restore",
                 "keepLocal",
@@ -251,7 +257,13 @@ impl Service {
                 || (command["op"] == "editHierarchy"
                     && matches!(
                         command["action"].as_str(),
-                        Some("renameGroup" | "createList" | "renameList")
+                        Some(
+                            "renameGroup"
+                                | "createList"
+                                | "renameList"
+                                | "createSection"
+                                | "renameSection"
+                        )
                     )),
             "此入口仅支持任务操作；授权及同步设置请使用设置页"
         );
@@ -259,13 +271,12 @@ impl Service {
     }
     pub async fn command(&self, command: Value) -> Result<Value> {
         let op = command["op"].as_str().context("缺少操作")?;
-        if matches!(op, "syncProgress" | "sync-progress")
-            || (op == "modules" && command.get("progressSyncEnabled").is_some())
+        if matches!(
+            op,
+            "syncProgress" | "sync-progress" | "progress" | "progressGuidance"
+        ) || (op == "modules" && command.get("progressSyncEnabled").is_some())
         {
-            bail!(progress_store::SYNC_REMOVED);
-        }
-        if matches!(op, "progress" | "progressGuidance") {
-            bail!("长任务已独立，请使用新版进度接口");
+            bail!("长任务进度功能已下线，请改用 Codex 原生 update_plan");
         }
         // Stop scheduling writes before waiting for any in-flight operation.
         if op == "modules" && command["syncEnabled"] == false {
@@ -350,6 +361,18 @@ impl Service {
         }
         if op == "editHierarchy" {
             return self.edit_catalog(&mut inner, &command).await;
+        }
+        if op == "relocate" {
+            return self.relocate(&mut inner, &command).await;
+        }
+        if op == "nativeTasks" {
+            return self.native_command(inner, &command).await;
+        }
+        if op == "reviewImages" {
+            return self.review_images(&mut inner, &command);
+        }
+        if op == "reviewSection" {
+            return self.review_section(&mut inner, &command);
         }
         if op == "deleteBoth" {
             return self.delete_both(&mut inner, &command).await;
@@ -588,8 +611,32 @@ impl Service {
                     valid_column(&next.columns, &fields.column),
                     "看板分组不存在"
                 );
+                if let Some(parent) = fields
+                    .parent_id
+                    .as_deref()
+                    .and_then(|id| next.tasks.iter().find(|t| t.id == id))
+                {
+                    ensure!(
+                        !parent.fields.completed && tree::writable(&next, parent),
+                        "父任务暂不可修改，请先核对"
+                    );
+                }
+                let id = uuid::Uuid::new_v4().to_string();
+                if let Some(section) = command.get("sectionId") {
+                    ensure!(inner.hierarchy_editable, "分区编辑暂不可用");
+                    let target = sections::SectionTarget::for_creation(&next, &fields, section)?;
+                    next.pending_sections.insert(id.clone(), target);
+                }
+                if command["nativeParent"] == true
+                    && next.sync_enabled
+                    && inner.native_available
+                    && let Some(parent) = &fields.parent_id
+                {
+                    next.pending_apple_parents
+                        .insert(id.clone(), parent.clone());
+                }
                 next.tasks.push(Task {
-                    id: uuid::Uuid::new_v4().to_string(),
+                    id,
                     fields,
                     archived: false,
                     delete_requested: false,
@@ -646,6 +693,10 @@ impl Service {
                             valid_column(&next.columns, &fields.column),
                             "看板分组不存在"
                         );
+                        tree::completion(&mut next, task_idx, fields.completed)?;
+                        if let Some(receipt) = command.get("recompleteParent") {
+                            tree::recomplete_parent(&mut next, task_idx, &fields, receipt)?;
+                        }
                         let task = &mut next.tasks[task_idx];
                         // A normal edit must not move an item or reset a pending creation's destination.
                         ensure!(
@@ -782,7 +833,11 @@ impl Service {
             }
             _ => bail!("未知任务操作"),
         }
+        let staged = self.stage_images(&inner, &mut next, &command)?;
         if let Err(error) = self.save(&mut inner, next) {
+            if let Some(batch) = staged {
+                batch.clean(&self.paths);
+            }
             self.update_sync_flags(&inner.store);
             self.wake.notify_one();
             return Err(error);
@@ -798,6 +853,8 @@ impl Service {
         if !inner.store.sync_enabled {
             inner.status = "同步已暂停；本地修改已保存".into();
             inner.checked_delete = false;
+            inner.native_available = false;
+            inner.native_lists = Value::Null;
         }
         self.wake.notify_one();
         Ok(inner.state())
@@ -836,6 +893,40 @@ impl Service {
             .as_ref()
             .filter(|remote| remote.writable())
             .context("没有可删除的 Apple 提醒")?;
+        // 撤销新增的确认只涵盖本次创建的空白附件集；再次核对，避免删除手机刚加的图片或孩子。
+        if command["undoCreation"] == true {
+            ensure!(
+                inner.native_available
+                    && task_marker_matches(remote.marker.as_deref(), id)
+                    && task.fields.synced_eq(&remote.fields)
+                    && !inner.store.pending_images.contains_key(id)
+                    && !inner
+                        .store
+                        .tasks
+                        .iter()
+                        .any(|t| t.fields.parent_id.as_deref() == Some(id)),
+                "待办已变化，无法安全撤销或重做。"
+            );
+            let lid = remote
+                .calendar_id
+                .as_ref()
+                .context("原列表暂不可用")?
+                .to_lowercase();
+            let rid = remote.id.to_lowercase();
+            let live = hierarchy::native(&json!({"action":"read","listIds":[lid]})).await?;
+            let layout = &live["lists"][&lid];
+            ensure!(
+                layout["images"][&rid].as_array().is_some_and(Vec::is_empty)
+                    && layout["parents"][&rid].is_string()
+                    && layout["parents"][&rid] == inner.native_lists[&lid]["parents"][&rid]
+                    && !layout["parents"]
+                        .as_object()
+                        .context("无法核对层级")?
+                        .values()
+                        .any(|p| p == &rid),
+                "待办已变化，无法安全撤销或重做。"
+            );
+        }
         let intent = Intent {
             task_id: id.to_owned(),
             action: "deleteBoth".into(),
@@ -877,8 +968,10 @@ impl Service {
         tokio::spawn(async move {
             let mut checked_hierarchy: Option<std::time::Instant> = None;
             let mut lookups = tokio::task::JoinSet::new();
+            let mut native_reads = tokio::task::JoinSet::new();
             let mut hierarchy: Option<(u64, Result<hierarchy::Hierarchy>)> = None;
             loop {
+                while native_reads.try_join_next().is_some() {}
                 if service.desired.load(Ordering::SeqCst) {
                     let (read_hierarchy, generation) = {
                         let inner = service.inner.lock().await;
@@ -910,6 +1003,22 @@ impl Service {
                         inner.empty_groups = Default::default();
                         inner.status = error.to_string();
                         inner.checked_delete = false;
+                        inner.native_available = false;
+                        inner.native_epoch += 1;
+                        inner.native_lists = Value::Null;
+                    } else if inner.native_available
+                        && inner.store.board_enabled
+                        && inner.store.sync_enabled
+                        && native_reads.is_empty()
+                    {
+                        let revision = inner.store.revision;
+                        let epoch = inner.native_epoch;
+                        let lists = native::scope(&inner.store);
+                        drop(inner);
+                        let reader = service.clone();
+                        native_reads.spawn(async move {
+                            reader.refresh_native(revision, epoch, lists).await
+                        });
                     }
                 }
                 if service.desired.load(Ordering::SeqCst) {
@@ -922,6 +1031,7 @@ impl Service {
                         }
                     }
                 } else {
+                    native_reads.abort_all();
                     lookups.abort_all();
                     while lookups.join_next().await.is_some() {}
                     checked_hierarchy = None;
@@ -946,6 +1056,7 @@ impl Service {
         let group_maintenance = data["verifiedGroupCleanup"] == true;
         let completed_list_maintenance = data["verifiedCompletedListCleanup"] == true;
         inner.checked_delete = data["checkedDelete"] == true;
+        inner.native_available = data["nativeTasks"] == true;
         let mut snapshot: Snapshot = serde_json::from_value(data)?;
         inner.store.bindings.validate_scope(&snapshot.calendars)?;
         let mut maintenance_error = None;
@@ -1015,7 +1126,10 @@ impl Service {
         if inner.store.inflight.is_some() {
             bail!("有创建结果尚未确认：请先核对 Apple 提醒事项，避免重复创建");
         }
-        let ids: Vec<_> = inner.store.tasks.iter().map(|t| t.id.clone()).collect();
+        // 完成时先写子项，恢复时先写父项，避免 Apple 联动使下一项的基线过期。
+        let mut ordered: Vec<_> = inner.store.tasks.iter().collect();
+        ordered.sort_by_key(|t| t.fields.completed != t.fields.parent_id.is_some());
+        let ids: Vec<_> = ordered.into_iter().map(|t| t.id.clone()).collect();
         let mut unavailable_targets = 0;
         for id in ids {
             if !self.desired.load(Ordering::SeqCst) {
@@ -1050,6 +1164,7 @@ impl Service {
             }
             self.write_intent(inner, intent).await?;
         }
+        self.assign_sections(inner).await?;
         let conflicts = inner
             .store
             .tasks

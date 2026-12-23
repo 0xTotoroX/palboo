@@ -33,7 +33,9 @@ export function installPlacementMotion(shell) {
     'keydown',
     (e) => {
       keyboard =
-        (e.key === 'Enter' || e.key === ' ') && !!e.target?.closest?.('[data-window-placement]');
+        (e.key === 'Enter' || e.key === ' ') &&
+        e.target instanceof Element &&
+        !!e.target.closest('[data-window-placement]');
       if (keyboard || e.key === 'Escape') stop();
     },
     { ...options, capture: true },
@@ -42,7 +44,11 @@ export function installPlacementMotion(shell) {
     'pointerdown',
     (e) => {
       keyboard = false;
-      if (e.target?.closest?.('[data-resizing],.csw-workbench-resize,.csw-resize-handle')) stop();
+      if (
+        e.target instanceof Element &&
+        e.target.closest('[data-resizing],.csw-workbench-resize,.csw-resize-handle')
+      )
+        stop();
     },
     { ...options, capture: true },
   );

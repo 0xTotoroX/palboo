@@ -1,6 +1,6 @@
 import { tr } from '../shared/i18n.js';
 /*
- * [INPUT]: 本地或页面问答、事件取消与模型阶段复核、独立生成版本、模型桥接与宿主写入接口。
+ * [INPUT]: 已核对完成的本地或页面问答、事件取消与模型阶段复核、独立生成版本、模型桥接与宿主写入接口。
  * [OUTPUT]: 独立常用语填入、建议生成、按聊天/回答/完整用户问题保留的有限内存缓存；建议填入从空编辑器首行开始，有草稿时只补齐必要换行并追加且不发送；来源失联时禁止生成和填入；空聊天快捷词使用唯一官方编辑器临时身份，编辑器位于正文内时复核该正文的归属。
  * [POS]: 下一步与常用语的 Codex 业务协调；不依赖大纲，通过通知请求外壳反馈。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -21,6 +21,7 @@ import {
   contextMatches,
   contextSnapshot,
   findWorkAssistantMessage,
+  workAnswerComplete,
   prepareWorkExchange,
   findPreviousUserText,
   mainComposerCandidate,
@@ -53,6 +54,7 @@ import {
   setNativeValue,
   submitComposerWhenReady,
 } from './composer.js';
+import { localWork } from './local-work.js';
 import { emitSignal } from './runtime/signals.js';
 import { pushDiagnostic, rectSummary } from './runtime/diagnostics.js';
 import { remotePanelAction } from '../surfaces/desktop/legacy/transport.js';
@@ -226,11 +228,11 @@ function requestBridgeStepwise(
     cancelled: null,
     async verify() {
       if (!requestOwned() || !requestCurrent()) return false;
-      if (local) await prepareWorkExchange(true);
+      if (local && !(await prepareWorkExchange(true))) return false;
       if (!requestOwned() || !requestCurrent()) return false;
       const message = findWorkAssistantMessage();
       if (
-        !message ||
+        !workAnswerComplete(message) ||
         Boolean(message.markdown) !== local ||
         assistantMessageId(message) !== requestAssistantMessageId
       )
@@ -334,8 +336,8 @@ async function forceRefreshStepwise() {
     return;
   }
   if (chatBusy()) {
-    if (!stepwiseState.prompts.length) stepwiseState.bridgeError = tr('回答生成中，结束后再刷新');
-    setScanStatus('manual-refresh-busy', {});
+    withholdStepwiseSuggestions();
+    setScanStatus('answer-incomplete', { busy: true });
     emitSignal('render', undefined);
     return;
   }
@@ -355,6 +357,14 @@ async function forceRefreshStepwise() {
       return;
   }
   const message = findWorkAssistantMessage();
+  const { paneRoot, sessionId } = contextState.activeContext;
+  const busy = localWork.peek(paneRoot, sessionId)?.busy === true;
+  if (busy || (message && !workAnswerComplete(message))) {
+    withholdStepwiseSuggestions();
+    setScanStatus('answer-incomplete', { busy });
+    emitSignal('render', undefined);
+    return;
+  }
   if (!message) {
     stepwiseState.bridgeError = tr('未找到可用于生成的回答');
     stepwiseState.prompts = [];
@@ -415,6 +425,17 @@ function clearPromptsForNewAssistant(hash, { render = true } = {}) {
   shellState.promptPreviewIndex = 0;
   stepwiseState.bridgeError = '';
   if (render) emitSignal('render', undefined);
+}
+
+export function withholdStepwiseSuggestions() {
+  if (
+    !stepwiseState.bridgeActiveKey &&
+    !stepwiseState.bridgePendingHash &&
+    !stepwiseState.prompts.length
+  )
+    return false;
+  clearPromptsForNewAssistant(contextState.lastAssistantHash, { render: false });
+  return true;
 }
 
 export function quickInputTarget() {

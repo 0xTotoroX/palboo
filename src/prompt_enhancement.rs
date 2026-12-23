@@ -74,7 +74,7 @@ pub(crate) async fn enhance(
         model_guard.options.prompt_enhancement_enabled,
         "提示词优化已关闭"
     );
-    let model = model_guard.clone().with_lease(
+    let model = model_guard.clone().for_scope(crate::model_requests::Scope::Prompt).with_lease(
         app.model_requests
             .lease(crate::model_requests::Scope::Prompt),
     );
@@ -89,7 +89,11 @@ pub(crate) async fn enhance(
         }
     };
     let prompt = tokio::select! {
-        result = app.until_shutdown(rewrite(&model, text)) => result?,
+        result = app.until_shutdown(async {
+            let model = app.resolve_auxiliary_model(model.clone(), Some(client), Some(payload["sessionId"].as_str().unwrap_or(""))).await?;
+            ensure!(current(app, client, id).await, "输入目标已变化，未开始优化");
+            rewrite(&model, text).await
+        }) => result?,
         _ = cancelled => bail!("优化已取消，原文未修改"),
     };
     ensure!(
@@ -103,85 +107,27 @@ pub(crate) async fn enhance(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{Json, Router, extract::State, routing::post};
-    use tokio::sync::Mutex;
 
     #[tokio::test]
-    #[ignore = "Explicit opt-in: one synthetic draft through the configured model; no real composer writes"]
-    async fn live_prompt_enhancement() {
-        let directory = crate::brand::env("PALBOO_PROMPT_SMOKE_DATA")
-            .expect("explicit data directory required");
-        let paths = crate::config::Paths::new(Some(directory.into())).unwrap();
-        let model = Model::load(&paths.load().unwrap()).with_key(paths.load_key().unwrap());
-        let prompt = rewrite(
-            &model,
-            "请帮我分析这段Python代码的报错原因。只讨论，不要修改文件；保留变量名 $name。",
-        )
-        .await
-        .unwrap();
-        assert!(prompt.contains("Python") && prompt.contains("$name"));
-        assert!(!prompt.starts_with("```"));
-        println!(
-            "Synthetic draft completion passed ({} chars)",
-            prompt.chars().count()
+    async fn rewrite_sends_only_the_full_draft_and_prompt_schema() {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = crate::stepwise_tests::fake_codex(
+            dir.path(),
+            r#"cat > "$fixture/draft"
+printf '%s' "$instructions" > "$fixture/instructions"
+printf '%s' '{"prompt":"只讨论，保留 $&、$1 和 /tmp/a。"}' > "$output""#,
         );
-    }
-
-    #[tokio::test]
-    async fn rewrite_uses_all_configured_protocols_without_stepwise_or_draft_truncation() {
-        for protocol in ["responses", "chat_completions", "anthropic_messages"] {
-            let captured = Arc::new(Mutex::new(Vec::<Value>::new()));
-            let shared = captured.clone();
-            let router = Router::new().route("/{*path}", post(move |State(captured): State<Arc<Mutex<Vec<Value>>>>, Json(body): Json<Value>| async move {
-                captured.lock().await.push(body);
-                let output = json!({"prompt":"只讨论实现方案，保留 $&、$1 和路径 /tmp/a；不要执行。"}).to_string();
-                Json(match protocol {
-                    "responses" => json!({"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":output}]}]}),
-                    "chat_completions" => json!({"choices":[{"finish_reason":"stop","message":{"content":output}}]}),
-                    _ => json!({"stop_reason":"end_turn","content":[{"type":"text","text":output}]}),
-                })
-            })).with_state(shared);
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let address = listener.local_addr().unwrap();
-            let server = tokio::spawn(async move {
-                axum::serve(listener, router).await.unwrap();
-            });
-            let mut model = Model::load(&crate::config::Config {
-                provider: Some("api".into()),
-                model: Some("fixture".into()),
-                base_url: Some(format!("http://{address}/v1")),
-                ..Default::default()
-            })
-            .with_key(Some("fixture".into()));
-            model.options.protocol = protocol.into();
-            model.options.enabled = false;
-            model.options.max_input_chars = 10;
-            model.options.direction_source = crate::directions::DirectionSource::Smart;
-            let draft = format!("{} $& $1 /tmp/a 只讨论，不执行。", "长草稿".repeat(500));
-            let rewritten = rewrite(&model, &draft).await.unwrap();
-            assert!(rewritten.contains("$&"));
-            let requests = captured.lock().await;
-            assert_eq!(requests.len(), 1);
-            let body = &requests[0];
-            assert!(body.get("tools").is_none());
-            let (input, system) = match protocol {
-                "responses" => (&body["input"], &body["instructions"]),
-                "chat_completions" => (
-                    &body["messages"][1]["content"],
-                    &body["messages"][0]["content"],
-                ),
-                _ => (&body["messages"][0]["content"], &body["system"]),
-            };
-            assert_eq!(
-                serde_json::from_str::<Value>(input.as_str().unwrap()).unwrap()["draft"],
-                draft
-            );
-            assert!(!system.as_str().unwrap().contains("Stepwise"));
-            assert!(system.as_str().unwrap().contains("不把讨论"));
-            drop(requests);
-            assert!(rewrite(&model, " \n\u{200b}").await.is_err());
-            assert_eq!(captured.lock().await.len(), 1);
-            server.abort();
-        }
+        let mut model = Model::fixture(Some(binary));
+        model.options.enabled = false;
+        model.options.max_input_chars = 10;
+        let draft = format!("{} $& $1 /tmp/a 只讨论，不执行。", "长草稿".repeat(500));
+        assert!(rewrite(&model, &draft).await.unwrap().contains("$&"));
+        let input: Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("draft")).unwrap()).unwrap();
+        assert_eq!(input, json!({"draft":draft}));
+        let policy = std::fs::read_to_string(dir.path().join("instructions")).unwrap();
+        assert!(policy.contains("不把讨论"));
+        assert!(!policy.contains("Stepwise"));
+        assert!(rewrite(&model, " ").await.is_err());
     }
 }

@@ -239,39 +239,6 @@ export function usePreviewTransition(identity: string) {
   return ref;
 }
 
-// Animate the existing fields together; no wrapper, remount key or save interception.
-export function useProviderFieldsMotion(provider: string | undefined) {
-  const ref = useRef<HTMLDivElement>(null);
-  const previous = useRef(provider);
-  useLayoutEffect(() => {
-    const before = previous.current;
-    previous.current = provider;
-    const root = ref.current;
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-    if (!root || !before || before === provider || prefersInstantMotion(reduce)) return;
-    const fields = new Set<HTMLElement>();
-    root
-      .querySelectorAll(
-        'label[for="protocol"], label[for="base-url"], label[for="api-key"], label[for="model"]',
-      )
-      .forEach((label) => {
-        const field = label.closest<HTMLElement>('.settings-field');
-        if (field?.getBoundingClientRect().height) fields.add(field);
-      });
-    const animations = [...fields].map((field) =>
-      field.animate(
-        [
-          { opacity: 0, transform: 'translateY(4px)' },
-          { opacity: 1, transform: 'none' },
-        ],
-        motionTiming(root, 180),
-      ),
-    );
-    return bindMotionInterrupt({ animations, media: reduce });
-  }, [provider]);
-  return ref;
-}
-
 // Gentle single blink on the existing PALBOO wordmark eyes; never queues or animates letters.
 export function useBrandEyeBlink() {
   const brandRef = useRef<HTMLAnchorElement>(null);

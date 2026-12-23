@@ -10,13 +10,13 @@ main_surface::apply_startup 仅由 App::new 调用：沿用上次为旧配置默
 
 features.rs 在监督时按旧面板的侧栏／浮层位置与开合接续尚未登记的内嵌主界面。「下一步」和「常用语」分别按各自开关登记，原分栏作为共享布局的读取回退；不重写旧面板偏好。启动仅在常用语仍开启且无独立偏好时继承旧下一步的位置与开合。共享主界面已登记时只补已启用的缺失成员，保留已有 owner、开合、贴边和布局。旧桌面租约未交回、整组交接或桌面能力不满足时暂缓；旧独立看板仍打开时跳过看板；不可读取的共享偏好不自动覆盖。task_command 复用原任务服务，打开看板与功能开关接入共享界面。
 
-长任务进度使用独立的 task-progress 身份和 taskProgressEnabled 开关。读取前后验证当前 owner 或已就绪的交接目标，操作须有当前 owner 且只接收 set-guidance。后台沿用独立进度服务的修订校验。
+独立长任务进度面板（`task-progress`）已下线；读取旧 `features.json`、布局与备份时静默过滤已退役的 `task-progress` 条目。
 
 terms 使用同一主窗口与功能owner，业务读取/操作转 terminology，locate 与显式 analyze 沿用 owner 与交接互斥校验。analyze 将点击时的聊天身份交给宿主 startAnalysis，立即返回受理状态，原语义请求通道处理进度与结果；监督循环仅在缺少 terms 登记时读取私有词库，已有登记保留其开合状态。
 
 bots 使用现有主界面与 owner，本机委派与 grokbotEnabled 共用 bots 身份；总开关闭合时同时暂停两者，开启时按各自配置恢复；已有设置可恢复缺失成员但不重开已关闭条目。元数据读取和填入由 local_agents.rs::bot_view 委托当前 CDP 的 __palbooBots，连接变化拒绝投影；咨询动作保持主聊天输入，latest-reply 为独立只读动作，不要求 composer。
 
-- `composer_drag.rs` 将已认证的桌面待办和委派拖动交给当前 Codex 保存。释放时只接受当前宿主绑定，重新核对功能 owner 和交接状态。委派沿相同目录检查，填入前再核对拖动开始时的编辑器身份。
+- `composer_drag.rs` 将已认证的桌面待办和委派拖动交给当前 Codex 暂存，待办正文与引导语分开传递。释放时只接受当前宿主绑定，重新核对功能 owner 和交接状态。委派沿相同目录检查，填入前再核对拖动开始时的编辑器身份。 跨窗口待办附带图片引用，图片正文在落点确认后按需读取。
 
 - `local_agents.rs` 区分缺插件、插件停用和已就绪的委派策略，旧独立 Skill 继续返回可用本机目标，同时标记可安装完整插件；缓存适配器名单，展示与点选时按各 Agent 的开关过滤。整组换位的目标接到草稿后，只向现有宿主读取只读名单，限 200 毫秒，超时或无缓存时返回空预览。归属提交后再发现本机目标和同步远端目录。仅在已打开或接手中的面板读取委派状态，关闭后拒绝旧 owner；显式打开未接入的面板只返回 pluginSetup，不读取目标或调用宿主；原生安装前核对当前 owner、承载和安装状态。工作台 snapshot 与设置的 bots-catalog 均提供 localEnabled、botEnabled 和 localAgents（id、name、available）。select-local 带 agentId、可选 agent 名称及原输入目标，操作时重新枚举；仅开启委派时跳过 BDK 名单、同步和全部 Bot 专属操作。
 

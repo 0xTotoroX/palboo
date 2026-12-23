@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 独立 Chromium、设置页宿主标识、已绑定的调试端口、合成 fixture、release/debug 程序与模型 stub。
- * [OUTPUT]: target/reports/e2e 下的 CDP、设置模式切换与侧栏／正文排版刷新与分形式字体双向同步、完整长上下文三协议传输、建议、大纲、弹出及旧工作台迁移验收报告；设置页 reload 失败时保留驱动侧阶段记录，导航挂载失败另核对三条应答。
+ * [OUTPUT]: target/reports/e2e 下的 CDP、设置模式切换与侧栏／正文排版刷新与分形式字体双向同步、完整上下文通过伪 Codex CLI 传输、聊天归档、建议、大纲、弹出及旧工作台迁移验收报告；设置页 reload 失败时保留驱动侧阶段记录，导航挂载失败另核对三条应答。
  * [POS]: 端到端测试入口，委托 popout-checks 验证窗口协议；--native-popout 以真实 Wry 窗口验收大纲定位与往返，不截图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -13,6 +13,7 @@ import {
 } from './e2e-failure.mjs';
 import { fixtureDebugArgs, fixtureDebugPort } from './fixture-debug-port.mjs';
 import { openSettingsPage } from './settings-navigation.mjs';
+import { checkChatArchiveSettings } from './chat-archive-settings.mjs';
 import { workspaceAction, showWorkbenchView } from './workbench-actions.mjs';
 
 import { setTimeout as delay } from 'node:timers/promises';
@@ -38,6 +39,7 @@ import { checkNativePopout } from './native-popout-checks.mjs';
 const root = resolve(import.meta.dirname, '..');
 const artifact = prepareTestBinary();
 const binary = artifact.binary;
+const featureModelsOnly = process.argv.includes('--feature-models-only');
 const popoutOnly = process.argv.includes('--popout-only');
 const nativePopout = process.argv.includes('--native-popout');
 const sideChatSettingsOnly = process.argv.includes('--side-chat-settings-only');
@@ -45,15 +47,17 @@ const settingsOnly = sideChatSettingsOnly || process.argv.includes('--settings-o
 const output = join(
   root,
   'target/reports',
-  sideChatSettingsOnly
-    ? 'side-chat-settings'
-    : nativePopout
-      ? 'native-popout'
-      : settingsOnly
-        ? 'settings'
-        : popoutOnly
-          ? 'popout'
-          : 'e2e',
+  featureModelsOnly
+    ? 'feature-models'
+    : sideChatSettingsOnly
+      ? 'side-chat-settings'
+      : nativePopout
+        ? 'native-popout'
+        : settingsOnly
+          ? 'settings'
+          : popoutOnly
+            ? 'popout'
+            : 'e2e',
 );
 mkdirSync(output, { recursive: true });
 rmSync(join(output, 'e2e-report.json'), { force: true });
@@ -335,7 +339,6 @@ async function checkSettingsNavigation(page, context, base, runtime) {
   const systemPages = {
     general: '通用',
     connection: 'Codex 连接',
-    model: '模型服务',
     backup: '备份与恢复',
   };
   if (await page.locator('#buddy-dev-sources').count()) systemPages.dev = '开发来源';
@@ -390,7 +393,6 @@ async function checkSettingsNavigation(page, context, base, runtime) {
       } else if (id in systemPages) {
         await page.locator(`#settings-${id}`).waitFor();
         await page.getByRole('heading', { name, level: 1, exact: true }).waitFor();
-        if (id === 'model') assert.equal(await page.locator('#settings-model > h2').count(), 0);
       }
       if (id === 'overview' && switches) {
         const rows = await page.locator('#feature-placements select').evaluateAll((selects) =>
@@ -399,8 +401,13 @@ async function checkSettingsNavigation(page, context, base, runtime) {
             title: select.labels[0].textContent.trim(),
           })),
         );
-        // Composer and archive actions have no workbench placement.
-        const toolPages = new Set(['#settings-prompt-enhancement', '#settings-chat-archive']);
+        // Contextual actions and Codex rules have no workbench placement.
+        const toolPages = new Set([
+          '#settings-prompt-enhancement',
+          '#settings-chat-archive',
+          '#settings-codex-update-plan',
+          '#settings-cross-agent-memory',
+        ]);
         assert.deepEqual(
           rows.map((row) => row.id).sort(),
           layoutIds,
@@ -412,7 +419,7 @@ async function checkSettingsNavigation(page, context, base, runtime) {
             .filter((item) => !toolPages.has(item.page))
             .map((item) => item.title)
             .sort(),
-          'every feature outside the two contextual tools must appear in workbench placement settings',
+          'every feature with a workbench surface must appear in workbench placement settings',
         );
       }
       assert.equal(
@@ -433,7 +440,7 @@ async function checkSettingsNavigation(page, context, base, runtime) {
   await selectSettingsCategory(page, 'board');
   assert.equal(await group.inputValue(), '尚未保存的分组名称');
   await page.evaluate(() => (location.hash = 'settings-limits'));
-  await page.getByLabel('输入上下文', { exact: true }).waitFor();
+  await page.locator('#next-codex-model:focus').waitFor();
   const gated = await context.newPage();
   await gated.route('**/api/settings', async (route) => {
     const response = await route.fetch();
@@ -560,95 +567,56 @@ const calls = [];
 const fixture = createServer(async (req, res) => {
   if (req.url === '/fixture') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end(readFileSync(join(root, 'tests/host-fixture.html')));
-    return;
-  }
-  if (req.url === '/v1/models') {
-    assert.ok(
-      req.headers.authorization === 'Bearer fixture-key' ||
-        req.headers['x-api-key'] === 'fixture-key',
+    res.end(
+      readFileSync(join(root, 'tests/host-fixture.html'), 'utf8').replace(
+        '</body>',
+        `<script>
+      window.electronBridge = {
+        sendMessageFromView(message) {
+          if (message.request?.method !== 'model/list') return;
+          queueMicrotask(() => window.dispatchEvent(new MessageEvent('message', {
+            data: {type:'mcp-response',hostId:'local',message:{id:message.request.id,result:{data:
+              ['fixture-model','second-model','terms-model'].map(model=>({model,displayName:model,supportedReasoningEfforts:['low']}))
+            }}}
+          })));
+        }
+      };
+    </script></body>`,
+      ),
     );
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ data: [{ id: 'fixture-model' }, { id: 'second-model' }] }));
     return;
   }
-  const protocol = {
-    '/v1/responses': 'responses',
-    '/v1/chat/completions': 'chat_completions',
-    '/v1/messages': 'anthropic_messages',
-  }[req.url];
-  if (protocol && req.method === 'POST') {
+  if (req.url === '/fake-codex' && req.method === 'POST') {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
-    const body = JSON.parse(Buffer.concat(chunks).toString());
+    const body = Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString()));
     lastBody = body;
-    assert.equal(
-      protocol === 'anthropic_messages' ? req.headers['x-api-key'] : req.headers.authorization,
-      protocol === 'anthropic_messages' ? 'fixture-key' : 'Bearer fixture-key',
-    );
-    if (protocol === 'responses') {
-      assert.equal(body.store, false);
-      assert.equal(body.text.format.type, 'json_schema');
-    }
-    if (protocol === 'chat_completions') assert.equal(body.response_format.type, 'json_schema');
-    if (protocol === 'anthropic_messages') {
-      assert.equal(req.headers['anthropic-version'], '2023-06-01');
-      assert.equal(body.output_config.format.type, 'json_schema');
-    }
     const mode = apiMode;
-    calls.push({ protocol, mode });
+    const schema = JSON.parse(body.schema);
+    calls.push({ model: body.model, mode, input: body.input });
     await modelGate;
     await delay(modelDelay);
     if (mode === 'http') {
       res.writeHead(503);
-      res.end('upstream problem');
+      res.end('fixture unavailable');
       return;
     }
-    if (mode === 'auth') {
-      res.writeHead(401);
-      res.end('credentials rejected');
-      return;
-    }
-    if (mode === 'fallback' && protocol === 'responses') {
-      res.writeHead(404);
-      res.end();
-      return;
-    }
-    const schema =
-      protocol === 'responses'
-        ? body.text.format.schema
-        : protocol === 'chat_completions'
-          ? body.response_format.json_schema.schema
-          : body.output_config.format.schema;
     const text =
       mode === 'bad'
         ? 'not JSON'
-        : JSON.stringify(
-            schema.properties.ok
-              ? { ok: true }
-              : { suggestions: suggestions.slice(0, schema.properties.suggestions.maxItems) },
-          );
-    const payload =
-      protocol === 'responses'
-        ? {
-            status: mode === 'truncated' ? 'incomplete' : 'completed',
-            output: [{ content: [{ type: 'output_text', text }] }],
-          }
-        : protocol === 'chat_completions'
-          ? {
-              choices: [
-                {
-                  finish_reason: mode === 'truncated' ? 'length' : 'stop',
-                  message: { content: text },
-                },
-              ],
-            }
-          : {
-              stop_reason: mode === 'truncated' ? 'max_tokens' : 'end_turn',
-              content: [{ type: 'text', text }],
-            };
+        : mode === 'truncated'
+          ? '{"ok":'
+          : JSON.stringify(
+              schema.properties.ok
+                ? { ok: true }
+                : schema.properties.prompt
+                  ? { prompt: '已优化合成草稿' }
+                  : schema.properties.candidates
+                    ? { candidates: [] }
+                    : { suggestions: suggestions.slice(0, schema.properties.suggestions.maxItems) },
+            );
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify(payload));
+    res.end(text);
     return;
   }
   res.writeHead(404);
@@ -686,12 +654,32 @@ try {
   await desktop.goto(`http://127.0.0.1:${fixturePort}/fixture`);
   const debugPort = fixtureDebugPort(chromeServer);
   writeFileSync(join(dataDir, 'panel.json'), JSON.stringify({ language: 'zh-CN' }));
+  const fakeCodex = join(dataDir, 'fake-codex');
+  writeFileSync(
+    fakeCodex,
+    `#!/bin/sh
+[ "$1" = exec ] || exit 50
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --model) shift; model="$1" ;;
+    --output-schema) shift; schema="$1" ;;
+    --output-last-message) shift; output="$1" ;;
+  esac
+  shift
+done
+[ -n "$model" ] && [ -n "$output" ] && [ -f "$schema" ] || exit 51
+exec /usr/bin/curl --noproxy '*' --fail --silent --data-urlencode 'input@-' \
+  --data-urlencode "schema@$schema" --data-urlencode "model=$model" -o "$output" \
+  'http://127.0.0.1:${fixturePort}/fake-codex'
+`,
+    { mode: 0o700 },
+  );
   writeFileSync(
     join(dataDir, 'config.json'),
     JSON.stringify({
-      provider: 'api',
-      model: 'fixture-model',
-      baseUrl: `http://127.0.0.1:${fixturePort}/v1`,
+      ...(featureModelsOnly ? { provider: 'api' } : { codexModel: 'fixture-model' }),
+      stepwise: { maxInputChars: 12000 },
+      codexBin: fakeCodex,
       unrelatedOption: { keep: true },
     }),
   );
@@ -800,7 +788,152 @@ try {
   };
 
   await waitFor(async () => (await panelState())?.active, 'Desktop floating runtime did not start');
-  if (sideChatSettingsOnly) {
+  if (!featureModelsOnly && !sideChatSettingsOnly && !popoutOnly && !nativePopout) {
+    const archiveSettings = await context.newPage();
+    archiveSettings.on('pageerror', (error) => errors.push(`archive settings: ${error.message}`));
+    try {
+      await archiveSettings.goto(`${base}/#token=${runtime.token}`);
+      await checkChatArchiveSettings(desktop, archiveSettings);
+      record('聊天归档从设置读取四个来源，缺失任一来源时停止，恢复后可保护预览并取消');
+    } finally {
+      await archiveSettings.close();
+    }
+  }
+  if (featureModelsOnly) {
+    const choices = [
+      ['next', 'nextCodexModel', 'fixture-model'],
+      ['prompt-enhancement', 'promptCodexModel', 'second-model'],
+      ['terminology', 'terminologyCodexModel', 'terms-model'],
+    ];
+    const selected = [null, null, null];
+    page = await context.newPage();
+    page.on('pageerror', (error) => errors.push(error.message));
+    let reads = 0;
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/settings/models') reads++;
+    });
+    await page.goto(`${base}/#token=${runtime.token}`);
+    const selections = async () => {
+      const value = await settings();
+      return choices.map(([, field]) => value[field]);
+    };
+    assert.deepEqual(await selections(), selected);
+    assert.equal(reads, 0);
+    for (const [index, [feature, , id]] of choices.entries()) {
+      await page.setViewportSize({ width: index === 1 ? 360 : 1280, height: 900 });
+      await selectSettingsCategory(page, feature);
+      const model = page.locator(`#${feature}-codex-model`);
+      const button = page.locator('main .settings-connection-test:visible');
+      await model.locator(`option[value="model:${id}"]`).waitFor({ state: 'attached' });
+      assert.equal(reads, index + 1);
+      assert.equal(await model.inputValue(), 'pending');
+      assert.ok(await button.isDisabled());
+      await model.selectOption('model:' + id);
+      selected[index] = id;
+      await waitFor(async () => (await selections())[index] === id, `${feature} did not save`);
+      assert.deepEqual(await selections(), selected);
+      for (const [pending] of choices.filter((_, other) => selected[other] === null)) {
+        const before = calls.length;
+        assert.match(
+          (await api('settings/test', { feature: pending })).body.message,
+          /旧自定义 API/,
+        );
+        assert.equal(calls.length, before);
+      }
+      const before = calls.length;
+      await button.click();
+      await page
+        .locator(`#${feature}-codex-model-feedback`)
+        .filter({ hasText: /^连接成功 · [\d.]+ 秒$/ })
+        .waitFor();
+      assert.equal(calls.length, before + 1);
+      assert.equal(calls.at(-1).model, id);
+      assert.equal(calls.at(-1).input, 'Return the JSON object {"ok":true}.');
+      const viewport = page.viewportSize();
+      const selectBox = await model.boundingBox();
+      const testBox = await button.boundingBox();
+      assert.ok(selectBox.x >= 0 && selectBox.x + selectBox.width <= viewport.width + 1);
+      assert.ok(testBox.x >= 0 && testBox.x + testBox.width <= viewport.width + 1);
+      assert.ok(testBox.y >= selectBox.y + selectBox.height);
+      assert.equal(reads, index + 1);
+    }
+    await page.evaluate(() => (location.hash = 'settings-limits/%74imeout'));
+    await page.locator('#next-codex-model:focus').waitFor();
+    assert.equal(
+      await page.locator('#settings-model,#context-scope,#max-input,#timeout').count(),
+      0,
+    );
+    assert.equal(await page.getByRole('button', { name: '读取 Codex 模型目录' }).count(), 0);
+    assert.equal(JSON.parse(readFileSync(join(dataDir, 'secrets.json'))).apiKey, 'fixture-key');
+    assert.equal(statSync(join(dataDir, 'secrets.json')).mode & 0o777, 0o600);
+    record('三功能自动取目录、独立保存与连接测试；旧 API 逐项授权；360px 和 1280px 布局与旧链接');
+    await page.reload();
+    await page.locator('#next-codex-model').waitFor();
+    assert.deepEqual(await selections(), selected);
+
+    const draft = '合成草稿：只发送这一段';
+    const reply = await desktop.evaluate(async (text) => {
+      // Simulate a verified composer target. The request still crosses the real host bridge.
+      window.__palbooPromptEnhancer ??= {};
+      window.__palbooPromptEnhancer.verify = (id) => id === 'fixture-enhance';
+      return window.__companionDesktopRequest('/prompt/enhance', {
+        requestId: 'fixture-enhance',
+        text,
+      });
+    }, draft);
+    assert.equal(reply.prompt, '已优化合成草稿', JSON.stringify(reply));
+    assert.equal(calls.at(-1).model, 'second-model');
+    assert.deepEqual(JSON.parse(calls.at(-1).input), { draft });
+
+    writeFileSync(
+      join(dataDir, 'terminology-settings.json'),
+      JSON.stringify({ enabled: true, semantic: true }),
+    );
+    const terms = await desktop.evaluate(async () => {
+      window.__palbooTerminology ??= {};
+      window.__palbooTerminology.verify = (id) => id === 'fixture-terms';
+      return window.__companionDesktopRequest('/terminology/analyze', {
+        requestId: 'fixture-terms',
+        question: '合成术语问题',
+        answer: '合成术语解释',
+        title: '合成对话',
+      });
+    });
+    assert.deepEqual(terms.matches, [], JSON.stringify(terms));
+    assert.equal(calls.at(-1).model, 'terms-model');
+    assert.deepEqual(JSON.parse(calls.at(-1).input), {
+      question: '合成术语问题',
+      answer: '合成术语解释',
+      title: '合成对话',
+    });
+    record('真实后台提示增强只发送草稿；术语按需使用自己的模型，合成结果为空且不访问外部资料');
+
+    const fullQuestion = '问题开头' + '问🦀'.repeat(35000) + '问题结尾';
+    const fullAnswer = '回答开头' + '答🦀'.repeat(45000) + '回答结尾';
+    await desktop.evaluate(
+      ({ question, answer }) => {
+        document.querySelector('.user-bubble').textContent = question;
+        document.querySelector('#answer').textContent = answer;
+      },
+      { question: fullQuestion, answer: fullAnswer },
+    );
+    assert.equal((await settings()).maxInputChars, 12000);
+    await workspaceAction(desktop, 'show');
+    await settle();
+    await generate();
+    assert.equal(calls.at(-1).model, 'fixture-model');
+    const exchange = JSON.parse(calls.at(-1).input).exchange;
+    assert.equal(exchange.userQuestion, fullQuestion);
+    assert.equal(exchange.assistantAnswer, fullAnswer);
+    assert.equal(exchange.truncated, false);
+    record('旧 12000 字配置下，超过 16 万码点的最近一问一答仍完整交给下一步建议的模型');
+
+    assert.deepEqual(errors, []);
+    writeFileSync(
+      join(output, 'e2e-report.json'),
+      JSON.stringify({ artifact, reports, pageErrors: errors }, null, 2),
+    );
+  } else if (sideChatSettingsOnly) {
     page = await context.newPage();
     page.on('pageerror', (error) => errors.push(`settings: ${error.message}`));
     await page.goto(`${base}/#token=${runtime.token}`);
@@ -916,13 +1049,13 @@ try {
         `${name} did not return`,
       );
     }
-    const limit = page.getByLabel('输出 token 上限', { exact: true });
+    const limit = page.getByLabel('请求超时（秒）', { exact: true });
     const openLimit = async () => {
       await page.evaluate(() => (location.hash = '#settings-next/max-output'));
       await limit.waitFor();
     };
     await openLimit();
-    await limit.fill('1');
+    await limit.fill('0');
     await nav.getByRole('link', { name: '总览', exact: true }).click();
     await limit.waitFor({ state: 'hidden' });
     await page.getByRole('switch', { name: '启用回答大纲', exact: true }).click();
@@ -933,10 +1066,10 @@ try {
     await openLimit();
     assert.equal(
       await limit.inputValue(),
-      '1',
+      '0',
       'invalid draft must survive the independent toggle',
     );
-    await limit.fill(String((await settings()).maxOutputTokens));
+    await limit.fill(String((await settings()).timeoutMs / 1000));
     await limit.blur();
     await nav.getByRole('link', { name: '总览', exact: true }).click();
     await limit.waitFor({ state: 'hidden' });
@@ -1596,15 +1729,7 @@ try {
     await page.locator('.settings-app[data-settings-advanced="true"]').waitFor();
     await checkSettingsNavigation(page, context, base, runtime);
     await checkSideChatSwitches(page, desktop, settings, api);
-    await selectSettingsCategory(page, 'model');
-    await page.getByRole('heading', { name: '模型服务', level: 1, exact: true }).waitFor();
-    await page.getByText('密钥已配置', { exact: true }).waitFor();
-    await page.getByRole('button', { name: '更换密钥', exact: true }).click();
-    assert.equal(
-      await page.locator('#settings-model').getByLabel('API 密钥', { exact: true }).inputValue(),
-      '',
-    );
-    await page.getByRole('button', { name: '取消更换', exact: true }).click();
+    assert.equal(await page.locator('#api-key,#provider,#protocol').count(), 0);
     await selectSettingsCategory(page, 'next');
     await page.getByLabel('最多建议数量').fill('3');
     await page.getByRole('button', { name: '保存设置', exact: true }).click();
@@ -1612,14 +1737,13 @@ try {
     assert.equal(JSON.parse(readFileSync(join(dataDir, 'secrets.json'))).apiKey, 'fixture-key');
     assert.equal(JSON.parse(readFileSync(join(dataDir, 'config.json'))).unrelatedOption.keep, true);
     assert.equal(statSync(join(dataDir, 'secrets.json')).mode & 0o777, 0o600);
-    await selectSettingsCategory(page, 'model');
-    await page.getByRole('button', { name: '选择模型', exact: true }).click();
+    const model = page.locator('#next-codex-model');
+    await model.locator('option[value="model:second-model"]').waitFor({ state: 'attached' });
+    await model.selectOption('model:second-model');
     await waitFor(
-      async () =>
-        (await page.getByRole('listbox', { name: '选择模型' }).getByRole('option').count()) === 2,
-      'Models list did not load',
+      async () => (await settings()).codexModel === 'second-model',
+      'Model choice was not saved',
     );
-    await page.getByRole('combobox', { name: '模型名称', exact: true }).press('Escape');
     await page.getByRole('button', { name: '测试连接', exact: true }).click();
     await page.getByText(/^连接成功 · [\d.]+ 秒$/).waitFor();
     record('网页保存、模型列表、连接测试、密钥保留与私有权限');
@@ -1738,35 +1862,14 @@ try {
     await patch({ answerOutlineEnabled: true });
     record('桌面／网页设置双向同步与大纲独立开关');
 
-    for (const protocol of ['responses', 'chat_completions', 'anthropic_messages']) {
-      await patch({ protocol });
-      const result = await api('settings/test', {});
-      assert.equal(result.status, 200, JSON.stringify(result.body));
-      assert.deepEqual(result.body.items, []);
-      assert.equal(calls.at(-1).protocol, protocol);
-      assert.equal(
-        protocol === 'responses'
-          ? lastBody.max_output_tokens
-          : protocol === 'chat_completions'
-            ? lastBody.max_completion_tokens
-            : lastBody.max_tokens,
-        2000,
-      );
-    }
-    apiMode = 'fallback';
-    await patch({ protocol: 'auto' });
-    assert.equal((await api('settings/test', {})).status, 200);
-    assert.deepEqual(
-      calls.slice(-2).map((call) => call.protocol),
-      ['responses', 'chat_completions'],
-    );
-    apiMode = 'auth';
-    const beforeAuth = calls.length;
-    assert.equal((await api('settings/test', {})).status, 400);
-    assert.equal(calls.length, beforeAuth + 1);
-    apiMode = 'ok';
-    await patch({ protocol: 'responses' });
-    record('三种模型协议、端点识别及仅对缺失端点回退');
+    const beforeTest = calls.length;
+    const modelTest = await api('settings/test', {});
+    assert.equal(modelTest.status, 200, JSON.stringify(modelTest.body));
+    assert.deepEqual(modelTest.body.items, []);
+    assert.equal(calls.length, beforeTest + 1);
+    assert.equal(calls.at(-1).model, (await settings()).codexModel);
+    assert.equal(lastBody.input, 'Return the JSON object {"ok":true}.');
+    record('连接测试以保存的 Codex 模型单次调用合成数据');
 
     for (const mode of ['http', 'bad', 'truncated']) {
       apiMode = mode;
@@ -1778,11 +1881,10 @@ try {
     modelDelay = 1500;
     await patch({ timeoutMs: 1000 });
     const timeoutResult = await api('settings/test', {});
-    assert.equal(timeoutResult.status, 400);
-    assert.match(timeoutResult.body.message, /超时/);
+    assert.equal(timeoutResult.status, 200, 'legacy saved timeout has no runtime effect');
     modelDelay = 80;
     await patch({ timeoutMs: 120000 });
-    record('HTTP 错误、无效 JSON、截断与超时不伪装成成功');
+    record('CLI 错误、无效 JSON、截断正确反馈，旧超时设置无运行影响');
 
     if ((await panelState()).tab !== 'next') await switchView('next');
     modelDelay = 2500;
@@ -1825,7 +1927,7 @@ try {
     assert.ok(!JSON.stringify((await api('settings')).body).includes('fixture-key'));
     record('配置并发冲突、非法配置拒绝及密钥不回传');
 
-    await patch({ protocol: 'responses', maxInputChars: 32000 });
+    await patch({ maxInputChars: 32000 });
     await desktop.evaluate(() => {
       document.querySelector('#answer').textContent =
         '长回答开头' + '中'.repeat(32500) + '末尾验证标记';
@@ -1837,11 +1939,8 @@ try {
     );
     await generate();
     const longInput = JSON.parse(lastBody.input).exchange;
-    assert.equal(
-      Array.from(longInput.userQuestion).length + Array.from(longInput.assistantAnswer).length,
-      32000,
-    );
-    assert.equal(longInput.truncated, true);
+    assert.equal(longInput.assistantAnswer.length, 32500 + '长回答开头末尾验证标记'.length);
+    assert.equal(longInput.truncated, false);
     assert.ok(longInput.assistantAnswer.startsWith('长回答开头'));
     assert.ok(longInput.userQuestion.length > 0);
     assert.equal((await panelState()).count, 4);
@@ -1853,7 +1952,7 @@ try {
       'Changes outside the model excerpt kept stale suggestions',
     );
     await patch({ maxInputChars: 12000 });
-    record('长中文回答遵循 32000 字符上限，正文截取范围外的更新也使旧建议失效');
+    record('完整长中文回答送入 CLI，末尾更新使旧建议失效');
 
     const originalQuestion = await desktop.locator('.user-bubble').textContent();
     const fullQuestion = '问题开头' + '问🦀'.repeat(35000) + '问题结尾';
@@ -1866,20 +1965,16 @@ try {
       },
       { user: fullQuestion, answer: fullAnswer },
     );
-    for (const protocol of ['responses', 'chat_completions', 'anthropic_messages']) {
-      await patch({ protocol, maxInputChars: 0 });
-      await generate();
-      const raw = protocol === 'responses' ? lastBody.input : lastBody.messages.at(-1).content;
-      const sent = JSON.parse(raw).exchange;
-      assert.equal(sent.userQuestion, fullQuestion);
-      assert.equal(sent.assistantAnswer, fullAnswer);
-      assert.equal(sent.truncated, false);
-    }
+    await generate();
+    const sent = JSON.parse(lastBody.input).exchange;
+    assert.equal(sent.userQuestion, fullQuestion);
+    assert.equal(sent.assistantAnswer, fullAnswer);
+    assert.equal(sent.truncated, false);
     await desktop
       .locator('.user-bubble')
       .evaluate((node, text) => (node.textContent = text), originalQuestion);
-    await patch({ protocol: 'responses', maxInputChars: 12000 });
-    record('完整最近一问一答跨越原字符上限，三种模型协议均无前后端截断');
+    await patch({ maxInputChars: 12000 });
+    record('完整最近一问一答跨越原字符上限，原样传入 Codex CLI');
 
     const layoutBeforeReload = (await api('appearance')).body.ui.dockLayout;
     await desktop.reload();

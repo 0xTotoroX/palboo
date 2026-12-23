@@ -34,15 +34,16 @@ const pageAliases: Partial<Record<SettingsPage, string>> = {
   overview:
     '布局与位置 功能开关 外观与字体 主界面 预设 侧栏 页面浮层 桌面窗口 贴边 刘海 工作台位置 总开关 启用 停用 layout placement features switches appearance typography',
   outline: '大纲 目录 outline toc',
-  next: '下一步 建议 方向 stepwise jev suggestions directions',
+  next: '下一步 建议 方向 stepwise suggestions directions',
   prompts: '提示词 快捷指令 常用语 quick prompts phrases',
   'prompt-enhancement': 'prompt 优化 改写 增强 开关 prompt enhance rewrite',
   terminology: '术语 词库 高亮 terminology glossary dictionary',
   sites: '阅读 笔记 网页 网站 文件夹 obsidian notes web reader vault folder',
   board: '待办 清单 看板 提醒事项 tasks todo checklist board reminders',
-  'task-progress': '进度 任务进度 task progress',
   'agent-delegation':
     'Antigravity palboo Skill Grok Bot 派活 委派 插件 钩子 delegation plugin hook',
+  'cross-agent-memory': 'Antigravity Codex 跨 Agent 记忆增强 聊天记录 原话 历史 cross-agent-memory',
+  'codex-update-plan': 'Codex 步骤清单 update_plan 进度 任务进度 task progress step checklist',
   bots: 'Grok Bot BDK 机器人 名单 同步 接入 bot roster sync',
   'chat-archive': '归档 历史 清理 archive history cleanup',
   'git-history': 'Git 提交 分支 工作树 commit branch worktree diff',
@@ -60,10 +61,9 @@ const directAliases: Record<string, string> = {
   'settings-grokbot': 'Grok Bot BDK 机器人 名单 同步 接入',
   'settings-bot-setup': 'Grok Bot BDK 接入 安装 登录 连接 setup connect',
   'settings-prompt-enhancement': 'prompt 优化 改写 增强 开关',
-  'api-key': 'API key secret token 密钥',
-  'base-url': 'URL API base url endpoint 地址 接口',
-  'settings-limits':
-    '高级设置 协议 环境变量 超时 最大输入 输出 advanced protocol env timeout limits',
+  'settings-cross-agent-memory-enabled': 'Antigravity Codex 跨 Agent 记忆增强 cross-agent-memory',
+  'settings-codex-update-plan-enabled':
+    'Codex 步骤清单 update_plan 进度 任务进度 task progress step checklist',
   'host-restart-policy': '启动 重启 强制 询问 自动重开 restart force ask',
   'settings-app-update': '检查更新 版本 更新应用 check update version',
   'connection-diagnostics':
@@ -128,7 +128,6 @@ const advancedStaticIds = new Set([
   'connection-troubleshooting',
   'cdp-endpoint',
   'settings-performance',
-  'settings-limits',
   'backup-export-options',
   'settings-dev',
 ]);
@@ -243,7 +242,7 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
       'direction-source',
       tr('方向来源'),
       tr('建议生成'),
-      `${'自动探索 我来选择 智能挑选 automatic manual smart selection'} Jev`,
+      '自动探索 我来选择 automatic manual',
     ),
     item(
       'next',
@@ -336,12 +335,15 @@ function staticCatalogEntries(advanced: boolean): Entry[] {
     item('general', 'connection-troubleshooting', tr('排查连接问题'), tr('高级连接选项')),
     item('general', 'cdp-endpoint', tr('本机调试端口'), tr('排查连接问题')),
     item('general', 'settings-performance', tr('性能监测'), tr('排查连接问题')),
-    item('general', 'settings-model', tr('模型服务'), pageTitles.general, 'model service'),
-    item('general', 'provider', tr('模型来源'), tr('模型服务'), `Codex API ${tr('指定 API')}`),
-    item('general', 'model', tr('模型名称'), tr('模型服务'), 'model id'),
-    item('general', 'base-url', tr('API 地址'), tr('模型服务')),
-    item('general', 'api-key', tr('API 密钥'), tr('模型服务')),
-    item('general', 'settings-limits', tr('上下文与连接细节'), tr('模型服务')),
+    ...(['next', 'prompt-enhancement', 'terminology'] as const).map((page) =>
+      item(
+        page,
+        page + '-codex-model',
+        tr('模型'),
+        pageTitles[page],
+        'Codex model connection 测试连接 模型服务',
+      ),
+    ),
     item('general', 'settings-backup', tr('备份与恢复'), pageTitles.general, 'backup restore'),
     item('general', 'backup-export', tr('备份到文件'), tr('备份与恢复'), '导出 export'),
     item('general', 'backup-export-options', tr('备份内容选项'), tr('备份与恢复')),

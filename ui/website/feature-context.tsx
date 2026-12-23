@@ -24,7 +24,7 @@ export function FeatureContentExample({
   form,
   active,
 }: {
-  id: 'outline' | 'next' | 'prompts' | 'terms' | 'board' | 'bots' | 'task-progress';
+  id: 'outline' | 'next' | 'prompts' | 'terms' | 'board' | 'bots';
   form: EditableSettings;
   active: boolean;
 }) {

@@ -157,7 +157,6 @@ const ids = [
   'prompt',
   'model',
   'board',
-  'task-progress',
   'agent-delegation',
   'git-history',
   'sites',
@@ -746,7 +745,6 @@ const names = [
   '提示词优化',
   '模型切换',
   '任务清单',
-  '长任务进度',
   'Agent 委派',
   'Git',
   '阅读与网页',
@@ -944,7 +942,7 @@ test('one settings-based preview and the settings-ordered tabs replace the combi
       0,
     );
     assert.equal(await page.locator('.feature-panel:not([aria-hidden="true"])').count(), 1);
-    assert.equal(await page.locator('[data-settings-feature]').count(), 7);
+    assert.equal(await page.locator('[data-settings-feature]').count(), 6);
     await select(page, 'agent-delegation');
     const delegation = panel(page, 'agent-delegation');
     await delegation.getByRole('heading', { name: '本机 Agent' }).waitFor();
@@ -1341,8 +1339,7 @@ test('the real task board can edit and create tasks without leaving the shared f
       assert.equal(await list.locator('[data-list-task]').count(), 3);
       assert.equal(await list.locator('[data-level="3"]').count(), 1);
     }
-    await board.getByText('整理三个代表作品', { exact: true }).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: /详情/ }).click();
+    await board.getByText('整理三个代表作品', { exact: true }).dblclick();
     await board.getByRole('textbox', { name: '标题', exact: true }).fill('整理作品与截图');
     await board.getByRole('button', { name: '保存', exact: true }).click();
     await board.locator('.task-list-title').filter({ hasText: '整理作品与截图' }).waitFor();

@@ -61,6 +61,7 @@ import {
   conversationTurnElements,
   contextSnapshot,
   findWorkAssistantMessage,
+  workAnswerComplete,
   prepareWorkExchange,
   updateMountedTurnAnchor,
   terminologyExchange,
@@ -75,6 +76,7 @@ import {
   waitForStepwiseCancellation,
   verifyStepwiseRequest,
   clearPromptsForNewAssistant,
+  withholdStepwiseSuggestions,
   requestBridgeStepwise,
   resetStepwiseFeature,
   quickInputTarget,
@@ -279,7 +281,7 @@ function scanCurrent(generation, timerId) {
       return;
     }
   } else {
-    localWork.clear();
+    localWork.clear({ preserveTurn: Boolean(root) });
     cancelStepwiseRequest();
   }
   const session = root ? contextState.activeContext.sessionId : '';
@@ -307,6 +309,7 @@ function scanCurrent(generation, timerId) {
     if (outlineState.outlineHistorical) syncSelectedOutline();
   } else if (!outlineActive) clearOutlineReplyControls();
   if (!ready) {
+    const cleared = stepwiseActive && withholdStepwiseSuggestions();
     if (
       outlineActive &&
       !outlineState.outlineHistorical &&
@@ -314,7 +317,7 @@ function scanCurrent(generation, timerId) {
     )
       invalidateOutline(null, busy);
     const statusChanged = setScanStatus('not-ready', { busy });
-    if (statusChanged) renderFloat();
+    if (statusChanged || cleared) renderFloat();
     // Always recheck the live stop control, even when the native rows can be reused.
     if (busy) {
       scheduleScan(STREAM_IDLE_MS);
@@ -342,6 +345,12 @@ function scanCurrent(generation, timerId) {
     return;
   }
 
+  const waitingForReply = stepwiseActive && !workAnswerComplete(message, root);
+  if (waitingForReply) {
+    const cleared = withholdStepwiseSuggestions();
+    if (setScanStatus('answer-incomplete', {}) || cleared) renderFloat();
+  }
+
   const nextAssistantMessageId = assistantMessageId(message);
   const answerChanged = contextState.activeContext.assistantMessageId !== nextAssistantMessageId;
   if (answerChanged) {
@@ -362,7 +371,8 @@ function scanCurrent(generation, timerId) {
     contextState.lastAssistantAt = now;
     shellState.surpriseUntil = now + NEW_ANSWER_EXPRESSION_MS;
     scheduleExpressionRefresh(NEW_ANSWER_EXPRESSION_MS);
-    setScanStatus('assistant-changed', { hash, textLength: assistantText.length });
+    if (!waitingForReply)
+      setScanStatus('assistant-changed', { hash, textLength: assistantText.length });
     // 已完成的另一聊天可马上阅读。生成仍使用同一稳定窗口和上下文校验。
     const refreshOnSwitch =
       switched &&
@@ -371,7 +381,7 @@ function scanCurrent(generation, timerId) {
     const renderTogether =
       refreshOnSwitch &&
       (shellState.layoutMode === 'workbench' || shellState.activeTab === 'outline');
-    if (stepwiseActive) {
+    if (stepwiseActive && !waitingForReply) {
       clearPromptsForNewAssistant(hash, { render: !renderTogether });
     } else if (!renderTogether) {
       emitSignal('render', undefined);
@@ -388,7 +398,7 @@ function scanCurrent(generation, timerId) {
   }
 
   if (now - contextState.lastAssistantAt < STREAM_IDLE_MS) {
-    setScanStatus('assistant-settling', { hash });
+    if (!waitingForReply) setScanStatus('assistant-settling', { hash });
     scheduleScan(STREAM_IDLE_MS);
     return;
   }
@@ -415,6 +425,8 @@ function scanCurrent(generation, timerId) {
     if (statusChanged) renderFloat();
     return;
   }
+
+  if (waitingForReply) return;
 
   const userText = message.markdown ? message.userText : findPreviousUserText(message);
   const bridgeKey = bridgeRequestKey(userText, assistantText);
@@ -572,11 +584,15 @@ function installObserver() {
 }
 
 function onWorkNotification(event) {
-  if (localWork.changed(event)) {
-    cancelStepwiseRequest();
-    if (outlineState.outlineHistorical) invalidateOutline();
-    scheduleScan();
+  if (!localWork.changed(event, contextState.activeContext.sessionId)) return;
+  cancelStepwiseRequest();
+  const method = event.data.method ?? event.data.notification?.method;
+  if (method === 'turn/started' && stepwiseEnabled()) {
+    const cleared = withholdStepwiseSuggestions();
+    if (setScanStatus('not-ready', { busy: true }) || cleared) renderFloat();
   }
+  if (outlineState.outlineHistorical) invalidateOutline();
+  scheduleScan();
 }
 
 function stopRuntime() {
@@ -829,6 +845,16 @@ function syncTools() {
       command: panelCommand,
       readComposer: () => (isCurrentInstance() ? quickInputTarget() : null),
       tasksEnabled: () => isCurrentInstance() && runtimeState.settings?.taskBoardEnabled === true,
+      loadTaskImage: ({ id, remoteId, imageId, revision }) =>
+        bridgeCall('/tasks/command', {
+          op: 'nativeTasks',
+          action: 'image',
+          id,
+          remoteId,
+          imageId,
+          revision,
+          original: true,
+        }),
       finishDesktopDrop: (input) => bridgeCall('/features', input),
     });
   if (grokbotEnabled() || runtimeState.settings?.agentDelegationEnabled === true) {

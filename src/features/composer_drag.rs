@@ -1,5 +1,5 @@
 // [INPUT]: Authenticated desktop drag source and the current Codex binding.
-// [OUTPUT]: Owner-checked staging and drop approval. Draft content stays on the local connection.
+// [OUTPUT]: Owner-checked staging and drop approval. Task rows, image references and optional intro stay local.
 // [POS]: Workbench feature dispatch; the host owns drag targets and performs editor writes.
 // [PROTOCOL]: Keep src/features/AGENTS.md in sync.
 use anyhow::{Context, Result, ensure};
@@ -68,7 +68,10 @@ impl App {
                 "拖动内容无效"
             );
             let drag = if id == "board" {
-                json!({"task":value["task"]})
+                let images=value["images"].as_array().map(|ids|ids.iter().map(|r|
+                    json!({"id":r["id"],"revision":r["revision"],"remoteId":r["remoteId"],"imageId":r["imageId"]})
+                ).collect::<Vec<_>>()).unwrap_or_default();
+                json!({"task":value["task"],"intro":value["intro"].as_str().unwrap_or_default(),"images":images})
             } else {
                 json!({"agent":value["agent"]})
             };

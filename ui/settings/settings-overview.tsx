@@ -137,7 +137,6 @@ export function SettingsOverview({
     next: settings.enabled,
     prompts: settings.quickPromptsEnabled,
     board: tasks.store.boardEnabled,
-    'task-progress': settings.taskProgressEnabled === true,
     model: models.preferences.enabled,
     terms: features.features.some((entry) => entry.id === 'terms' && entry.open),
   };
@@ -259,7 +258,11 @@ export function SettingsOverview({
           <div className="overview-identity">
             <h2>{titles.next}</h2>
             <strong>
-              <a href="#settings-model">{settings.model || tr('未配置模型')}</a>
+              <a href="#settings-next/next-codex-model">
+                {settings.codexModel === null
+                  ? tr('未配置模型')
+                  : settings.codexModel || tr('跟随当前 Codex 会话')}
+              </a>
             </strong>
             <p className="overview-muted">
               {!settings.enabled
@@ -287,11 +290,7 @@ export function SettingsOverview({
         </div>
         <dl className="overview-footer">
           <Metric label={tr('方向')} href="#settings-next/settings-directions">
-            {
-              { auto: tr('自动探索'), manual: tr('自选方向'), smart: tr('智能挑选') }[
-                settings.directionSource
-              ]
-            }
+            {{ auto: tr('自动探索'), manual: tr('自选方向') }[settings.directionSource]}
           </Metric>
           <Metric label={tr('数量')} href="#settings-next/max-items">
             {tr('最多 {{count}} 条', { count: settings.maxItems })}

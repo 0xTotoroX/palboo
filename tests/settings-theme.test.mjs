@@ -214,7 +214,7 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
 <Field label="服务地址" id="draft"><Input id="draft" defaultValue="保留草稿"/></Field>
 <Field label="显示方式" id="select"><NativeSelect id="select" controlWidth="short" defaultValue="a"><option value="a">跟随当前窗口 / Follow the current window</option><option value="b">固定显示器 / Fixed display</option></NativeSelect></Field>
 <NativeSelect aria-label="液态材质" action={<LiquidVariantToggle id="clear-star" label="Clear 变体" value="clear" onChange={()=>{}}/>}><option>液态</option></NativeSelect>
-<Input id="padded-input" className="pr-[43px]" defaultValue="example"/>
+<Input id="padded-input" className="pr-8" defaultValue="example"/>
 <IconButton id="icon" aria-label="刷新"><Icon name="refresh"/></IconButton>
 <Button id="action">保存</Button><Button disabled id="disabled">不可用</Button>
 <Button id="outline" variant="outline">检查连接</Button>
@@ -398,7 +398,7 @@ window.render=(host,appearance,advanced)=>window.mount.render(<div className="se
       await page.waitForFunction(() => !document.querySelector('.settings-theme-trigger').disabled);
     };
     const fixedGeometry = await geometry();
-    assert.equal(fixedGeometry.reservedPadding, '43px');
+    assert.equal(fixedGeometry.reservedPadding, '32px');
     assert.equal(fixedGeometry.iconPadding, '0px');
     await page.locator('.settings-theme-trigger').click();
     assert.deepEqual(

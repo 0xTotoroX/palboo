@@ -1,11 +1,14 @@
-/* [INPUT]: Work 主聊天的原生账号、用户、聊天 ID 和已选择的文字参考资料。
+/* [INPUT]: Work 主聊天的原生账号、用户、聊天状态和已选择的文字参考资料。
  * [OUTPUT]: 绑定目标聊天的原生引用；提交和失败恢复由宿主负责。
  * [POS]: Side Chat 带回和转独立 Work 聊天的原生引用适配。
  * [PROTOCOL]: 变更时核对 ui/codex/AGENTS.md。 */
 import { tr } from '../shared/i18n.js';
 
+export const cloudConversationState = (runtime) =>
+  runtime.c.Kktf?.exports ?? runtime.c.MrGp?.exports;
+
 export const cloudReferenceField = (runtime) =>
-  runtime.c.LVH0?.exports?.BR ?? runtime.c.Ow2S?.exports?.Qc;
+  runtime.c.LVH0?.exports?.BR ?? runtime.c.LVH0?.exports?.Qc ?? runtime.c.Ow2S?.exports?.Qc;
 
 export function cloudReferenceTarget(runtime, scope, id) {
   const account = runtime.c.SPnB?.exports;
@@ -16,7 +19,7 @@ export function cloudReferenceTarget(runtime, scope, id) {
     !cloudReferenceField(runtime) ||
     !runtime.c.aFoA?.exports?.CL ||
     !runtime.c.aFoA?.exports?.Dg ||
-    !runtime.c.MrGp?.exports?.Jv ||
+    !cloudConversationState(runtime)?.Jv ||
     typeof scope.watch !== 'function'
   )
     return null;

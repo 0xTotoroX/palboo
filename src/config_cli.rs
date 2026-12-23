@@ -1,5 +1,5 @@
 // [INPUT]: CLI JSON patches, existing authenticated Runtime and backend revision snapshots.
-// [OUTPUT]: Discoverable settings, catalogs, glossary transfer, guarded writes and authenticated configuration of the current App mode.
+// [OUTPUT]: Discoverable settings, catalogs, glossary transfer, guarded task relocation and writes and authenticated configuration of the current App mode.
 // [POS]: Thin local service client; no direct config-file edits, host launch or MCP server.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 pub(crate) mod ipc;
@@ -28,9 +28,11 @@ pub enum Scope {
     Performance,
     WebLibrary,
     AgentDelegation,
+    CodexUpdatePlan,
+    CrossAgentMemory,
     IcloudBackup,
 }
-const SCOPES: [Scope; 11] = [
+const SCOPES: [Scope; 13] = [
     Scope::Settings,
     Scope::Appearance,
     Scope::Surfaces,
@@ -41,6 +43,8 @@ const SCOPES: [Scope; 11] = [
     Scope::Performance,
     Scope::WebLibrary,
     Scope::AgentDelegation,
+    Scope::CodexUpdatePlan,
+    Scope::CrossAgentMemory,
     Scope::IcloudBackup,
 ];
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -61,13 +65,6 @@ pub enum Command {
     Schema { scope: Option<Scope> },
     /// 读取配置和修订号；不回读密钥原文
     Get { scope: Option<Scope> },
-    /// 读取当前 Codex 聊天的目标编号和状态
-    ProgressGoal,
-    #[command(hide = true)]
-    Progress {
-        #[command(subcommand)]
-        command: crate::tasks_cli::Command,
-    },
     /// 在 ChatGPT 内打开已保存的网站；obsidian 表示本地阅读器
     OpenWebsite { id: String },
     /// 读取工作台菜单、显隐，或选择位置和预设
@@ -165,6 +162,8 @@ impl Scope {
             Self::Performance => "performance",
             Self::WebLibrary => "web-library",
             Self::AgentDelegation => "agent-delegation",
+            Self::CodexUpdatePlan => "codex-update-plan",
+            Self::CrossAgentMemory => "cross-agent-memory",
             Self::IcloudBackup => "icloud-backup",
         }
     }
@@ -180,12 +179,16 @@ impl Scope {
             Self::Performance => ("performance", None),
             Self::WebLibrary => ("web-library", None),
             Self::AgentDelegation => ("agent-delegation", None),
+            Self::CodexUpdatePlan => ("codex/update-plan", None),
+            Self::CrossAgentMemory => ("codex/cross-agent-memory", None),
             Self::IcloudBackup => ("backup", Some(json!({"op":"icloudStatus"}))),
         }
     }
     fn write(self) -> &'static str {
         match self {
             Self::IcloudBackup => "backup",
+            Self::CodexUpdatePlan => "codex/update-plan",
+            Self::CrossAgentMemory => "codex/cross-agent-memory",
             Self::Layout => "features",
             Self::ModelControl => "model-control/preferences",
             Self::Tasks => "tasks/command",
@@ -200,7 +203,7 @@ fn redacted(value: &Value) -> Value {
                 .map(|(k, v)| {
                     (
                         k.clone(),
-                        if ["apiKey", "jevApiKey", "token", "runtimeToken"].contains(&k.as_str()) {
+                        if ["apiKey", "token", "runtimeToken"].contains(&k.as_str()) {
                             json!("[redacted]")
                         } else {
                             redacted(v)
@@ -310,7 +313,6 @@ fn prepare(scope: Scope, mut patch: Value, before: &Value) -> Result<Value> {
     }
     match scope {
         Scope::Settings => {
-            merge_object(&mut patch, "jev", &before["jev"])?;
             serde_json::from_value::<crate::settings::Update>(patch.clone())
                 .context("设置字段类型无效")?;
             guard(
@@ -325,6 +327,9 @@ fn prepare(scope: Scope, mut patch: Value, before: &Value) -> Result<Value> {
             merge_object(&mut patch, "settingsAccent", &before["settingsAccent"])?;
             merge_object(&mut patch, "startup", &before["startup"])?;
             merge_object(&mut patch, "lifecyclePreview", &before["lifecyclePreview"])?;
+        }
+        Scope::CodexUpdatePlan | Scope::CrossAgentMemory => {
+            ensure!(patch["enabled"].is_boolean(), "enabled 应为布尔值")
         }
         Scope::AgentDelegation | Scope::IcloudBackup => {
             if matches!(scope, Scope::IcloudBackup) {
@@ -375,6 +380,7 @@ fn prepare(scope: Scope, mut patch: Value, before: &Value) -> Result<Value> {
             }
             if [
                 "update",
+                "relocate",
                 "remove",
                 "deleteBoth",
                 "resolve",
@@ -478,13 +484,9 @@ fn dangerous(scope: Scope, patch: &Value, before: &Value) -> bool {
                         .any(|site| !next.iter().any(|new| new["id"] == site["id"]))
                 })
             })))
-        || patch["clearApiKey"] == true
         || op == "main-preset-delete"
         || (op == "main-preset-save" && patch.get("id").is_some())
-        || patch["clearJevApiKey"] == true
         || patch["hostRestartPolicy"] == "force"
-        || patch["jevConsent"] == true
-        || (patch["jev"]["consent"] == true && before["jev"]["consent"] != true)
         || patch["syncEnabled"] == true
         || (op == "editHierarchy"
             && matches!(
@@ -651,19 +653,6 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
         Command::Schema { scope } => scope
             .map(schema)
             .unwrap_or_else(|| Value::Array(SCOPES.into_iter().map(schema).collect())),
-        Command::ProgressGoal => crate::tasks::goal::current()?,
-        Command::Progress { command } => {
-            ensure!(
-                matches!(
-                    command,
-                    crate::tasks_cli::Command::Progress { .. }
-                        | crate::tasks_cli::Command::ProgressStatus { .. }
-                ),
-                "此入口只处理目标进度"
-            );
-            let (paths, require_live) = crate::tasks_cli::resolve_paths(data_dir)?;
-            return crate::tasks_cli::run(&paths, command, true, require_live).await;
-        }
         command => {
             let paths = resolve_paths(data_dir)?;
             crate::i18n::set_language(&crate::panel::Preferences::read(&paths).language);
@@ -1109,7 +1098,7 @@ mod tests {
         // New backend preference fields must be discoverable to an Agent, even before a service is running.
         let settings = serde_json::to_value(crate::settings::Options::default()).unwrap();
         for field in settings.as_object().unwrap().keys() {
-            if ["directionCatalogVersion"].contains(&field.as_str()) {
+            if ["directionCatalogVersion", "maxInputChars", "timeoutMs"].contains(&field.as_str()) {
                 continue;
             }
             assert!(
@@ -1196,16 +1185,10 @@ mod tests {
     }
     #[test]
     fn secrets_and_dangerous_operations() {
-        let v = redacted(
-            &json!({"patch":{"apiKey":"secret","jevApiKey":"other"},"apiKeyConfigured":true}),
-        );
+        let v = redacted(&json!({"patch":{"apiKey":"secret"},"apiKeyConfigured":true}));
         assert!(!v.to_string().contains("secret"));
         assert_eq!(v["apiKeyConfigured"], true);
-        assert!(dangerous(
-            Scope::Settings,
-            &json!({"clearApiKey":true}),
-            &json!({})
-        ));
+        assert!(prepare(Scope::Settings, json!({"clearApiKey":true}), &json!({})).is_err());
         assert!(dangerous(
             Scope::Settings,
             &json!({"quickPrompts":[]}),
@@ -1225,11 +1208,6 @@ mod tests {
             Scope::Terminology,
             &json!({"action":"remove-import"}),
             &json!({})
-        ));
-        assert!(dangerous(
-            Scope::Settings,
-            &json!({"jev":{"consent":true}}),
-            &json!({"jev":{"consent":false}})
         ));
     }
 }

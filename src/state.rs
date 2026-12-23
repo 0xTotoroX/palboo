@@ -70,7 +70,6 @@ pub struct App {
     pub(crate) model_requests: crate::model_requests::Requests,
     pub(crate) performance: Mutex<crate::performance::Monitor>,
     pub(crate) surfaces: Mutex<crate::surfaces::Surfaces>,
-    pub(crate) chat_projects: Arc<std::sync::Mutex<crate::chat_project::Index>>,
     pub(crate) chat_outline: Mutex<crate::chat_outline::Connections>,
     pub(crate) chat_archive_access: std::sync::Mutex<crate::chat_archive::Access>,
     pub(crate) features: Arc<Mutex<crate::features::Features>>,
@@ -113,9 +112,7 @@ impl App {
             },
             enabled: config.performance.integration_enabled,
         };
-        let model = Model::load(&config)
-            .with_key(paths.load_key().ok().flatten())
-            .with_jev_key(paths.load_named_key("jevApiKey").ok().flatten());
+        let model = Model::load(&config);
         let tasks = crate::tasks::Service::load(&paths);
         let model_control = crate::model_control::Control::load(&paths);
         // Make legacy surface migrations visible to the settings-mode inference.
@@ -142,10 +139,6 @@ impl App {
                     (
                         crate::features::GIT_HISTORY,
                         model.options.git_history_enabled,
-                    ),
-                    (
-                        crate::features::TASK_PROGRESS,
-                        model.options.task_progress_enabled,
                     ),
                     ("sites", web_library.enabled()),
                     (
@@ -205,7 +198,6 @@ impl App {
             views,
             shutdown: Notify::new(),
             closing: watch::channel(false).0,
-            chat_projects: Arc::new(std::sync::Mutex::new(crate::chat_project::Index::local())),
             chat_outline: Mutex::new(crate::chat_outline::Connections::default()),
             panel: Mutex::new(panel),
             model_control: Mutex::new(model_control),

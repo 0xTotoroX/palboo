@@ -197,13 +197,7 @@ function statusToneForView(expression) {
     if (!runtimeState.settingsLoaded) return 'busy';
     if (/失败|错误|不可用/i.test(runtimeState.settingsStatus)) return 'error';
     if (outlineEnabled() && !stepwiseEnabled()) return 'ready';
-    if (
-      stepwiseEnabled() &&
-      runtimeState.settings.baseUrlConfigured &&
-      runtimeState.settings.model &&
-      runtimeState.settings.apiKeyConfigured
-    )
-      return 'ready';
+    if (stepwiseEnabled() && runtimeState.settings.available) return 'ready';
     return 'idle';
   }
   return statusTone(expression);

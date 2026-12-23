@@ -1,10 +1,12 @@
 /* [INPUT]: Drag handles in the mounted workbench and the host's current composer.
- * [OUTPUT]: An in-page or desktop drag session. DataTransfer contains only a one-use identity.
+ * [OUTPUT]: A one-use drag identity independent of the internal board drag. Task rows, optional introduction and scoped image IDs travel separately.
  * [POS]: Shared by the checklist, delegation panel and Codex drop receiver. */
 import { createContext, useContext, type DragEvent } from 'react';
 
 export const COMPOSER_DRAG_TYPE = 'application/x-palboo-composer';
-export type ComposerDrag = { task: string } | { agent: Record<string, unknown> };
+export type TaskImageRef = { id: string; remoteId: string; revision: number; imageId: string };
+export type ComposerDrag =
+  { task: string; intro?: string; images?: TaskImageRef[] } | { agent: Record<string, unknown> };
 export type DesktopDragRequest = {
   ticket: string;
   value?: ComposerDrag;
@@ -76,9 +78,13 @@ export function composerDrag(
       const target = desktop ? null : resolveTarget?.();
       const value = (target || desktop) && event.isTrusted && grab();
       if (!value || !event.dataTransfer) {
+        // A local board drag has its own scoped payload even without a chat target.
+        if (!target && !desktop && event.dataTransfer?.types.includes('application/x-palboo-board'))
+          return;
         event.preventDefault();
         return;
       }
+      event.dataTransfer.clearData('application/x-palboo-board');
       const id = crypto.randomUUID();
       event.stopPropagation();
       event.dataTransfer.effectAllowed = 'copy';

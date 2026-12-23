@@ -38,7 +38,7 @@ type Preview = {
   available?: string[];
 };
 const fileLabels: Record<string, string> = {
-  'config.json': '功能与模型服务',
+  'config.json': '功能设置',
   'panel.json': '外观与字体',
   'features.json': '布局与预设',
   'surfaces.json': '贴边与材质',
@@ -49,7 +49,6 @@ const fileLabels: Record<string, string> = {
   'terminology-store.json': '术语与导入记录',
   'terminology-library.json': '基础术语',
   'terminology-manual.json': '个人术语',
-  'secrets.json': 'API 密钥',
   'reader-preferences.json': '阅读器布局',
 };
 function targetLabel(label: string) {
@@ -81,7 +80,6 @@ export function BackupSettings({
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [data, setData] = useState(false);
-  const [secrets, setSecrets] = useState(false);
   const [encrypt, setEncrypt] = useState(false);
   const [password, setPassword] = useState('');
   const [importPassword, setImportPassword] = useState('');
@@ -247,8 +245,7 @@ export function BackupSettings({
     const result = await request<{ data: string; filename: string }>('backup', {
       op: 'export',
       includeData: advanced && data,
-      includeSecrets: advanced && secrets,
-      password: advanced && (encrypt || secrets) ? password : '',
+      password: advanced && encrypt ? password : '',
     });
     const blob = new Blob([Uint8Array.from(atob(result.data), (c) => c.charCodeAt(0))], {
       type: 'application/octet-stream',
@@ -280,7 +277,6 @@ export function BackupSettings({
       target: advanced && multipleTargets ? (copy ? copyTarget : restoreTarget) : 'current',
       sections: selected,
       includeData: selected.includes('data'),
-      includeSecrets: selected.includes('secrets'),
     });
     if (previewMode.current !== advanced) return;
     reviewOpener.current = copy ? 'backup-preview-copy' : 'backup-preview-restore';
@@ -333,7 +329,7 @@ export function BackupSettings({
     setMessage(tr('配置已应用；目标下次启动时生效。'));
     setStatus(await request<Status>('backup', { op: 'status' }));
   }
-  const passwordVisible = advanced && (encrypt || secrets);
+  const passwordVisible = advanced && encrypt;
   const scopeFields = (selected: string[], setSelection: typeof setRestoreSelection) => (
     <div className="settings-backup-sections" role="group" aria-label={tr('恢复范围')}>
       {status?.sections.map((item) => (
@@ -451,19 +447,11 @@ export function BackupSettings({
               onChange={setData}
             />
             <Toggle
-              label={tr('包含 API 密钥')}
-              checked={secrets}
+              label={tr('加密备份')}
+              checked={encrypt}
               disabled={blocked}
-              onChange={setSecrets}
+              onChange={setEncrypt}
             />
-            <SettingsCollapse open={!secrets} unmountOnExit>
-              <Toggle
-                label={tr('加密备份')}
-                checked={encrypt}
-                disabled={blocked}
-                onChange={setEncrypt}
-              />
-            </SettingsCollapse>
             <SettingsCollapse open={passwordVisible}>
               <Field id="backup-password" label={tr('备份密码')}>
                 <Input

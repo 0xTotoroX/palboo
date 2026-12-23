@@ -137,7 +137,6 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       assert.equal(await page.locator('#board-groups').isVisible(), true);
       // Reminders stay behind one closed disclosure; mount presence is enough here.
       assert.equal(await page.locator('#reminders-enabled').count(), 1);
-      assert.equal(await board.locator('.task-progress-module').count(), 0);
       assert.equal(await page.locator('#progress-sync-enabled').count(), 0);
       assert.deepEqual(await page.evaluate(() => window.commands), []);
       await page.getByRole('button', { name: '启停测试', exact: true }).click();
@@ -148,7 +147,7 @@ return <div className={'settings-app '+(dark?'dark':'')} style={{maxWidth:900,ma
       await board.getByRole('textbox', { name: '添加待办', exact: true }).fill('仅预览任务');
       await board.getByRole('textbox', { name: '添加待办', exact: true }).press('Enter');
       await board.getByText('仅预览任务', { exact: true }).click();
-      const rename = board.locator('.task-list-row input');
+      const rename = board.locator('.task-list-row .board-title-editor');
       await rename.fill('预览改名');
       await rename.press('Enter');
       await board.getByText('预览改名', { exact: true }).waitFor();

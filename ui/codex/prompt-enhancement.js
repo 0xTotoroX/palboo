@@ -215,6 +215,7 @@ export function installPromptEnhancer({
     try {
       const result = await request('/prompt/enhance', {
         requestId: snapshot.requestId,
+        sessionId: snapshot.id,
         text: snapshot.text,
       });
       if (pending !== snapshot) return;

@@ -1,6 +1,6 @@
 // [INPUT]: Stepwise 方向偏好与完整最近一问一答。
 // [OUTPUT]: 内置方向目录及增量升级、方向库校验、有效生成配置与带完整性标记的上下文快照。
-// [POS]: 三种方向来源的共享数据规则，不执行模型请求。
+// [POS]: 两种方向来源的共享数据规则，不执行模型请求。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
 use anyhow::{Result, bail};
@@ -11,9 +11,9 @@ use std::collections::HashSet;
 #[serde(rename_all = "camelCase")]
 pub enum DirectionSource {
     #[default]
+    #[serde(alias = "smart")]
     Auto,
     Manual,
-    Smart,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -106,7 +106,7 @@ pub fn upgrade(options: &mut crate::settings::Options) {
         return;
     }
     // Only add this catalog's new IDs. Removed older presets stay removed;
-    // edits, custom entries, selected order and smart eligibility stay intact.
+    // edits, custom entries, selected order and entry visibility stay intact.
     for mut item in defaults().into_iter().skip(6) {
         if !options
             .direction_library
@@ -259,7 +259,7 @@ mod tests {
     }
 
     #[test]
-    fn catalog_upgrade_preserves_edits_removals_selection_and_smart_eligibility() {
+    fn catalog_upgrade_preserves_edits_removals_selection_and_entry_visibility() {
         let temp = tempfile::tempdir().unwrap();
         let paths = crate::config::Paths::new(Some(temp.path().into())).unwrap();
         let fresh = paths.load().unwrap();
@@ -281,6 +281,7 @@ mod tests {
         }});
         std::fs::write(paths.config(), serde_json::to_vec(&value).unwrap()).unwrap();
         let mut upgraded = paths.load().unwrap();
+        assert_eq!(upgraded.stepwise.direction_source, DirectionSource::Auto);
         assert_eq!(&upgraded.stepwise.direction_library[..6], &legacy);
         assert_eq!(upgraded.stepwise.direction_library.len(), 12);
         assert!(

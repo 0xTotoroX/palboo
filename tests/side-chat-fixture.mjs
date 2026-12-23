@@ -1,5 +1,5 @@
 /* [INPUT]: Real Palboo browser modules and synthetic native chat state.
- * [OUTPUT]: Isolated split/unified panel hosts, editors/history/routing, text cards and async mutation hooks.
+ * [OUTPUT]: Isolated split, unified and dedicated right-panel hosts, editors/history/routing, text cards and async mutation hooks.
  * [POS]: Shared browser fixture for side-chat append, promotion and history-range regressions.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import { build } from 'esbuild';
@@ -55,6 +55,14 @@ button{width:32px;height:32px}
         conversationId: 'parent',
         hostId: 'local',
       };
+      const localRoute = (id) => ({
+        pathname: '/local/' + id,
+        routeTemplate: '/local/:conversationId',
+        routeConversationId: id,
+        clientThreadId: 'client-' + id,
+      });
+      if (options.dedicatedPanel && !options.cloud)
+        Object.assign(window.parentScope, localRoute('parent'), { hostId: null });
       window.parentDraft = main.textContent;
       window.meta = {
         id: 'side-a',
@@ -70,6 +78,11 @@ button{width:32px;height:32px}
       window.cloudMapping = {};
       window.watchers = new Set();
       window.account = 'account';
+      window.outstandingReads = 0;
+      function readResult(value) {
+        window.outstandingReads++;
+        return { ...value, [Symbol.dispose]: () => window.outstandingReads-- };
+      }
       window.execution = { inProgress: !!options.busy };
       window.forkSource = { parentId: 'parent', turnId: 'turn-1' };
       window.hooks = {};
@@ -133,6 +146,11 @@ button{width:32px;height:32px}
           },
         ]),
       );
+      if (options.dedicatedPanel) {
+        panel.dataset.appShellTabPanelController = 'right';
+        Object.assign(controllers.right, { panelId: 'right', activeTab$: 'active-tab' });
+      }
+      const composerScope = {};
       window.attachScope = (element, value) => {
         const scope = {
           node: {},
@@ -140,6 +158,7 @@ button{width:32px;height:32px}
           value,
           get(key, id) {
             if (stores[key]) return stores[key].get(id);
+            if (key === 'active-tab') return window.activeTab;
             if (key === 'account') return window.account;
             if (key === 'user') return 'user';
             if (key === 'quotes') return window.quotes.get(id) ?? [];
@@ -174,7 +193,12 @@ button{width:32px;height:32px}
               if (key === 'card-submitting') return window.cardSubmitting;
             },
           };
-          fiber.memoizedState.next = { memoizedState: { current: composer } };
+          if (options.dedicatedPanel) composer.scope = composerScope;
+          fiber.memoizedState.next = {
+            memoizedState: options.dedicatedPanel
+              ? [composer, [value, composerScope]]
+              : { current: composer },
+          };
         }
         const root = { child: fiber };
         root.stateNode = { current: root };
@@ -217,6 +241,8 @@ button{width:32px;height:32px}
               },
         },
       };
+      window.tab.tabId = panel.dataset.tabId;
+      window.activeTab = window.tab;
       stores.right.set(panel.dataset.tabId, window.tab);
       const rpc = {
         async createPastedTextAttachment(text, label, filename) {
@@ -237,14 +263,14 @@ button{width:32px;height:32px}
           };
         },
         async getThreadExecutionState() {
-          return window.execution;
+          return readResult(window.execution);
         },
         async listThreadTurns(id, opts) {
           window.log.push(['turns', opts]);
           await window.hooks.history?.();
-          return {
+          return readResult({
             response: window.pages[opts.cursor ? Number(opts.cursor) : 0],
-          };
+          });
         },
         async getConversationTitleInput() {
           return {
@@ -290,7 +316,7 @@ button{width:32px;height:32px}
           Object.entries({
             ...(options.pastedCards
               ? {
-                  [options.currentAttachment ? 'CiLO' : 'TSib']: {
+                  [options.dedicatedPanel ? 'I1cu' : options.currentAttachment ? 'CiLO' : 'TSib']: {
                     VH: 'pasted-cards',
                     kV: 'card-generation',
                     YH: 'card-mode',
@@ -304,13 +330,19 @@ button{width:32px;height:32px}
                   },
                 }
               : {}),
+            ...(options.dedicatedPanel
+              ? { ZU27: { It: controllers.right }, Sd8U: { PR: composerScope } }
+              : {}),
             XXJV: {
-              ...(options.unifiedPanels
-                ? {
-                    A0: () => controllers.right,
-                    KE: (scope, id) => (scope.get(controllers.right.tabById$, id) ? 'right' : null),
-                  }
-                : { getThreadPanelTabController: (name) => controllers[name] }),
+              ...(options.dedicatedPanel
+                ? {}
+                : options.unifiedPanels
+                  ? {
+                      A0: () => controllers.right,
+                      KE: (scope, id) =>
+                        scope.get(controllers.right.tabById$, id) ? 'right' : null,
+                    }
+                  : { getThreadPanelTabController: (name) => controllers[name] }),
               W3: (_scope, name) => {
                 window.log.push(['hide', name]);
                 document.querySelector('aside').hidden = true;
@@ -331,7 +363,9 @@ button{width:32px;height:32px}
             },
             TL6G: {
               O1: {
-                handlers: new Set(['navigate-to-route']),
+                handlers: options.dedicatedPanel
+                  ? { 'navigate-to-route': new Set([() => {}]) }
+                  : new Set(['navigate-to-route']),
                 dispatchHostMessage(message) {
                   window.log.push(['navigate', message.path]);
                   window.navigated = true;
@@ -341,6 +375,7 @@ button{width:32px;height:32px}
                   const nextScope = {
                     routeKind: options.cloud ? 'chatgpt-thread' : 'local-thread',
                     conversationId: id,
+                    ...(options.dedicatedPanel && !options.cloud ? localRoute(id) : {}),
                     hostId: options.explicitDestinationHost ? 'local' : null,
                   };
                   window.attachScope(main, nextScope);
@@ -348,14 +383,20 @@ button{width:32px;height:32px}
                 },
               },
             },
-            DBCl: { _RT: (id) => `/local/${id}` },
-            tl5a: { qX: 'thread-host' },
+            ...(options.dedicatedPanel
+              ? {
+                  V3rO: { zd: () => options.destinationHost },
+                }
+              : {
+                  DBCl: { _RT: (id) => `/local/${id}` },
+                  tl5a: { qX: 'thread-host' },
+                }),
             fKdM: { v: 'recents' },
             SPnB: { chatGptAuthenticatedAccountId$: 'account', o8: 'user' },
-            LVH0: { BR: 'quotes' },
+            LVH0: { [options.dedicatedPanel ? 'Qc' : 'BR']: 'quotes' },
             aFoA: { CL: 'server-id', Dg: 'client-id', kc: (get, id) => get('server-id', id) ?? id },
             OOaz: { co: () => 'new-cloud-id' },
-            MrGp: {
+            [options.dedicatedPanel ? 'Kktf' : 'MrGp']: {
               Ik: 'temporary',
               Jv: 'mapping',
               iF: (_scope, id, opts) => window.log.push(['new-cloud', id, opts]),
@@ -370,7 +411,7 @@ button{width:32px;height:32px}
                 };
               },
             },
-            ISgP: { [options.unifiedPanels ? 'Op' : 'O']: 'cloud-turns' },
+            ISgP: { [options.unifiedPanels || options.dedicatedPanel ? 'Op' : 'O']: 'cloud-turns' },
             kkdx: { o: ({ message }) => message },
           }).map(([id, exports]) => [id, { exports }]),
         ),

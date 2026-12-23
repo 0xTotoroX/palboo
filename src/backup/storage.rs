@@ -63,6 +63,9 @@ fn directory(root: &Path, relative: &str) -> Result<PathBuf> {
 }
 fn restore(paths: &Paths, recovery: &Recovery) -> Result<()> {
     for (name, bytes) in &recovery.before {
+        if name == "secrets.json" {
+            continue;
+        }
         owned(name)?;
         let path = directory(&paths.root, name)?;
         if let Some(bytes) = bytes {
@@ -152,6 +155,9 @@ pub fn undo_files(paths: &Paths) -> Result<BTreeMap<String, Option<Vec<u8>>>> {
     let recovery = latest(paths)?.context("没有可恢复的上次操作")?;
     let mut out = BTreeMap::new();
     for (name, bytes) in recovery.before {
+        if name == "secrets.json" {
+            continue;
+        }
         owned(&name)?;
         let current = super::snapshot::read(&paths.root, &name)?;
         ensure!(

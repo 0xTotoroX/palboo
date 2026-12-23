@@ -332,7 +332,9 @@ integration: try {
   );
   assert.equal(await page.evaluate(() => host.triggerEvents), 0);
   record('authenticated passive state observes correlated capabilities without opening menus');
-  const catalogSettings = await request('settings', { provider: 'codex', model: 'alpha' });
+  assert.equal((await request('settings')).body.codexModel, null);
+  assert.equal((await request('settings', { codexModel: 'unlisted' })).status, 400);
+  const catalogSettings = await request('settings', { codexModel: 'alpha' });
   assert.equal(catalogSettings.status, 200);
   const menusBefore = await page.evaluate(() => host.triggerEvents);
   const catalog = await request('settings/models');
@@ -349,7 +351,7 @@ integration: try {
   assert.deepEqual((await request('settings/models')).body.models, ['alpha', 'beta']);
   await api('preferences', { revision: disabledCatalog.revision, patch: { enabled: true } });
   await closeModelSurface();
-  await request('settings', { provider: 'api' });
+  assert.equal((await request('settings', { provider: 'api' })).status, 400);
   record(
     'settings list matches quick switch catalog even when switching is disabled, without selecting a model',
   );

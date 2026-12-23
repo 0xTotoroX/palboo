@@ -557,7 +557,7 @@ test('first real session copies settings privately and later sessions preserve d
   assert.equal(config.stepwise.generationMode, 'manual');
   assert.equal(config.model, 'test-model');
   assert.equal(config.stepwise.maxItems, 3);
-  assert.equal(statSync(join(data, 'secrets.json')).mode & 0o777, 0o600);
+  assert.equal(existsSync(join(data, 'secrets.json')), false);
   config.model = 'dev-only';
   writeFileSync(join(data, 'config.json'), JSON.stringify(config));
   initializeData(source, data, { ...host, target: { id: 'two' } });

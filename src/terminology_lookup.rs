@@ -47,14 +47,6 @@ fn normalize(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn analysis_model(model: &crate::model::Model) -> crate::model::Model {
-    let mut analysis = model.clone();
-    // Twelve quoted concepts plus disambiguation need more room than short Stepwise suggestions.
-    // This request-local budget never changes saved settings or the external provider.
-    analysis.options.max_output_tokens = analysis.options.max_output_tokens.max(8192);
-    analysis
-}
-
 fn stage_error(stage: &str, error: anyhow::Error) -> anyhow::Error {
     // Never display a remote response body, a configured URL or private prompt data.
     let detail = if error
@@ -283,7 +275,15 @@ async fn analyze_inner(app: &Arc<App>, client: &Arc<Client>, input: &Value) -> R
         question.len() + answer.len() <= 200_000,
         "上下文过长，本轮未做语义识别"
     );
-    let model = analysis_model(&*app.model.read().await).with_lease(lease);
+    let model = app.model.read().await.clone().for_scope(crate::model_requests::Scope::Terminology).with_lease(lease);
+    let model = app
+        .until_shutdown(app.resolve_auxiliary_model(
+            model,
+            Some(client),
+            Some(input["sessionId"].as_str().unwrap_or("")),
+        ))
+        .await?;
+    ensure!(current(app, client, id, true).await, "聊天已变化，未分析");
     let expansion = model.clone().with_lease(expansion_lease);
     let schema = json!({"type":"object","properties":{"candidates":{"type":"array","items":{"type":"object","properties":{"quote":{"type":"string"},"name":{"type":"string"},"english":{"type":"string"},"meaning":{"type":"string"},"domain":{"type":"string"},"searchQuery":{"type":"string"}},"required":["quote","name","english","meaning","domain","searchQuery"],"additionalProperties":false}}},"required":["candidates"],"additionalProperties":false});
     let data = json!({"title":input["title"],"question":question,"answer":answer});
@@ -535,57 +535,34 @@ mod tests {
     fn context() -> Value {
         json!({"title":"界面设计","question":"卡片背景用磨砂或液态，透明度跟主题走。","answer":"保留哑光、磨砂、液态和自定义背景。"})
     }
-    async fn chat_fixture(
-        reply: impl Fn(Value) -> Value + Clone + Send + Sync + 'static,
+    async fn cli_fixture(
+        directory: &std::path::Path,
+        reply: impl Fn(Value, String, Value) -> Value + Clone + Send + Sync + 'static,
     ) -> (Model, tokio::task::JoinHandle<()>) {
-        use axum::{Json, Router, routing::post};
+        use axum::{Form, Json, Router, routing::post};
         let router = Router::new().route(
-            "/{*path}",
-            post(move |Json(body): Json<Value>| {
-                let value = reply(body);
+            "/fixture",
+            post(move |Form(fields): Form<BTreeMap<String, String>>| {
+                let value = reply(
+                    serde_json::from_str(&fields["input"]).unwrap(),
+                    fields["instructions"].clone(),
+                    serde_json::from_str(&fields["schema"]).unwrap(),
+                );
                 async move { Json(value) }
             }),
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let mut model = Model::synthetic(format!("http://{}/v1", listener.local_addr().unwrap()));
-        model.options.protocol = "chat_completions".into();
+        let command = format!(
+            r#"exec /usr/bin/curl --noproxy '*' --fail --silent --data-urlencode 'input@-' --data-urlencode "schema@$schema" --data-urlencode "instructions=$instructions" -o "$output" 'http://{}/fixture'"#,
+            listener.local_addr().unwrap()
+        );
+        let binary = crate::stepwise_tests::fake_codex(directory, &command);
         let server = tokio::spawn(async move {
             axum::serve(listener, router).await.unwrap();
         });
-        (model, server)
+        (Model::fixture(Some(binary)), server)
     }
 
-    #[tokio::test]
-    async fn terminology_budget_completes_without_changing_suggestion_settings() {
-        let (mut model, server) = chat_fixture(|body| {
-            let complete = body["max_completion_tokens"].as_u64().unwrap() >= 8192;
-            json!({"choices":[{"finish_reason":if complete {"stop"} else {"length"},
-                "message":{"content":if complete {r#"{"candidates":[]}"#} else {r#"{"candidates":["#}}}]})
-        }).await;
-        model.options.max_output_tokens = 2000;
-        let schema = json!({"type":"object"});
-        assert!(
-            model
-                .complete_json("fixture", "fixture", &schema)
-                .await
-                .is_err()
-        );
-        assert_eq!(
-            analysis_model(&model)
-                .complete_json("fixture", "fixture", &schema)
-                .await
-                .unwrap(),
-            r#"{"candidates":[]}"#
-        );
-        assert_eq!(model.options.max_output_tokens, 2000);
-        for budget in [128, 2000, 8191, 8192, 8193, 16000] {
-            model.options.max_output_tokens = budget;
-            let analysis = analysis_model(&model);
-            assert_eq!(analysis.options.max_output_tokens, budget.max(8192));
-            assert_eq!(model.options.max_output_tokens, budget);
-        }
-        server.abort();
-    }
     #[tokio::test]
     async fn disambiguation_sends_context_and_all_senses_and_rejects_foreign_ids() {
         let mut library = terms();
@@ -597,17 +574,19 @@ mod tests {
         let candidates = [candidate(), json!({"name":"防抖","english":"Debouncing"})];
         let reply = Arc::new(std::sync::Mutex::new(Value::Null));
         let next = reply.clone();
-        let (model, server) = chat_fixture(move |body| {
-            let input: Value = serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
-            assert!(body["messages"][0]["content"].as_str().unwrap().contains("\"choices\""));
+        let fixture = tempfile::tempdir().unwrap();
+        let (model, server) = cli_fixture(fixture.path(), move |input, instructions, schema| {
+            assert!(instructions.contains("choices"));
+            assert!(schema["properties"].get("choices").is_some());
             assert_eq!(input["context"], context());
             let options = &input["candidates"][0]["options"];
             assert_eq!(options[0]["id"], "physics");
             assert_eq!(options[1]["id"], "ui");
             assert_eq!(options.as_array().unwrap().len(), 2);
             assert_eq!(input["candidates"][1]["options"][0]["id"], "debounce");
-            json!({"choices":[{"finish_reason":"stop","message":{"content":next.lock().unwrap().to_string()}}]})
-        }).await;
+            next.lock().unwrap().clone()
+        })
+        .await;
         for index in [0, 1, 999] {
             for id in ["physics", "ui", "debounce", "", "foreign"] {
                 *reply.lock().unwrap() = json!({"choices":[{"index":index, "id":id}]});
@@ -657,19 +636,17 @@ mod tests {
         let evidence_reply = evidence.clone();
         let definitions = Arc::new(AtomicUsize::new(0));
         let count = definitions.clone();
-        let (model, server) = chat_fixture(move |body| {
-            let input: Value =
-                serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
+        let fixture = tempfile::tempdir().unwrap();
+        let (model, server) = cli_fixture(fixture.path(), move |input, _, _| {
             assert_eq!(input["context"], context());
             assert_eq!(input["candidate"], candidate());
             assert_eq!(input["sourceText"], SOURCE);
-            let response = if input.get("categories").is_some() {
+            if input.get("categories").is_some() {
                 count.fetch_add(1, Ordering::Relaxed);
                 json!({"relevant":true,"definition":"合成释义","category":["界面设计"]})
             } else {
                 evidence_reply.lock().unwrap().clone()
-            };
-            json!({"choices":[{"finish_reason":"stop","message":{"content":response.to_string()}}]})
+            }
         })
         .await;
         let categories = BTreeSet::from([vec!["界面设计".to_owned()]]);
@@ -720,11 +697,8 @@ mod tests {
         };
         let trace = Arc::new(Mutex::new(Vec::new()));
         let http_trace = trace.clone();
-        let (model, http) = chat_fixture(move |body| {
-            let schema = &body["response_format"]["json_schema"]["schema"]["properties"];
-            let payload: Value =
-                serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
-            let response = if schema.get("candidates").is_some() {
+        let (model, http) = cli_fixture(profile.path(), move |payload, _, schema| {
+            if schema["properties"].get("candidates").is_some() {
                 assert_eq!(payload, context());
                 http_trace.lock().unwrap().push("recognize");
                 json!({"candidates":[candidate()]})
@@ -732,8 +706,7 @@ mod tests {
                 assert_eq!(payload["context"], context());
                 http_trace.lock().unwrap().push("resolve");
                 json!({"choices":[{"index":0,"id":"ui"}]})
-            };
-            json!({"choices":[{"finish_reason":"stop","message":{"content":response.to_string()}}]})
+            }
         })
         .await;
         *app.model.write().await = model;
@@ -755,20 +728,24 @@ mod tests {
                 let request: Value = serde_json::from_str(&raw).unwrap();
                 let expression = &request["params"]["expression"];
                 let value = if expression
-                    == r#"Boolean(window.__palbooTerminology?.verify("fixture", true))"# {
+                    == r#"window.__palbooModelControl?.codexCatalog(false) ?? null"# {
+                    json!({"models":[{"id":"fixture"}]})
+                } else if expression
+                    == r#"Boolean(window.__palbooTerminology?.verify("fixture", true))"#
+                {
                     host_trace.lock().unwrap().push("verify");
                     let mut n = remaining.lock().unwrap();
                     let valid = *n > 0;
                     *n = n.saturating_sub(1);
-                    valid
+                    json!(valid)
                 } else if expression
                     == r#"Boolean(window.__palbooTerminology?.verify("fixture", false))"#
                 {
-                    true // The request identity remains current even if the exchange changed.
+                    json!(true) // The request identity remains current even if the exchange changed.
                 } else {
                     assert_eq!(expression, &progress);
                     host_trace.lock().unwrap().push("progress");
-                    true
+                    json!(true)
                 };
                 let reply = json!({"id":request["id"],"result":{"result":{"value":value}}});
                 socket
@@ -783,6 +760,7 @@ mod tests {
         input["requestId"] = "fixture".into();
         let all = [
             "verify",
+            "verify",
             "recognize",
             "verify",
             "resolve",
@@ -791,10 +769,11 @@ mod tests {
         ];
         for (checks, mastered, events) in [
             (0, false, 1),
-            (1, false, 3),
-            (2, false, 5),
-            (3, true, 5),
+            (1, false, 2),
+            (2, false, 4),
             (3, false, 6),
+            (4, true, 6),
+            (4, false, 7),
         ] {
             *valid_checks.lock().unwrap() = checks;
             if mastered {
@@ -809,7 +788,7 @@ mod tests {
                 all[..events],
                 "checks={checks} mastered={mastered}"
             );
-            if checks == 3 {
+            if checks == 4 {
                 assert_eq!(
                     result.unwrap()["matches"],
                     if mastered {
@@ -825,78 +804,5 @@ mod tests {
         client.close().await;
         peer.await.unwrap();
         http.abort();
-    }
-
-    #[tokio::test]
-    #[ignore = "Explicit public-source and configured-model smoke test, synthetic context only, no glossary writes"]
-    async fn live_public_definition() {
-        let directory =
-            crate::brand::env("PALBOO_TERMS_SMOKE_DATA").expect("explicit data directory required");
-        let paths = crate::config::Paths::new(Some(directory.into())).unwrap();
-        let model = analysis_model(
-            &Model::load(&paths.load().unwrap()).with_key(paths.load_key().unwrap()),
-        );
-        let (url, excerpt) = source("Cascading Style Sheets")
-            .await
-            .expect("public lookup failed")
-            .expect("public source missing");
-        println!(
-            "Public source fetched: {url}, {} characters",
-            excerpt.chars().count()
-        );
-        let candidate = json!({"name":"层叠样式表","english":"Cascading Style Sheets","meaning":"网页样式语言","domain":"前端开发"});
-        let context = json!({"question":"怎样设置网页标题的字号？","answer":"用 CSS 设置标题的字体大小和颜色。"});
-        let result = define_term(
-            &model,
-            &context,
-            &candidate,
-            &excerpt,
-            &BTreeSet::from([vec!["前端开发".into()]]),
-        )
-        .await
-        .expect("definition failed");
-        assert_eq!(
-            result["relevant"], true,
-            "Public CSS source must support the synthetic CSS context"
-        );
-        let term = Term {
-            id: "smoke".into(),
-            name: "层叠样式表".into(),
-            english: "Cascading Style Sheets".into(),
-            definition: result["definition"].as_str().unwrap().into(),
-            aliases: vec![],
-            category: serde_json::from_value(result["category"].clone()).unwrap(),
-            example: String::new(),
-            source: url,
-        };
-        store::validate(&term).unwrap();
-        println!("Synthetic public-source definition passed validation; no glossary written.");
-    }
-
-    #[tokio::test]
-    #[ignore = "Explicit synthetic context checks through configured model, no real chat or glossary writes"]
-    async fn live_context_disambiguation() {
-        let directory =
-            crate::brand::env("PALBOO_TERMS_SMOKE_DATA").expect("explicit data directory required");
-        let paths = crate::config::Paths::new(Some(directory.into())).unwrap();
-        let model = analysis_model(
-            &Model::load(&paths.load().unwrap()).with_key(paths.load_key().unwrap()),
-        );
-        let selected = resolve_known(&model, &context(), &[candidate()], &terms())
-            .await
-            .unwrap();
-        assert_eq!(selected.get(&0).map(String::as_str), Some("ui"));
-        let rejected = resolve_known(&model, &context(), &[candidate()], &terms()[..1])
-            .await
-            .unwrap();
-        assert!(
-            rejected.is_empty(),
-            "Wrong physical sense must not be reused"
-        );
-        let result=define_term(&model,&context(),&candidate(),"Low-background steel is steel produced before atmospheric nuclear weapons testing. It has low levels of radionuclides and is used in radiation detectors.",&BTreeSet::from([vec!["物理".into()],vec!["界面设计".into()]])).await.unwrap();
-        assert_eq!(result["relevant"], false);
-        println!(
-            "Synthetic context checks passed: UI sense chosen; physical homonym and unrelated source rejected."
-        );
     }
 }

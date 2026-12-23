@@ -1645,6 +1645,31 @@ function prepareWorkExchange(fresh = false, root = chatRoot()) {
   return localWork.prepare(root, contextState.activeContext.sessionId, fresh);
 }
 
+function workAnswerComplete(message, root = chatRoot()) {
+  if (!message) return false;
+  if (message.markdown) return true;
+  const node = message.node;
+  if (
+    !node?.isConnected ||
+    !root?.contains(node) ||
+    localWork.isLocal(root, contextState.activeContext.sessionId)
+  )
+    return false;
+
+  // 云端及旧宿主用同一条答复的原生操作栏作为完成证据。代码块里的复制控件属于正文。
+  const row = actionRowForMessage(node);
+  if (!row || row.closest(TRANSCRIPT_MARKDOWN + ',.markdown,[data-markdown-text-style]'))
+    return false;
+  if (message.turnKey) return node.closest(CONVERSATION_TURN_SELECTOR) === message.turnNode;
+
+  const userMessages = root.querySelectorAll(
+    '[data-message-author-role="user"],[data-conversation-role="user"]',
+  );
+  return ![...userMessages].some(
+    (user) => node.compareDocumentPosition(user) & Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+}
+
 // 新回答生成时保留已完成问答供只读旁路分析，不采集未完成的输出。
 function terminologyExchange() {
   const root = chatRoot();
@@ -1735,6 +1760,7 @@ export {
   disabledButton,
   findLatestAssistantMessage,
   findWorkAssistantMessage,
+  workAnswerComplete,
   prepareWorkExchange,
   terminologyExchange,
   findPreviousUserText,

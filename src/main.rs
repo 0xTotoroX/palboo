@@ -4,6 +4,8 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
 mod agent_cli;
+mod agent_memory;
+mod agent_plan;
 mod agent_plugin;
 mod agent_plugin_rpc;
 mod agent_skill;
@@ -17,7 +19,6 @@ mod cdp;
 mod chat_archive;
 mod chat_git;
 mod chat_outline;
-mod chat_project;
 mod config;
 mod config_cli;
 mod directions;
@@ -31,7 +32,6 @@ mod host_fonts;
 mod host_launch;
 mod host_lifetime;
 mod i18n;
-mod jev;
 mod lifecycle;
 mod model;
 mod model_control;

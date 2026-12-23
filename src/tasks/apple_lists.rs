@@ -105,6 +105,18 @@ pub(super) fn project(
             sections.insert(reminder.id.clone(), id.clone());
         }
     }
+    if hierarchy.is_some_and(|tree| tree.fresh) {
+        // A later Apple read can settle even a lost assignment receipt.
+        store.pending_sections.retain(|key, target| {
+            !store.tasks.iter().any(|task| {
+                task.id == *key
+                    && task.remote.as_ref().is_some_and(|r| {
+                        r.calendar_id.as_ref() == Some(&target.list_id)
+                            && sections.get(&r.id) == Some(&target.section_id)
+                    })
+            })
+        });
+    }
     store.apple_sections = sections;
     store.apple_lists = lists;
 }

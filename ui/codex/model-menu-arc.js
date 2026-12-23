@@ -35,7 +35,7 @@ function smooth(value) {
 export function createMenuArc(host, allLevels, { left, width: w, extension }) {
   const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
   const sheet = new CSSStyleSheet();
-  sheet.replaceSync(css);
+  sheet.replaceSync(String(css));
   shadow.adoptedStyleSheets = [sheet];
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   host.style.removeProperty('--pull-width');

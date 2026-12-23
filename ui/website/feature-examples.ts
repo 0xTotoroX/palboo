@@ -106,14 +106,6 @@ const pages = {
     icon: 'feature-bots',
     description: '在原 Codex 聊天里委派本机 Agent 或咨询 Grok Bot，查看回复并继续追问。',
   },
-  'task-progress': {
-    id: 'task-progress',
-    get title() {
-      return titles['task-progress'];
-    },
-    icon: 'feature-progress',
-    description: '跟踪项目进度，调整或暂缓下一步。',
-  },
 } as const;
 export const featurePages = featurePageOrder.map((id) => pages[id]);
 

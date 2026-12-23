@@ -1,5 +1,5 @@
 /* [INPUT]: Current CLI binary, isolated service and synthetic settings/tasks/glossary files.
- * [OUTPUT]: Settings discovery, CLI-scoped model organization and deletion guards, imports, exports and persistence checks.
+ * [OUTPUT]: Settings discovery, task relocation and completion, CLI-scoped model organization and deletion guards, imports, exports and persistence checks.
  * [POS]: Never reads installed configuration or connects to a real host or reminders account.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
@@ -63,7 +63,13 @@ async function stop() {
 }
 try {
   const schema = await cli('schema');
-  assert.equal(schema.length, 11);
+  assert.equal(schema.length, 13);
+  assert.deepEqual(schema.find((entry) => entry.scope === 'cross-agent-memory')?.fields, [
+    'enabled',
+  ]);
+  assert.deepEqual(schema.find((entry) => entry.scope === 'codex-update-plan')?.fields, [
+    'enabled',
+  ]);
   assert.deepEqual(schema.find((entry) => entry.scope === 'icloud-backup')?.fields, [
     'expectedRevision',
     'enabled',
@@ -372,25 +378,34 @@ try {
     original.configurationRevision,
   );
   await assert.rejects(
-    () =>
-      set('settings', { model: 'ignored', expectedRevision: original.configurationRevision + 1 }),
+    () => set('settings', { maxItems: 4, expectedRevision: original.configurationRevision + 1 }),
     /修订已变化/,
   );
   await assert.rejects(() => set('appearance', { setingsTheme: 'dark' }), /未知/);
-  await assert.rejects(() => set('settings', { clearApiKey: true }), /明确确认/);
-  const secretPath = join(data, 'input.json');
-  await writeFile(
-    secretPath,
-    JSON.stringify({ apiKey: 'fixture-key-never-in-output', generationMode: 'manual' }),
-    { mode: 0o600 },
-  );
-  const preview = await cli('set', 'settings', '--file', secretPath, '--dry-run');
-  assert.equal(preview.patch.apiKey, '[redacted]');
-  const secretResult = await cli('set', 'settings', '--file', secretPath);
-  assert.ok(!JSON.stringify(secretResult).includes('fixture-key-never-in-output'));
+  for (const patch of [
+    { clearApiKey: true },
+    { apiKey: 'fixture-key' },
+    { model: 'custom' },
+    { jev: { consent: true } },
+    { maxInputChars: 12000 },
+    { timeoutMs: 1500 },
+  ]) {
+    await assert.rejects(() => set('settings', patch), /未知/);
+  }
+  const modelFields = ['nextCodexModel', 'promptCodexModel', 'terminologyCodexModel'];
+  for (const field of modelFields) {
+    assert.ok(schema.find((entry) => entry.scope === 'settings').fields.includes(field));
+    const chosen = await set('settings', { [field]: '' });
+    assert.equal(chosen.current[field], '');
+    const onDisk = JSON.parse(await readFile(join(data, 'config.json'), 'utf8'));
+    assert.deepEqual(
+      modelFields.filter((key) => Object.hasOwn(onDisk, key)),
+      modelFields.slice(0, modelFields.indexOf(field) + 1),
+    );
+  }
+  assert.equal((await cli('get', 'settings')).codexModel, '');
   const changed = await set('settings', { maxItems: 4 });
   assert.equal(changed.current.maxItems, 4);
-  assert.equal(changed.current.storedApiKey, true);
   const customDirection = {
     id: 'cli-custom',
     name: 'Review coverage',
@@ -410,10 +425,6 @@ try {
   assert.equal(generated.current.directionLibrary.at(-1).id, 'cli-custom');
   assert.equal(generated.current.builtInDirections.length, 12);
   assert.equal(generated.current.quickPrompts.at(-1).label, 'Review');
-  await set('settings', { jev: { endpoint: 'http://127.0.0.1:9/fixture', model: 'fixture-jev' } });
-  await set('settings', { jev: { model: 'fixture-jev-updated' } });
-  assert.equal((await cli('get', 'settings')).jev.endpoint, 'http://127.0.0.1:9/fixture');
-  await assert.rejects(() => set('settings', { jev: { consent: true } }), /明确确认/);
   const appearance = await cli('get', 'appearance');
   assert.equal(appearance.settingsTheme, null);
   assert.deepEqual(appearance.startup, { mode: 'restore', location: 'inside' });
@@ -499,6 +510,17 @@ try {
   });
   const subTask = subCreated.current.store.tasks.find((t) => t.fields.parentId === task.id);
   assert.equal(subTask.fields.column, 'todo');
+  const up = await set('tasks', {
+    op: 'relocate',
+    id: subTask.id,
+    parentId: null,
+    column: 'doing',
+  });
+  assert.equal(up.current.store.tasks.find((t) => t.id === subTask.id).fields.parentId, null);
+  await set('tasks', { op: 'relocate', id: subTask.id, parentId: task.id });
+  const finished = await set('tasks', { op: 'update', id: task.id, fields: { completed: true } });
+  assert.ok(finished.current.store.tasks.every((t) => t.fields.completed));
+  await set('tasks', { op: 'update', id: task.id, fields: { completed: false } });
   await set('tasks', { op: 'update', id: task.id, fields: { column: customColId } });
   assert.equal(
     (await cli('get', 'tasks')).store.tasks.find((t) => t.id === subTask.id).fields.column,
@@ -880,7 +902,7 @@ try {
     true,
   );
   await assert.rejects(() => cli('archive-local-chats', '--list'), /尚未连接 Codex/);
-  assert.equal((await cli('get', 'settings')).storedApiKey, true);
+  assert.equal((await cli('get', 'settings')).codexModel, '');
   assert.equal((await cli('get', 'tasks')).store.tasks[0].fields.priority, 5);
   assert.equal((await cli('get', 'appearance')).language, 'en');
   assert.equal((await cli('get', 'appearance')).typography.customSize, 21);

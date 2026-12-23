@@ -108,6 +108,91 @@ async function runCases(queue) {
   }
 }
 try {
+  check(
+    'the committed Codex picker provides current capabilities without legacy IPC',
+    async (page) => {
+      await page.evaluate(() => {
+        host.rejectCatalog = true;
+        host.pickerRecords = host.records.slice();
+        const trigger = document.querySelector('button[aria-haspopup="menu"]');
+        const root = { stateNode: {} };
+        root.stateNode.current = root;
+        const owner = {
+          return: root,
+          memoizedProps: {
+            get models() {
+              return host.pickerRecords;
+            },
+            get model() {
+              return host.configs['chat-a'].model;
+            },
+            get reasoningEffort() {
+              return host.configs['chat-a'].reasoning;
+            },
+            selectedServiceTier: null,
+            serviceTierOptions: [{ value: null, iconKind: null }],
+            powerSelections: [],
+            onSelectModel: () => {
+              throw Error('Host operation must use the menu');
+            },
+            onCommitPower: () => {
+              throw Error('Host operation must use the menu');
+            },
+          },
+        };
+        root.child = owner;
+        trigger.__reactFiber$fixture = owner.child = { return: owner, memoizedProps: {} };
+      });
+      const before = await snapshot(page);
+      assert.equal(before.status, 'ready');
+      assert.deepEqual(
+        before.models.map((model) => model.id),
+        ['alpha', 'beta'],
+      );
+      assert.equal(
+        (await page.evaluate(() => window.__palbooModelControl.codexCatalog())).models.length,
+        2,
+      );
+      assert.equal(await page.evaluate(() => host.catalogRequests.length), 0);
+
+      const changed = await apply(page, targetBeta);
+      assert.equal(changed.status, 'success', JSON.stringify(changed.diagnostic));
+      assert.deepEqual(changed.snapshot.current, targetBeta);
+
+      const stale = await page.evaluate(async (selection) => {
+        const api = window.__palbooModelControl;
+        const { target, revision } = await api.snapshot(false);
+        const clicks = host.clicks.length;
+        host.pickerRecords = host.records.slice(1);
+        const result = await api.apply({ target, expectedRevision: revision, selection });
+        return { result, extraClicks: host.clicks.length - clicks };
+      }, targetBeta);
+      assert.equal(stale.result.status, 'failed');
+      assert.equal(stale.extraClicks, 0);
+      assert.deepEqual(
+        stale.result.snapshot.models.map((model) => model.id),
+        ['beta'],
+      );
+
+      await page.evaluate(() =>
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: {
+              type: 'mcp-notification',
+              hostId: 'local',
+              notification: { method: 'account/updated' },
+            },
+          }),
+        ),
+      );
+      assert.equal((await snapshot(page)).models.length, 0);
+      await page.evaluate(() => {
+        host.pickerRecords = host.records.slice();
+      });
+      assert.equal((await snapshot(page)).models.length, 2);
+    },
+    { noCapabilities: true, bridge: true },
+  );
   check('Chat confirms the requested model key after reopening a same-label menu', async (page) => {
     const adapter = readFileSync(
       new URL('../ui/codex/chat-model-picker.js', import.meta.url),

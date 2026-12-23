@@ -1,416 +1,279 @@
-// [INPUT]: 三种方向模式、合成 TypeSafe/生成 HTTP 服务和临时配置目录。
-// [OUTPUT]: 请求次数、上下文一致、方向约束、取消、失败和迁移隔离的行为证据。
-// [POS]: Stepwise 流水线集成测试，不调用真实模型或读取聊天。
+// [INPUT]: 伪 Codex CLI、合成宿主、方向配置与临时数据目录。
+// [OUTPUT]: 模型读取、请求数据、方向校验、取消与连接测试的回归证据。
+// [POS]: 辅助生成集成测试，只访问合成页面与进程。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
 use crate::{
+    cdp::Client,
     config::{Config, Paths},
     directions::{DirectionSource, Exchange},
     model::Model,
+    requests::{Request, dispatch},
     state::App,
 };
-use axum::{Json, Router, extract::State, http::StatusCode, routing::post};
+use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use std::sync::Arc;
-use tokio::sync::Mutex;
+use std::{
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+};
+use tokio_tungstenite::{accept_async, tungstenite::Message};
 
-#[derive(Default)]
-struct Fixture {
-    calls: Vec<Value>,
-    mode: &'static str,
+pub(crate) fn fake_codex(directory: &Path, command: &str) -> PathBuf {
+    let binary = directory.join("fake-codex");
+    let script = r#"#!/bin/sh
+[ "$1" = exec ] || exit 50
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --model) shift; model="$1" ;;
+        --output-schema) shift; schema="$1" ;;
+        --output-last-message) shift; output="$1" ;;
+        developer_instructions=*) instructions=${1#developer_instructions=} ;;
+    esac
+    shift
+done
+[ -n "$model" ] && [ -f "$schema" ] && [ -n "$output" ] && [ -n "$instructions" ] || exit 51
+fixture=${0%/*}
+"#;
+    std::fs::write(&binary, format!("{script}{command}\n")).unwrap();
+    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+    binary
 }
-type Shared = Arc<Mutex<Fixture>>;
-async fn judge(State(state): State<Shared>, Json(body): Json<Value>) -> (StatusCode, Json<Value>) {
-    let mut state = state.lock().await;
-    state.calls.push(json!({"stage":"judge","body":body}));
-    if state.mode == "failure" {
-        return (
-            StatusCode::TOO_MANY_REQUESTS,
-            Json(json!({"error":"secret payload must not leak"})),
-        );
-    }
-    let mode = state.mode;
-    drop(state);
-    if mode == "slow" {
-        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-    }
-    let answers: serde_json::Map<String, Value> = body["questions"]
-        .as_object()
-        .unwrap()
-        .iter()
-        .map(|(id, _)| {
-            (
-                id.clone(),
-                json!({"type":"noul","noul":if mode == "empty" {0.1} else {0.9}}),
-            )
-        })
-        .collect();
-    (StatusCode::OK, Json(json!({"answers":answers})))
-}
-async fn generate(State(state): State<Shared>, Json(body): Json<Value>) -> Json<Value> {
-    let mut state = state.lock().await;
-    state.calls.push(json!({"stage":"generate","body":body}));
-    if body["text"]["format"]["schema"]["properties"]
-        .get("ok")
-        .is_some()
-    {
-        return Json(
-            json!({"output":[{"content":[{"type":"output_text","text":"{\"ok\":true}"}]}]}),
-        );
-    }
-    let input: Value = serde_json::from_str(body["input"].as_str().unwrap()).unwrap();
-    let directions = input["suppliedDirections"].as_array().unwrap();
-    let suggestions = if directions.is_empty() {
-        vec![
-            json!({"title":"整体推进","detail":"保留完整目标","prompt":"按已确认范围推进共同待办。"}),
-        ]
-    } else {
-        let mut values = directions.iter().take(2).enumerate().map(|(i, d)| json!({"title":d["name"],"detail":"具体价值","prompt":format!("基于原始上下文继续探讨方向 {}", i),"directionId":d["id"]})).collect::<Vec<_>>();
-        values.reverse();
-        if state.mode == "unknown" {
-            values[0]["directionId"] = json!("invented");
-        }
-        if state.mode == "missing" {
-            values[0].as_object_mut().unwrap().remove("directionId");
-        }
-        if state.mode == "duplicate" && values.len() > 1 {
-            values[0]["directionId"] = values[1]["directionId"].clone();
-        }
-        values
-    };
-    Json(
-        json!({"output":[{"content":[{"type":"output_text","text":json!({"suggestions":suggestions}).to_string()}]}]}),
-    )
-}
-async fn setup(mode: &'static str) -> (Model, Shared, tokio::task::JoinHandle<()>) {
-    let state = Arc::new(Mutex::new(Fixture {
-        mode,
-        ..Default::default()
-    }));
-    let router = Router::new()
-        .route("/v1/systemone", post(judge))
-        .route("/v1/responses", post(generate))
-        .with_state(state.clone());
+
+pub(crate) async fn fixture_host(
+    app: &App,
+    respond: impl Fn(&str) -> Option<Value> + Send + 'static,
+) -> std::sync::Arc<Client> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let task = tokio::spawn(async move {
-        axum::serve(listener, router).await.unwrap();
+    let endpoint = format!("ws://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut socket = accept_async(stream).await.unwrap();
+        while let Some(Ok(Message::Text(raw))) = socket.next().await {
+            let request: Value = serde_json::from_str(&raw).unwrap();
+            let expression = request["params"]["expression"].as_str().unwrap_or("");
+            if let Some(value) = respond(expression) {
+                let reply = json!({"id":request["id"],"result":{"result":{"value":value}}});
+                if socket
+                    .send(Message::Text(reply.to_string().into()))
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }
     });
-    let mut model = Model::synthetic(base.clone());
-    model.options.jev.endpoint = format!("{base}/v1/systemone");
-    model.options.jev.consent = true;
-    (model, state, task)
-}
-fn exchange() -> Exchange {
-    Exchange::new(
-        "先讨论，不执行、不发布",
-        "共同计划：实现、验证、文档。请确认。",
-        0,
-    )
+    let client = Client::connect(&endpoint).await.unwrap();
+    app.attach_fixture_client(client.clone()).await;
+    client
 }
 
 #[tokio::test]
-async fn auto_and_manual_make_one_call_manual_uses_slots_and_preserves_order() {
-    let (mut model, state, task) = setup("").await;
-    model.options.jev.consent = false;
-    model.generate_exchange(&exchange()).await.unwrap();
-    assert_eq!(state.lock().await.calls.len(), 1);
+async fn directions_query_cli_once_preserve_order_and_reject_invalid_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let binary = fake_codex(
+        dir.path(),
+        r#"cat > "$fixture/input"
+printf '%s\n' "$model" >> "$fixture/calls"
+cp "$fixture/reply" "$output""#,
+    );
+    let mut model = Model::fixture(Some(binary));
+    let input = Exchange::new("先讨论，不执行、不发布", "实现、验证、文档，请确认。", 0);
+    let generate = |model: Model, result: Value| {
+        let input = input.clone();
+        let reply = dir.path().join("reply");
+        async move {
+            std::fs::write(reply, result.to_string()).unwrap();
+            model
+                .generate_exchange_checked(&input, || async { Ok(()) })
+                .await
+        }
+    };
+    let first = json!({"title":"整体推进","detail":"保留目标","prompt":"按当前范围继续讨论。","directionId":"advance"});
+    let second = json!({"title":"检查遗漏","detail":"核对边界","prompt":"请核对遗漏事项。","directionId":"gaps"});
+    let automatic = {
+        let mut item = first.clone();
+        item.as_object_mut().unwrap().remove("directionId");
+        json!({"suggestions":[item]})
+    };
+    assert_eq!(generate(model.clone(), automatic).await.unwrap().len(), 1);
+    let request: Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("input")).unwrap()).unwrap();
+    assert_eq!(request["exchange"], json!(input));
+    assert_eq!(request["suppliedDirections"], json!([]));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("calls")).unwrap(),
+        "fixture\n"
+    );
+
     model.options.direction_source = DirectionSource::Manual;
-    model.options.max_items = 1; // Saved automatic count must not truncate manual slots.
     model.options.selected_directions = vec!["gaps".into(), "advance".into()];
-    let suggestions = model.generate_exchange(&exchange()).await.unwrap();
-    assert_eq!(suggestions.len(), 2);
-    assert_eq!(suggestions[0].direction_id.as_deref(), Some("gaps"));
-    assert_eq!(state.lock().await.calls.len(), 2);
-    assert!(
-        state
-            .lock()
-            .await
-            .calls
-            .iter()
-            .all(|call| call["stage"] == "generate")
-    );
-    task.abort();
-}
-
-#[tokio::test]
-async fn smart_shares_snapshot_and_does_not_mechanically_rank_top_n() {
-    let (mut model, state, task) = setup("").await;
-    model.options.direction_source = DirectionSource::Smart;
-    model.options.max_items = 2;
-    model.options.direction_library[0].enabled = false;
-    let expected = model.options.direction_library.len() - 1;
-    model.generate_exchange(&exchange()).await.unwrap();
-    let calls = &state.lock().await.calls;
-    assert_eq!(calls.len(), 2);
-    assert_eq!(calls[0]["stage"], "judge");
-    assert_eq!(
-        calls[0]["body"]["questions"].as_object().unwrap().len(),
-        expected
-    );
-    assert!(calls[0]["body"]["questions"].get("advance").is_none());
-    let input: Value = serde_json::from_str(calls[1]["body"]["input"].as_str().unwrap()).unwrap();
-    assert_eq!(input["exchange"], calls[0]["body"]["state"]);
-    assert_eq!(
-        input["suppliedDirections"].as_array().unwrap().len(),
-        expected
-    );
-    task.abort();
-}
-
-#[tokio::test]
-async fn smart_failures_and_no_candidates_never_fall_back_or_generate() {
-    for mode in ["failure", "empty"] {
-        let (mut model, state, task) = setup(mode).await;
-        model.options.direction_source = DirectionSource::Smart;
-        let result = model.generate_exchange(&exchange()).await;
-        if mode == "empty" {
-            assert!(result.unwrap().is_empty());
-        } else {
-            let error = result.unwrap_err().to_string();
-            assert!(error.contains("429"));
-            assert!(!error.contains("secret"));
-        }
-        assert_eq!(state.lock().await.calls.len(), 1);
-        task.abort();
+    model.options.max_items = 1;
+    let items = generate(model.clone(), json!({"suggestions":[first,second]}))
+        .await
+        .unwrap();
+    assert_eq!(items[0].direction_id.as_deref(), Some("gaps"));
+    assert_eq!(items.len(), 2);
+    for id in [Value::Null, json!("absent"), json!("gaps")] {
+        let mut invalid = first.clone();
+        invalid["directionId"] = id;
+        assert!(
+            generate(model.clone(), json!({"suggestions":[invalid,second]}))
+                .await
+                .is_err()
+        );
     }
-}
-
-#[tokio::test]
-async fn missing_unknown_and_duplicate_direction_ids_are_rejected() {
-    for mode in ["missing", "unknown", "duplicate"] {
-        let (mut model, _, task) = setup(mode).await;
-        model.options.direction_source = DirectionSource::Manual;
-        model.options.selected_directions = vec!["advance".into(), "gaps".into()];
-        let error = model
-            .generate_exchange(&exchange())
-            .await
-            .unwrap_err()
-            .to_string();
-        if mode == "missing" {
-            assert!(error.contains("缺少方向编号"));
-        }
-        task.abort();
-    }
-}
-
-#[tokio::test]
-async fn smart_requires_consent_and_key_and_can_be_cancelled_between_stages() {
-    let (mut model, state, task) = setup("slow").await;
-    model.options.direction_source = DirectionSource::Smart;
-    model.options.jev.consent = false;
-    assert!(
-        model
-            .generate_exchange(&exchange())
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("同意")
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        5
     );
-    assert!(state.lock().await.calls.is_empty());
-    model.options.jev.consent = true;
-    let input = exchange();
-    let future = model.generate_exchange(&input);
+}
+
+#[tokio::test]
+async fn request_follows_source_each_time_and_tests_saved_catalog_model_without_chat_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let binary = fake_codex(
+        dir.path(),
+        r#"cat > "$fixture/input"
+printf '%s\n' "$model" >> "$fixture/calls"
+case "$(cat "$schema")" in
+    *suggestions*) printf '%s' '{"suggestions":[]}' > "$output" ;;
+    *prompt*) printf '%s' '{"prompt":"fixture rewrite"}' > "$output" ;;
+    *) printf '%s' '{"ok":true}' > "$output" ;;
+esac"#,
+    );
+    let paths = Paths::new(Some(dir.path().into())).unwrap();
+    let config = Config {
+        codex_bin: Some(binary),
+        ..Default::default()
+    };
+    let app = App::new(paths.clone(), config, None, true);
+    let selected = std::sync::Arc::new(std::sync::Mutex::new(json!("source-model-a")));
+    let current = selected.clone();
+    let client = fixture_host(&app, move |expression| {
+        if expression.contains("waitForStepwiseCancellation") {
+            return None;
+        }
+        if expression.contains("verifyRequest")
+            || expression.contains("__palbooPromptEnhancer?.verify")
+        {
+            return Some(json!(true));
+        }
+        if expression.contains("currentCodexModel(\"source-chat\")") {
+            return Some(current.lock().unwrap().clone());
+        }
+        if expression.contains("codexCatalog(false)") {
+            return Some(json!({"models":[{"id":"fixed-menu-model"}]}));
+        }
+        Some(Value::Null)
+    })
+    .await;
+    let generate = |revision| Request {
+        id: "fixture".into(),
+        path: "/stepwise/generate".into(),
+        payload: json!({"request":{"lastUserMessage":"question","lastAssistantMessage":"answer",
+            "generationRevision":revision,"generationMode":"manual","userInitiated":true,
+            "context":{"sessionId":"source-chat"},"requestId":1}}),
+    };
+    let revision = app.settings().await["generationRevision"].as_u64().unwrap();
+    for id in ["source-model-a", "source-model-b"] {
+        *selected.lock().unwrap() = json!(id);
+        assert_eq!(
+            dispatch(&app, Some(&client), &generate(revision))
+                .await
+                .unwrap()["items"],
+            json!([])
+        );
+    }
+    *selected.lock().unwrap() = Value::Null;
     assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(80), future)
+        dispatch(&app, Some(&client), &generate(revision))
             .await
             .is_err()
     );
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    assert_eq!(state.lock().await.calls.len(), 1);
-    task.abort();
-}
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("calls")).unwrap(),
+        "source-model-a\nsource-model-b\n"
+    );
 
-#[tokio::test]
-async fn direction_settings_persist_keys_are_private_and_revisions_follow_active_mode() {
-    let dir = tempfile::tempdir().unwrap();
-    let paths = Paths::new(Some(dir.path().into())).unwrap();
-    assert_eq!(paths.load().unwrap().stepwise.max_items, 3);
-    std::fs::write(paths.config(), r#"{"stepwise":{"generationMode":"auto"}}"#).unwrap();
-    let old = paths.load().unwrap();
-    assert_eq!(old.stepwise.max_items, 4);
-    assert_eq!(old.stepwise.generation_mode, "auto");
-    let app = App::new(paths.clone(), old, None, false);
-    let before = app.settings().await;
-    let saved = app
-        .save_settings(
-            serde_json::from_value(
-                json!({"selectedDirections":["gaps","advance"],"jevApiKey":"fixture-jev-secret"}),
-            )
-            .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(before["generationRevision"], saved["generationRevision"]);
-    assert_eq!(saved["storedJevApiKey"], true);
-    assert!(!saved.to_string().contains("fixture-jev-secret"));
-    let manual = app
-        .save_settings(serde_json::from_value(json!({"directionSource":"manual"})).unwrap())
-        .await
-        .unwrap();
-    assert_ne!(saved["generationRevision"], manual["generationRevision"]);
+    *selected.lock().unwrap() = json!("source-model-c");
+    let prompt = Request {
+        id: "fixture".into(),
+        path: "/prompt/enhance".into(),
+        payload: json!({"requestId":"fixture","sessionId":"source-chat","text":"private fixture draft"}),
+    };
     assert_eq!(
-        paths.load().unwrap().stepwise.selected_directions,
-        vec!["gaps", "advance"]
-    );
-    app.save_settings(serde_json::from_value(json!({"apiKey":"fixture-generator"})).unwrap())
-        .await
-        .unwrap();
-    assert_eq!(
-        paths.load_named_key("jevApiKey").unwrap().as_deref(),
-        Some("fixture-jev-secret")
-    );
-    app.save_settings(serde_json::from_value(json!({"clearJevApiKey":true})).unwrap())
-        .await
-        .unwrap();
-    assert!(paths.load_named_key("jevApiKey").unwrap().is_none());
-    assert_eq!(
-        paths.load_key().unwrap().as_deref(),
-        Some("fixture-generator")
+        dispatch(&app, Some(&client), &prompt).await.unwrap()["prompt"],
+        "fixture rewrite"
     );
     assert!(
-        app.save_settings(
-            serde_json::from_value(json!({"selectedDirections":["unknown"]})).unwrap()
+        app.save_settings(serde_json::from_value(json!({"codexModel":"unknown"})).unwrap())
+            .await
+            .is_err()
+    );
+    let saved = app
+        .save_settings(
+            serde_json::from_value(json!({"codexModel":"fixed-menu-model","enabled":false}))
+                .unwrap(),
         )
         .await
-        .is_err()
-    );
-}
-
-#[tokio::test]
-async fn rechecks_context_after_judgment_before_starting_generation() {
-    let (mut model, state, task) = setup("").await;
-    model.options.direction_source = DirectionSource::Smart;
-    // First stale checkpoint: before judging, before generation, after its reply, or never.
-    for (stale_at, expected_calls) in [
-        (0, &[][..]),
-        (1, &["judge"]),
-        (2, &["judge", "generate"]),
-        (3, &["judge", "generate"]),
-    ] {
-        let checks = std::sync::atomic::AtomicUsize::new(0);
-        let result = model
-            .generate_exchange_checked(&exchange(), || async {
-                if checks.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= stale_at {
-                    anyhow::bail!("context changed");
-                }
-                Ok(())
-            })
-            .await;
-        let calls = std::mem::take(&mut state.lock().await.calls);
-        assert_eq!(
-            calls
-                .iter()
-                .map(|call| call["stage"].as_str().unwrap())
-                .collect::<Vec<_>>(),
-            expected_calls
-        );
-        assert_eq!(
-            checks.load(std::sync::atomic::Ordering::SeqCst),
-            (stale_at + 1).min(3)
-        );
-        if stale_at == 3 {
-            let generated = result.unwrap();
-            assert!(generated.generation_attempted && !generated.suggestions.is_empty());
-        } else {
-            assert_eq!(result.err().unwrap().to_string(), "context changed");
-        }
-    }
-    task.abort();
-}
-
-#[tokio::test]
-async fn connection_test_uses_shared_model_without_stepwise_or_judgment() {
-    let (mut model, state, task) = setup("empty").await;
-    let dir = tempfile::tempdir().unwrap();
-    let paths = Paths::new(Some(dir.path().into())).unwrap();
-    paths
-        .save_keys(Some("fixture-key"), Some("fixture-judge"))
         .unwrap();
-    let mut config = Config {
-        provider: Some("api".into()),
-        model: Some("fixture".into()),
-        base_url: Some("http://127.0.0.1:1".into()),
-        ..Default::default()
-    };
-    config.base_url = Some(model.base_url.clone());
-    config.stepwise.enabled = false;
-    config.stepwise.jev = model.options.jev.clone();
-    config.stepwise.direction_source = DirectionSource::Smart;
-    model.options = config.stepwise.clone();
-    let app = App::new(paths, config, None, false);
-    *app.model.write().await = model;
-    let result = app.test_settings().await.unwrap();
-    assert_eq!(result["generationAttempted"], true);
-    assert_eq!(result["items"], json!([]));
-    assert_eq!(state.lock().await.calls.len(), 1);
-    assert_eq!(state.lock().await.calls[0]["stage"], "generate");
-    task.abort();
+    assert_eq!(saved["codexModel"], "fixed-menu-model");
+    assert!(app.test_settings(Some(1), None).await.is_err());
+    assert_eq!(
+        app.test_settings(saved["configurationRevision"].as_u64(), None)
+            .await
+            .unwrap()["generationAttempted"],
+        true
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("calls")).unwrap(),
+        "source-model-a\nsource-model-b\nsource-model-c\nfixed-menu-model\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("input")).unwrap(),
+        "Return the JSON object {\"ok\":true}."
+    );
+    client.close().await;
 }
 
 #[tokio::test]
-#[ignore = "Uses existing Codex authentication for six synthetic quality examples"]
-async fn live_direction_quality_examples() {
-    let mut model = Model::load(&Config::default());
-    let cases = [
-        (
-            "development",
-            "请完整实现导出、回归验证和说明更新，暂不发布。",
-            "方案已确定：实现导出按钮与数据接口、覆盖回归、更新说明。三个部分构成同一项交付。",
-            vec![],
-        ),
-        (
-            "learning",
-            "我不理解 Rust 的借用，先解释原理。",
-            "借用让引用访问值而不取得所有权；共享借用与可变借用有不同限制，生命周期表达引用有效的范围。",
-            vec!["understand"],
-        ),
-        (
-            "writing",
-            "帮我评估这篇短文的结构，还不要重写。",
-            "开头以实例切入，中段解释原因，结尾提出行动建议。中段与结尾存在重复，可以压缩。",
-            vec![],
-        ),
-        (
-            "discussion",
-            "只讨论两种方案，还没有决定实施哪种。",
-            "方案A本地运行，部署简单；方案B云端运行，跨设备方便，但需要服务维护。两者是备选关系。",
-            vec!["compare", "gaps"],
-        ),
-        (
-            "missing-history",
-            "按前面约定接着讨论。",
-            "可以，但当前这条回答没有复述此前的约定。",
-            vec![],
-        ),
-        (
-            "inapplicable",
-            "谢谢，今天就先聊到这里。",
-            "好的，祝你今天愉快。",
-            vec!["evidence", "compare"],
-        ),
-    ];
-    let mut results = Vec::new();
-    for (name, question, answer, ids) in cases {
-        model.options.direction_source = if ids.is_empty() {
-            DirectionSource::Auto
-        } else {
-            DirectionSource::Manual
-        };
-        model.options.selected_directions = ids.iter().map(|id| (*id).into()).collect();
-        let started = std::time::Instant::now();
-        let suggestions = model
-            .generate_exchange(&Exchange::new(question, answer, 0))
+async fn invalidation_stops_running_codex_and_rejects_late_output() {
+    use crate::model_requests::{Requests, Scope};
+    let dir = tempfile::tempdir().unwrap();
+    let binary = fake_codex(
+        dir.path(),
+        r#"cat >/dev/null
+printf '%s' "$$" > "$fixture/started"
+exec sleep 30"#,
+    );
+    let requests = Requests::default();
+    let model = Model::fixture(Some(binary)).with_lease(requests.lease(Scope::Prompt));
+    let running = tokio::spawn(async move {
+        model
+            .complete_json(
+                "fixture draft",
+                "fixture instructions",
+                &json!({"type":"object"}),
+            )
             .await
-            .unwrap();
-        results.push(json!({"case":name,"directionSource":model.options.direction_source,"latencyMs":started.elapsed().as_millis(),"suggestions":suggestions}));
-    }
-    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/reports");
-    std::fs::create_dir_all(&directory).unwrap();
-    std::fs::write(
-        directory.join("stepwise-quality.json"),
-        serde_json::to_vec_pretty(&results).unwrap(),
-    )
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        while !dir.path().join("started").is_file() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
     .unwrap();
-    println!("Six synthetic examples completed; semantic assessment remains a separate review.");
+    requests.invalidate(Scope::Shared);
+    let error = tokio::time::timeout(std::time::Duration::from_secs(2), running)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert!(error.to_string().contains("已取消"));
 }

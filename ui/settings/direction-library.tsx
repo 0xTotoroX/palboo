@@ -116,22 +116,6 @@ export function DirectionLibrary({ editor }: { editor: SettingsEditor }) {
               const displayName = directionCopy(item, saved!.builtInDirections);
               return (
                 <div className="direction-library-row" key={item.id}>
-                  {form!.directionSource === 'smart' && (
-                    <input
-                      type="checkbox"
-                      aria-label={tr('启用方向 {{value1}}', { value1: displayName })}
-                      checked={item.enabled}
-                      onChange={(event) => {
-                        change(
-                          'directionLibrary',
-                          library.map((d) =>
-                            d.id === item.id ? { ...d, enabled: event.target.checked } : d,
-                          ),
-                        );
-                        schedule();
-                      }}
-                    />
-                  )}
                   <Button
                     type="button"
                     variant="ghost"

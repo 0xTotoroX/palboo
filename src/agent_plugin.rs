@@ -170,15 +170,20 @@ fn verify_install(receipt: &Value, version: &Version) -> Result<()> {
     );
     for file in [
         "skills/palboo/SKILL.md",
+        "skills/palboo/references/cross-agent-memory.md",
+        "skills/palboo/scripts/antigravity.py",
         ".mcp.json",
         "scripts/grokbot.py",
-        "scripts/task.sh",
     ] {
         ensure!(root.join(file).is_file(), "插件安装不完整：{file}");
     }
     ensure!(
         !root.join("hooks/hooks.json").try_exists()?,
         "安装后仍存在旧版 Palboo 钩子"
+    );
+    ensure!(
+        !root.join("scripts/task.sh").try_exists()?,
+        "安装后仍存在旧版进度脚本"
     );
     Ok(())
 }

@@ -48,9 +48,7 @@ function statusStageHtml() {
 
 function expressionError() {
   const settings = runtimeState.settings;
-  const configurationMissing =
-    settings?.enabled === true &&
-    (!settings.baseUrlConfigured || !settings.model || !settings.apiKeyConfigured);
+  const configurationMissing = settings?.enabled === true && settings.available === false;
   return (
     configurationMissing ||
     stepwiseState.bridgeStatus === 'failed' ||

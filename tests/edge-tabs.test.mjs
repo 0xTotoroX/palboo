@@ -549,8 +549,7 @@ test('edge outline uses an opaque detail surface within native bounds with reach
   const page = await fixture(t);
   const board = page.locator('[data-feature="board"]');
   await board.locator('.board-app[data-view-mode="list"]').waitFor();
-  await board.getByText('测试任务', { exact: true }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /详情/ }).click();
+  await board.getByText('测试任务', { exact: true }).dblclick();
   const dialog = page.getByRole('dialog', { name: '任务详情' });
   await dialog.waitFor();
   await page.getByLabel('备注', { exact: true }).fill('详情草稿');
@@ -572,8 +571,17 @@ test('edge outline uses an opaque detail surface within native bounds with reach
         background: c.backgroundColor,
       };
     });
-    for (const key of ['x', 'y', 'width', 'height'])
-      assert.ok(Math.abs(metrics.r[key] - metrics.b[key]) < 1, JSON.stringify(metrics));
+    // The focused branch occupies its pane without opening a viewport-sized overlay.
+    const { r, b } = metrics;
+    assert.ok(
+      r.x >= b.x - 1 && r.y >= b.y - 1 && r.width > 200 && r.height > 100,
+      JSON.stringify(metrics),
+    );
+    assert.ok(
+      r.x + r.width <= b.x + b.width + 1 && r.y + r.height <= b.y + b.height + 1,
+      JSON.stringify(metrics),
+    );
+    assert.equal(await dialog.evaluate((n) => n.matches(':modal')), false);
     assert.ok(
       !metrics.background.startsWith('rgba') && !metrics.background.includes(' / '),
       metrics.background,

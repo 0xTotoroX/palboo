@@ -7,7 +7,6 @@ export const featurePageOrder = [
   'prompt-enhancement',
   'model-control',
   'board',
-  'task-progress',
   'agent-delegation',
   'git-history',
   'sites',
