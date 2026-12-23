@@ -133,9 +133,9 @@ async function fixture(
   };
   return { p, dial, board, rows, point, down };
 }
-test('only development bundles include the native dial', async () => {
+test('both development and release bundles include the native dial', async () => {
   for (const dev of [true, false])
-    assert.equal((await buildPanel(undefined, dev)).includes('palbooModelDial'), dev);
+    assert.equal((await buildPanel(undefined, dev)).includes('palbooModelDial'), true);
 });
 for (const left of [false, true]) {
   test(

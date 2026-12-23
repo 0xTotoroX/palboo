@@ -1,6 +1,6 @@
 /* [INPUT]: 当前聊天滚动区、原生输入区、宿主主题以及模型快切共享的预设与档位偏好。
  * [OUTPUT]: 聊天底部的液态 Clear 收藏条、自定义名标签、串行应用最后一次点选、供拨盘读取的档位偏好。
- * [POS]: 开发版 Work/Codex 输入框。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
+ * [POS]: Work/Codex 输入框预设收藏条。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { iconSvg } from '../shared/icons/index.js';
 import { modelPresetTag, sameModelSelection, supportsModelSpeed } from '../features/model/catalog';
 import { presetMaterial } from '../features/model/preset-material.js';

@@ -1,6 +1,6 @@
 /* [INPUT]: 菜单可见空间、模型行位置、当前模型可用档位和速度、视口指针坐标。
  * [OUTPUT]: 模型行到档位的引导线、跟随小球的刻度和速度弧线，预览不写入宿主。
- * [POS]: 仅开发版的原生菜单视图。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
+ * [POS]: 原生模型菜单弧形拨盘视图。 [PROTOCOL]: 见 ui/codex/AGENTS.md。 */
 import { iconSvg } from '../shared/icons/index.js';
 import { modelSpeeds } from '../features/model/catalog';
 import { clamp, escapeHtml } from '../shared/text.js';

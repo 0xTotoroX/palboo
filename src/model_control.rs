@@ -519,7 +519,6 @@ impl App {
         Ok(envelope)
     }
 
-    #[cfg(debug_assertions)]
     pub(crate) async fn composer_model_presets(
         &self,
         client: &std::sync::Arc<crate::cdp::Client>,
@@ -587,7 +586,6 @@ impl App {
             bail!("保存预设必须提供当前版本");
         }
         let next = control.preferences.patched(&request["patch"])?;
-        #[cfg(debug_assertions)]
         let composer_changed = next.presets != control.preferences.presets
             || next.show_persistent != control.preferences.show_persistent
             || next.hidden_reasoning_levels != control.preferences.hidden_reasoning_levels;
@@ -606,7 +604,6 @@ impl App {
         }
         drop(_guard);
         // 只通知失效。输入区按当前目标重读，不发送预设内容或沿用已过期的快照。
-        #[cfg(debug_assertions)]
         if enabled
             && composer_changed
             && let Some(client) = self.desktop_client().await

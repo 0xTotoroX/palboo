@@ -93,7 +93,6 @@ pub(crate) async fn dispatch(
             };
             Ok(crate::chat_git::read(app, Some(client), input).await)
         }
-        #[cfg(debug_assertions)]
         "/model-control/presets" => {
             let client = client.context("只能从关联宿主使用模型收藏")?;
             let current = app.desktop_client().await.context("Codex 已断开")?;
