@@ -275,7 +275,13 @@ async fn analyze_inner(app: &Arc<App>, client: &Arc<Client>, input: &Value) -> R
         question.len() + answer.len() <= 200_000,
         "上下文过长，本轮未做语义识别"
     );
-    let model = app.model.read().await.clone().for_scope(crate::model_requests::Scope::Terminology).with_lease(lease);
+    let model = app
+        .model
+        .read()
+        .await
+        .clone()
+        .for_scope(crate::model_requests::Scope::Terminology)
+        .with_lease(lease);
     let model = app
         .until_shutdown(app.resolve_auxiliary_model(
             model,

@@ -79,7 +79,10 @@ mod tests {
         app.save_settings(serde_json::from_value(json!({"timeoutMs":121000})).unwrap())
             .await
             .unwrap();
-        assert!(terms.check().is_ok(), "legacy timeout has no runtime effect");
+        assert!(
+            terms.check().is_ok(),
+            "legacy timeout has no runtime effect"
+        );
         let step = app.model_requests.lease(Scope::Stepwise);
         let prompt = app.model_requests.lease(Scope::Prompt);
         let expansion = app.model_requests.lease(Scope::Expansion);
@@ -478,8 +481,17 @@ mod tests {
         assert_eq!(saved.auxiliary_model(), None);
         assert!(activated["promptCodexModel"].is_null());
         assert!(activated["terminologyCodexModel"].is_null());
-        for scope in [crate::model_requests::Scope::Prompt, crate::model_requests::Scope::Terminology] {
-            assert!(app.test_feature_model(scope, None, None).await.unwrap_err().to_string().contains("旧自定义 API"));
+        for scope in [
+            crate::model_requests::Scope::Prompt,
+            crate::model_requests::Scope::Terminology,
+        ] {
+            assert!(
+                app.test_feature_model(scope, None, None)
+                    .await
+                    .unwrap_err()
+                    .to_string()
+                    .contains("旧自定义 API")
+            );
         }
         assert_eq!(saved.extra["futureOption"]["keep"], true);
         assert_eq!(saved.cdp_endpoint.as_deref(), Some("http://127.0.0.1:9229"));
@@ -644,11 +656,20 @@ impl App {
             next.host_restart_policy = value;
         }
         let selections = [
-            (&mut next.next_codex_model, patch.next_codex_model.or(patch.codex_model)),
+            (
+                &mut next.next_codex_model,
+                patch.next_codex_model.or(patch.codex_model),
+            ),
             (&mut next.prompt_codex_model, patch.prompt_codex_model),
-            (&mut next.terminology_codex_model, patch.terminology_codex_model),
+            (
+                &mut next.terminology_codex_model,
+                patch.terminology_codex_model,
+            ),
         ];
-        let catalog = if selections.iter().any(|(_, value)| value.as_ref().is_some_and(|id| !id.is_empty())) {
+        let catalog = if selections
+            .iter()
+            .any(|(_, value)| value.as_ref().is_some_and(|id| !id.is_empty()))
+        {
             self.codex_model_catalog(false).await?
         } else {
             vec![]
@@ -771,13 +792,15 @@ impl App {
                     .invalidate(crate::model_requests::Scope::Shared);
             }
             if current.prompt_selection != model.prompt_selection
-                || current.options.prompt_enhancement_enabled != model.options.prompt_enhancement_enabled
+                || current.options.prompt_enhancement_enabled
+                    != model.options.prompt_enhancement_enabled
             {
                 self.model_requests
                     .invalidate(crate::model_requests::Scope::Prompt);
             }
             if current.terminology_selection != model.terminology_selection {
-                self.model_requests.invalidate(crate::model_requests::Scope::Terminology);
+                self.model_requests
+                    .invalidate(crate::model_requests::Scope::Terminology);
             }
             if !current.same_generation_config(&model) {
                 self.model_requests
@@ -818,7 +841,12 @@ impl App {
         expected_revision: Option<u64>,
         source: Option<&std::sync::Arc<crate::cdp::Client>>,
     ) -> Result<Value> {
-        self.test_feature_model(crate::model_requests::Scope::Stepwise, expected_revision, source).await
+        self.test_feature_model(
+            crate::model_requests::Scope::Stepwise,
+            expected_revision,
+            source,
+        )
+        .await
     }
 
     pub async fn test_feature_model(
@@ -836,7 +864,10 @@ impl App {
             "设置已在其他窗口更新，请重新载入后再测试"
         );
         let guard = self.model.read().await;
-        let model = guard.clone().for_scope(scope).with_lease(self.model_requests.lease(scope));
+        let model = guard
+            .clone()
+            .for_scope(scope)
+            .with_lease(self.model_requests.lease(scope));
         drop(guard);
         drop(transition);
         let client = self.desktop_client().await;

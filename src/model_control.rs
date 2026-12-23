@@ -607,14 +607,15 @@ impl App {
         drop(_guard);
         // 只通知失效。输入区按当前目标重读，不发送预设内容或沿用已过期的快照。
         #[cfg(debug_assertions)]
-        if enabled && composer_changed {
-            if let Some(client) = self.desktop_client().await {
-                let _ = client
-                    .evaluate(
-                        "window.dispatchEvent(new Event('palboo-model-preferences')); true".into(),
-                    )
-                    .await;
-            }
+        if enabled
+            && composer_changed
+            && let Some(client) = self.desktop_client().await
+        {
+            let _ = client
+                .evaluate(
+                    "window.dispatchEvent(new Event('palboo-model-preferences')); true".into(),
+                )
+                .await;
         }
         if enabled_changed {
             let presentation = if enabled {

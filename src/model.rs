@@ -86,9 +86,21 @@ impl Model {
         let legacy = config.auxiliary_model();
         Self {
             request_lease: None,
-            selection: config.next_codex_model.as_deref().or(legacy).map(str::to_owned),
-            prompt_selection: config.prompt_codex_model.as_deref().or(legacy).map(str::to_owned),
-            terminology_selection: config.terminology_codex_model.as_deref().or(legacy).map(str::to_owned),
+            selection: config
+                .next_codex_model
+                .as_deref()
+                .or(legacy)
+                .map(str::to_owned),
+            prompt_selection: config
+                .prompt_codex_model
+                .as_deref()
+                .or(legacy)
+                .map(str::to_owned),
+            terminology_selection: config
+                .terminology_codex_model
+                .as_deref()
+                .or(legacy)
+                .map(str::to_owned),
             resolved: None,
             codex_provider,
             codex_openai_base_url: native
@@ -105,7 +117,9 @@ impl Model {
         use crate::model_requests::Scope;
         match scope {
             Scope::Prompt => self.selection = self.prompt_selection.take(),
-            Scope::Terminology | Scope::Expansion => self.selection = self.terminology_selection.take(),
+            Scope::Terminology | Scope::Expansion => {
+                self.selection = self.terminology_selection.take()
+            }
             Scope::Shared | Scope::Stepwise => {}
         }
         self

@@ -686,14 +686,21 @@ fn auxiliary_model_restore_preserves_the_legacy_confirmation_boundary() {
     let restored: crate::config::Config = serde_json::from_slice(&files["config.json"]).unwrap();
     assert_eq!(restored.auxiliary_model(), None);
     assert_eq!(restored.next_codex_model, None);
-    assert_eq!(restored.prompt_codex_model.as_deref(), Some("prompt-private-id"));
+    assert_eq!(
+        restored.prompt_codex_model.as_deref(),
+        Some("prompt-private-id")
+    );
     assert_eq!(restored.terminology_codex_model, None);
     let portable = portable::settings(snapshot::capture(&source, false).unwrap()).unwrap();
     let config = &portable.sections["settings"].files["config.json"];
-    for key in ["codexModel", "nextCodexModel", "promptCodexModel", "terminologyCodexModel"] {
+    for key in [
+        "codexModel",
+        "nextCodexModel",
+        "promptCodexModel",
+        "terminologyCodexModel",
+    ] {
         assert!(config.get(key).is_none(), "{key}");
     }
-
 
     // The full legacy archive applies the direction migration and keeps its custom route inactive.
     archive

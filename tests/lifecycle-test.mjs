@@ -14,6 +14,7 @@ import { promisify } from 'node:util';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { createHash } from 'node:crypto';
+import { wsServer } from 'playwright-core/lib/utilsBundle';
 import {
   mkdtempSync,
   mkdirSync,
@@ -281,38 +282,91 @@ try {
   }
   record('正式程序冷启动保留旧胶囊偏好、工作台展开意图及独立宽度/比例');
   rmSync(join(dataDir, 'panel.json'), { force: true });
-  // Exercise real HTTP requests against a local stalled model, not a timer-only stub.
+  // Exercise real Codex CLI and CDP catalog requests against local stalled fixtures.
   const asyncExec = promisify(execFile);
   let arrived;
-  const modelServer = createHttpServer(() => arrived?.());
+  let cdpConnected;
+  const modelServer = createHttpServer((req, res) => {
+    if (req.url === '/arrived') {
+      arrived?.();
+      res.end('ok');
+      return;
+    }
+    res.end(
+      JSON.stringify([
+        {
+          type: 'page',
+          id: 'codex-page',
+          url: 'app://-/index.html',
+          title: 'Codex',
+          webSocketDebuggerUrl: `ws://127.0.0.1:${modelServer.address().port}/codex-page`,
+        },
+      ]),
+    );
+  });
+  const modelSockets = new wsServer({ server: modelServer });
+  modelSockets.on('connection', (socket) => {
+    cdpConnected?.();
+    socket.on('message', (raw) => {
+      const msg = JSON.parse(String(raw));
+      if (msg.method === 'Runtime.evaluate') {
+        const expr = String(msg.params?.expression || '');
+        if (expr.includes('codexCatalog(true)')) {
+          arrived?.();
+          return;
+        }
+        if (expr.includes('codexCatalog(false)')) {
+          socket.send(
+            JSON.stringify({
+              id: msg.id,
+              result: { result: { value: { models: [{ id: 'gpt-5.4' }] } } },
+            }),
+          );
+          return;
+        }
+        socket.send(
+          JSON.stringify({
+            id: msg.id,
+            result: { result: { value: { occupied: false, focused: true } } },
+          }),
+        );
+        return;
+      }
+      socket.send(JSON.stringify({ id: msg.id, result: {} }));
+    });
+  });
   await new Promise((resolve) => modelServer.listen(0, '127.0.0.1', resolve));
-  const modelUrl = `http://127.0.0.1:${modelServer.address().port}/v1`;
+  const cdpEndpoint = `http://127.0.0.1:${modelServer.address().port}`;
+  const modelUrl = `${cdpEndpoint}/arrived`;
+  const stalledCodex = join(scratch, 'stalled-codex');
+  writeFileSync(
+    stalledCodex,
+    `#!${process.execPath}\nfetch(${JSON.stringify(modelUrl)}).catch(() => {});\nsetInterval(() => {}, 60000);\n`,
+    { mode: 0o755 },
+  );
   const modelEnv = {
     ...lifecycleEnv,
-    PALBOO_PROVIDER: 'api',
-    PALBOO_MODEL: 'fixture',
-    PALBOO_BASE_URL: modelUrl,
+    PALBOO_CODEX_BIN: stalledCodex,
   };
   try {
     writeFileSync(
       join(dataDir, 'config.json'),
       JSON.stringify({
         ...config,
-        provider: 'api',
-        baseUrl: modelUrl,
-        stepwise: {
-          protocol: 'chat_completions',
-          timeoutMs: 30000,
-          apiKeyEnv: 'BUDDY_TEST_UNUSED_KEY',
-        },
+        cdpEndpoint,
+        nextCodexModel: 'gpt-5.4',
       }),
     );
-    writeFileSync(join(dataDir, 'secrets.json'), '{"apiKey":"fixture-only"}');
     for (const route of ['settings/test', 'settings/models']) {
+      const connected = new Promise((resolve) => {
+        cdpConnected = resolve;
+      });
       await asyncExec(binary, ['--data-dir', dataDir, 'start', '--port', '0', '--no-open'], {
         env: modelEnv,
         timeout: 15000,
       });
+      await Promise.race([connected, delay(5000)]);
+      await delay(150);
       const active = runtime();
       let arrivalTimer;
       const received = new Promise((resolve, reject) => {
@@ -340,6 +394,8 @@ try {
     }
     record('模型测试与模型列表请求进行中仍可及时退出并取消请求');
   } finally {
+    for (const socket of modelSockets.clients) socket.terminate();
+    modelSockets.close();
     modelServer.closeAllConnections();
     await new Promise((resolve) => modelServer.close(resolve));
     writeFileSync(join(dataDir, 'config.json'), JSON.stringify(config));

@@ -317,7 +317,7 @@ return <div className="settings-app" ref={ref}>
       status = 200;
       generation = true;
       release = holdResponse();
-      await input.fill(String(settings.timeoutMs / 1000));
+      await input.fill(String(settings.maxItems));
       await testButton.click();
       await pending.waitFor();
       assert.equal(

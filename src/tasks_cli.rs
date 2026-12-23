@@ -129,10 +129,7 @@ pub fn resolve_paths(data_dir: Option<PathBuf>) -> Result<(Paths, bool)> {
 
 enum Backend {
     Live(Runtime),
-    Offline {
-        service: Arc<Service>,
-        _guard: File,
-    },
+    Offline { service: Arc<Service>, _guard: File },
 }
 
 impl Backend {

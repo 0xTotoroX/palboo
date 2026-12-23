@@ -74,10 +74,13 @@ pub(crate) async fn enhance(
         model_guard.options.prompt_enhancement_enabled,
         "提示词优化已关闭"
     );
-    let model = model_guard.clone().for_scope(crate::model_requests::Scope::Prompt).with_lease(
-        app.model_requests
-            .lease(crate::model_requests::Scope::Prompt),
-    );
+    let model = model_guard
+        .clone()
+        .for_scope(crate::model_requests::Scope::Prompt)
+        .with_lease(
+            app.model_requests
+                .lease(crate::model_requests::Scope::Prompt),
+        );
     drop(model_guard);
     ensure!(current(app, client, id).await, "输入目标已变化，未开始优化");
     let cancelled = async {

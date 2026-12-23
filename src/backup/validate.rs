@@ -65,7 +65,11 @@ pub fn prepare(
                 // Restoring preferences cannot grant consent to a different generation route.
                 value.as_object_mut().unwrap().remove("codexModel");
                 value["provider"] = "api".into();
-                for key in ["nextCodexModel", "promptCodexModel", "terminologyCodexModel"] {
+                for key in [
+                    "nextCodexModel",
+                    "promptCodexModel",
+                    "terminologyCodexModel",
+                ] {
                     if !prior[key].is_string() || value[key].is_null() {
                         keep(value, prior, &[key]);
                     }
@@ -186,23 +190,22 @@ pub fn prepare(
                 }
             }
             // Offline restore may run before the target ever migrated its embedded roots.
-            if selected.contains("data") {
-                if let Some(saved) = prior["isolatedReminders"]
+            if selected.contains("data")
+                && let Some(saved) = prior["isolatedReminders"]
                     .as_array()
                     .filter(|v| !v.is_empty())
-                {
-                    let mut merged: Vec<Value> = value
-                        .get("isolatedReminders")
-                        .map(|v| serde_json::from_value(v.clone()))
-                        .transpose()?
-                        .unwrap_or_default();
-                    for marker in saved {
-                        if !merged.contains(marker) {
-                            merged.push(marker.clone());
-                        }
+            {
+                let mut merged: Vec<Value> = value
+                    .get("isolatedReminders")
+                    .map(|v| serde_json::from_value(v.clone()))
+                    .transpose()?
+                    .unwrap_or_default();
+                for marker in saved {
+                    if !merged.contains(marker) {
+                        merged.push(marker.clone());
                     }
-                    value["isolatedReminders"] = Value::Array(merged);
                 }
+                value["isolatedReminders"] = Value::Array(merged);
             }
             value["inflight"] = Value::Null;
             if selected.contains("data") || selected.contains("machine") {

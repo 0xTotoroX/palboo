@@ -52,7 +52,8 @@ pub const IDS: [&str; 9] = [
 
 fn strip_retired_preferences(main: &mut MainPreference, prefs: &mut BTreeMap<String, Preference>) {
     prefs.remove(RETIRED_TASK_PROGRESS);
-    main.layouts.retain(|_, layout| layout.strip_retired(RETIRED_TASK_PROGRESS));
+    main.layouts
+        .retain(|_, layout| layout.strip_retired(RETIRED_TASK_PROGRESS));
     for preset in &mut main.layout_presets {
         preset.layout.strip_retired(RETIRED_TASK_PROGRESS);
     }
@@ -1609,7 +1610,10 @@ mod tests {
         assert!(loaded.entries.contains_key("outline"));
         let layout = loaded.main.pref.layouts.get("sidebar").unwrap();
         assert!(layout.valid());
-        assert_eq!(layout.visible.as_ref().unwrap(), &vec!["outline".to_owned()]);
+        assert_eq!(
+            layout.visible.as_ref().unwrap(),
+            &vec!["outline".to_owned()]
+        );
         validate_backup(&saved).unwrap();
         let projected = backup_preferences(&saved).unwrap();
         assert!(projected["features"].get(RETIRED_TASK_PROGRESS).is_none());

@@ -679,7 +679,12 @@ async fn test_settings(
         _ => return Err(anyhow::anyhow!("未知的模型测试功能").into()),
     };
     let revision = input["expectedRevision"].as_u64();
-    Ok(Json(service.app.test_feature_model(scope, revision, None).await?))
+    Ok(Json(
+        service
+            .app
+            .test_feature_model(scope, revision, None)
+            .await?,
+    ))
 }
 async fn list_models(State(service): State<Service>) -> Result<Json<Value>, ApiError> {
     Ok(Json(service.app.list_models().await?))

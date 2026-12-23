@@ -317,7 +317,13 @@ pub(crate) async fn command(app: &App, mut input: Value) -> Result<Value> {
                 enabled(&app.paths.root)?,
                 "术语已关闭，请手动选择分类或开启术语后重试"
             );
-            let model = app.model.read().await.clone().for_scope(crate::model_requests::Scope::Terminology).with_lease(lease.clone());
+            let model = app
+                .model
+                .read()
+                .await
+                .clone()
+                .for_scope(crate::model_requests::Scope::Terminology)
+                .with_lease(lease.clone());
             classification_lease = Some(lease);
 
             let client = app.desktop_client().await;
