@@ -179,6 +179,7 @@ test('isSetupStep separates setup from post-job cleanup and cache saving', () =>
   assert.equal(isSetupStep('Run dtolnay/rust-toolchain@stable'), true);
   assert.equal(isSetupStep('Restore Cargo cache'), true);
   assert.equal(isSetupStep('Install dependencies'), true);
+  assert.equal(isSetupStep('Install browser dependencies'), true);
   assert.equal(isSetupStep('Install browser'), true);
   assert.equal(isSetupStep('Post Cache browser'), false);
   assert.equal(isSetupStep('Post Run actions/checkout@v7'), false);

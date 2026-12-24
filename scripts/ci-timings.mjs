@@ -34,7 +34,7 @@ const SETUP_STEP_PATTERNS = [
   /\brust-toolchain\b/i,
   /\bcache\b/i,
   /^install dependencies$/i,
-  /^install browser$/i,
+  /^install browser(\s+dependencies)?$/i,
 ];
 
 function parseMs(value) {
