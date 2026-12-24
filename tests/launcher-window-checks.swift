@@ -1,5 +1,5 @@
 // [INPUT]: Production screen, reopen and focus decisions with synthetic displays and activation replies.
-// [OUTPUT]: Deterministic finite checks without creating windows, launching processes or changing focus.
+// [OUTPUT]: Deterministic focus decisions and offscreen restart controls without showing windows or changing focus.
 // [POS]: Compiled into the distribution test launcher only.
 import AppKit
 
@@ -205,4 +205,67 @@ private func checkLateFocusRetries() {
         }
     }
     print("Checked \(checked) late focus retries")
+}
+
+private func checkRestartAnswer(_ progress: StartupProgress, _ notice: LifecycleNotice, approve: Bool, escape: Bool) throws {
+    let id = UUID().uuidString
+    let event: [String: Any] = ["phase":"confirmation", "atMs":Date().timeIntervalSince1970 * 1000, "pid":123, "request":id]
+    let handle = try FileHandle(forWritingTo: progress.file)
+    try handle.seekToEnd()
+    try handle.write(contentsOf: JSONSerialization.data(withJSONObject: event) + Data([10]))
+    try handle.close()
+    progress.poll()
+    precondition(progress.restartRequest == id)
+    notice.askRestart { progress.answerRestart(id, approved: $0) }
+    notice.hide()
+    precondition(notice.awaitingRestart && notice.panel.canBecomeKey && notice.closeButton.isHidden)
+    precondition(notice.cancelButton.keyEquivalent == "\r" && notice.restartButton.keyEquivalent.isEmpty)
+    precondition(notice.content.bounds.contains(notice.restartWarning.frame) && notice.rows.count == 2)
+    precondition(notice.rows[1].frame.maxY <= notice.restartWarning.frame.minY)
+    let size = notice.restartWarning.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: 308, height: 500))
+    precondition(size.height <= notice.restartWarning.frame.height, "warning clipped: \(size)")
+    for button in [notice.cancelButton, notice.restartButton] {
+        precondition(!button.isHidden && !button.title.isEmpty && button.fittingSize.width <= button.frame.width, "clipped: \(button.title) \(button.fittingSize)")
+        precondition(notice.restartWarning.frame.maxY <= button.frame.minY && button.frame.maxY < notice.progress.frame.minY)
+    }
+    precondition(!notice.cancelButton.frame.intersects(notice.restartButton.frame))
+    if escape { notice.panel.cancelOperation(nil) }
+    else { (approve ? notice.restartButton : notice.cancelButton).performClick(nil) }
+    notice.restartButton.performClick(nil)
+    let answers = try String(contentsOf: progress.file, encoding: .utf8).split(separator: "\n").compactMap {
+        try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]
+    }.filter { $0["phase"] as? String == "restart-answer" && $0["request"] as? String == id }
+    precondition(answers.count == 1 && answers[0]["approved"] as? Bool == approve)
+    precondition(!notice.awaitingRestart && !notice.panel.canBecomeKey && notice.restartButton.isHidden)
+    precondition(progress.restartRequest == nil && !notice.panel.isVisible)
+    progress.restart()
+    progress.answerRestart(id, approved: true)
+}
+
+func checkRestartNotice() {
+    precondition(ProcessInfo.processInfo.environment["PALBOO_LAUNCHER_HOME"] != nil)
+    precondition(!FileManager.default.fileExists(atPath: LifecycleNotice.cacheURL.path))
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    let progress = try! StartupProgress()
+    let notice = LifecycleNotice()
+    notice.setup(live: true)
+    defer { notice.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification)) }
+    let cache = LifecycleNotice.cacheURL
+    try! FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: cache) }
+    for (i, display) in ["popup", "menu", "hidden"].enumerated() {
+        for (language, theme) in [("zh-CN","dark"), ("en","light")] {
+            let root: [String: Any] = ["schemaVersion":1, "revision":i, "dataDirectory":progress.directory.path,
+                "language":language, "lifecyclePreview":["display":display,"material":"frosted"],
+                "settingsAppearance":["theme":theme,"colors":["accent":"#23bc98"]]]
+            try! JSONSerialization.data(withJSONObject: root).write(to: cache, options: .atomic)
+            notice.loadCache()
+            notice.beginLive(exiting: false)
+            precondition(notice.palette.theme == theme && notice.panel.appearance?.name == (theme == "dark" ? .darkAqua : .aqua))
+            precondition(notice.startupBands?.dark == (i == 0 ? (theme == "dark") : nil))
+            try! checkRestartAnswer(progress, notice, approve: i == 1, escape: i == 2)
+            precondition(notice.restartButton.title == (language == "en" ? "Quit and reopen" : "退出并重开"))
+        }
+    }
+    print("Verified inline restart decisions and cached startup themes")
 }

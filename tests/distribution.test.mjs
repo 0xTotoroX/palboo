@@ -182,6 +182,7 @@ esac
     assert.equal(policies.status, 0, policies.stderr);
     assert.match(policies.stdout, /^Checked 36 late focus retries$/m);
     assert.equal(existsSync(log), false, 'window properties must not launch the CLI');
+    assert.match(policies.stdout, /Verified inline restart decisions and cached startup themes/);
     const checked = run('', ['--check']);
     assert.equal(checked.status, 0, checked.stderr || String(checked.signal));
     assert.equal(

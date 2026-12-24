@@ -72,6 +72,7 @@ export function nativeApp(directory, binary) {
 <key>CFBundleIconFile</key><string>palboo.icns</string>
 <key>PalbooWindowHostVersion</key><integer>1</integer>
 <key>PalbooWorkbenchMenuVersion</key><integer>1</integer>
+<key>PalbooRestartPromptVersion</key><integer>1</integer>
 <key>LSUIElement</key><true/></dict></plist>`,
   );
   installIcon(app, directory);

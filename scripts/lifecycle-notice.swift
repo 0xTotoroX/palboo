@@ -1,5 +1,5 @@
 // [INPUT]: 启停阶段、提示偏好、宿主配色与系统辅助功能。
-// [OUTPUT]: 原生启停提示，只有可见的启动窗绘制流动色带。
+// [OUTPUT]: 原生启停提示及启动窗内的重开选择，只有可见的启动窗绘制流动色带。
 // [POS]: App 启动器和独立预览共享的窗口。
 // [PROTOCOL]: 与 scripts/AGENTS.md 及设置页的启动预览同步。
 import AppKit
@@ -11,6 +11,10 @@ private let previewMessages: [String: String] = [
     "进行中": "In progress",
     "跟随 ChatGPT": "ChatGPT",
     "建立连接": "Connect Codex",
+    "需要重开 ChatGPT": "Restart ChatGPT to connect",
+    "当前连接不可用。重开可能中断正在执行的任务。": "Palboo can’t connect to this session. Restarting may interrupt running tasks.",
+    "取消": "Cancel",
+    "退出并重开": "Quit and reopen",
     "重试": "Retry",
     "详情": "Details",
     "浅色": "Light",
@@ -297,8 +301,15 @@ final class Progress: NSView {
         }
     }
 }
+// 普通进度不接管键盘。只有必须答复时才允许无边框面板接收按键。
+final class NoticePanel: NSPanel {
+    var cancelRestart: (() -> Void)?
+    override var canBecomeKey: Bool { cancelRestart != nil }
+    override func cancelOperation(_ sender: Any?) { cancelRestart?() }
+}
+
 final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 356, height: 160), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    let panel = NoticePanel(contentRect: NSRect(x: 0, y: 0, width: 356, height: 160), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     let controls = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 610, height: 266), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
     let saveStatus = NSTextField(labelWithString: ""), displayPicker = NSPopUpButton()
     var syncing = false, revision: Int = -1, preferenceTimer: Timer?, saving = false, loading = false
@@ -307,6 +318,11 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var loadedPreferences: NSDictionary?
     var live = false, liveDataDirectory: URL?, liveTitle: String?, liveStepText: String?
     var retryAction: (() -> Void)?, detailsAction: (() -> Void)?
+    private var restartAnswer: ((Bool) -> Void)?
+    var awaitingRestart: Bool { restartAnswer != nil }
+    let restartWarning = NSTextField(wrappingLabelWithString: "")
+    lazy var cancelButton = button("取消", NSRect(x: 102, y: 186, width: 84, height: 30), #selector(cancelRestart))
+    lazy var restartButton = button("退出并重开", NSRect(x: 194, y: 186, width: 138, height: 30), #selector(approveRestart))
     private var afterLiveDismissal: (() -> Void)?
     var cacheBytes: Data?
     var attachedRuntime: Data?, attaching = false, lastAttach = Date.distantPast
@@ -353,12 +369,19 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
         count.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular); count.textColor = .secondaryLabelColor; count.alignment = .right
         for v: NSView in [heading, modeLabel, closeButton!, progress, count] { content.addSubview(v) }
         retryButton = button("继续预览", .zero, #selector(retryRequested)); content.addSubview(retryButton)
+        restartWarning.frame = NSRect(x: 24, y: 133, width: 308, height: 49)
+        restartWarning.font = .systemFont(ofSize: 13)
+        for view: NSView in [restartWarning, cancelButton, restartButton] {
+            view.isHidden = true; content.addSubview(view)
+        }
+        #if !LAUNCHER_PROPERTY_TEST
         statusItem = NSStatusBar.system.statusItem(withLength: 28)
         statusItem.button?.image = BrandEyes.menuImage(); statusItem.button?.toolTip = "Palboo · 启停预览"
         if !live {
             statusItem.button?.target = self
             statusItem.button?.action = #selector(toggle)
         }
+        #endif
         controls.title = "Palboo · 菜单栏提示预览"; controls.isReleasedWhenClosed = false; controls.delegate = self
         let c = Canvas(); controls.contentView = c
         c.addSubview(label("在 ChatGPT 所在屏幕看见进展", NSRect(x: 24, y: 18, width: 520, height: 28), size: 19, weight: .semibold))
@@ -465,7 +488,7 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let muted = exiting ? colors.muted : (colors.text.blended(withFraction: 0.14, of: colors.background) ?? colors.muted)
         eyes.color = colors.text; eyes.needsDisplay = true
         heading.textColor = colors.text; count.textColor = muted; closeButton?.contentTintColor = muted; retryButton?.contentTintColor = colors.accent
-        modeLabel.textColor = muted
+        modeLabel.textColor = muted; restartWarning.textColor = colors.text
         progress.accent = colors.accent; progress.danger = colors.danger; progress.needsDisplay = true
         for (i, row) in rows.enumerated() where i < steps.count {
             let title = live && i == completed ? (liveStepText ?? steps[i]) : failed && i == completed ? "兼容服务仍在退出" : steps[i]
@@ -527,6 +550,11 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
         heading.stringValue = liveTitle ?? L(heading.stringValue)
         modeLabel.stringValue = previewEnglish ? "Development" : "开发版"
         modeLabel.isHidden = runtimeMode != "development"
+        closeButton.isHidden = awaitingRestart
+        if awaitingRestart {
+            restartWarning.stringValue = L("当前连接不可用。重开可能中断正在执行的任务。")
+            cancelButton.title = L("取消"); restartButton.title = L("退出并重开")
+        }
         let visible = min(steps.count, completed + 1)
         let height = CGFloat(70 + steps.count * 30 + (failed ? 96 : 62))
         reportedSize = NSSize(width: 356, height: height)
@@ -547,7 +575,7 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         count.frame = NSRect(x: 244, y: progress.frame.maxY + 7, width: 88, height: 18); count.stringValue = "\(completed) / \(steps.count) " + (previewEnglish ? "steps" : "步")
         retryButton.isHidden = !failed; retryButton.frame = NSRect(x: 240, y: height - 38, width: 92, height: 26)
-        statusItem.button?.toolTip = live && displayPicker.indexOfSelectedItem == 2 ? "Palboo" :
+        statusItem?.button?.toolTip = live && displayPicker.indexOfSelectedItem == 2 ? "Palboo" :
             "Palboo · \(heading.stringValue)" + (live ? "" : (previewEnglish ? " (Preview)" : "（预览）"))
         updateTimes()
     }
@@ -620,14 +648,46 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return nil
     }
 
+    func askRestart(_ answer: @escaping (Bool) -> Void) {
+        guard live, !failed, !exiting, !awaitingRestart else { return }
+        restartAnswer = answer
+        panel.cancelRestart = { [weak self] in self?.cancelRestart() }
+        cancelButton.keyEquivalent = "\r"
+        for view: NSView in [restartWarning, cancelButton, restartButton] { view.isHidden = false }
+        liveStage(1, text: L("需要重开 ChatGPT"))
+        show()
+    }
+    @objc private func cancelRestart() { answerRestart(false) }
+    @objc private func approveRestart() { answerRestart(true) }
+    private func answerRestart(_ approved: Bool) {
+        guard let answer = restartAnswer else { return }
+        clearRestart()
+        answer(approved)
+        if !approved || displayPicker.indexOfSelectedItem != 0 { hide() }
+    }
+    func clearRestart() {
+        guard awaitingRestart else { return }
+        restartAnswer = nil; panel.cancelRestart = nil
+        cancelButton.keyEquivalent = ""
+        for view: NSView in [restartWarning, cancelButton, restartButton] { view.isHidden = true }
+        closeButton.isHidden = false
+        if panel.isKeyWindow { panel.resignKey() }
+        if displayPicker.indexOfSelectedItem != 0 { hide() }
+    }
     @objc func toggle() { panel.isVisible ? hide() : show() }
     @objc func show() {
-        guard displayPicker.indexOfSelectedItem != 2 else { return }
+        guard awaitingRestart || displayPicker.indexOfSelectedItem != 2 else { return }
         centerNotice()
         syncStartupBands(visible: true)
+        #if LAUNCHER_PROPERTY_TEST
+        return // 只在离屏面板检查实际布局，不向系统请求显示或键盘焦点。
+        #else
         panel.alphaValue = 1; panel.orderFrontRegardless()
+        if awaitingRestart { panel.makeKey(); panel.makeFirstResponder(cancelButton) }
+        #endif
     }
     @objc func hide() {
+        guard !awaitingRestart else { return }
         dismissalTimer?.invalidate(); dismissalTimer = nil
         if completed == steps.count, let activity = playbackActivity {
             ProcessInfo.processInfo.endActivity(activity); playbackActivity = nil
@@ -804,7 +864,7 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
         syncing = true
         material.selectItem(at: ["auto", "glass", "frosted", "matte"].firstIndex(of: prefs["material"] as? String ?? "") ?? 0)
         displayPicker.selectItem(at: ["popup", "menu", "hidden"].firstIndex(of: prefs["display"] as? String ?? "") ?? 0)
-        statusItem.isVisible = live || displayPicker.indexOfSelectedItem != 2
+        statusItem?.isVisible = live || displayPicker.indexOfSelectedItem != 2
         if displayPicker.indexOfSelectedItem != 0 { hide() }
         if !steps.isEmpty { changeAppearance() }
         saveStatus.stringValue = L("已同步启停提示设置")

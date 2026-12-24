@@ -156,6 +156,7 @@ export function buildApplication({
 <key>LSUIElement</key><true/>
 <key>PalbooWindowHostVersion</key><integer>1</integer>
 <key>PalbooWorkbenchMenuVersion</key><integer>1</integer>
+<key>PalbooRestartPromptVersion</key><integer>1</integer>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 `,

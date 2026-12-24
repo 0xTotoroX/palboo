@@ -53,7 +53,7 @@ Requires **macOS 14+ on Apple Silicon** and the **Codex / ChatGPT desktop app**.
 
 1. Download a DMG from [GitHub Releases](https://github.com/0xTotoroX/palboo/releases).
 2. Open it and drag **Palboo** into **Applications**.
-3. Open Palboo. It asks first if Codex needs to restart to connect.
+3. Open Palboo. By default, if Palboo needs to restart ChatGPT to connect, choose **Cancel** or **Quit and reopen** in the startup window. Restarting may interrupt running tasks.
 
 The DMG contains the complete App. Everyday use needs no terminal commands, Node.js, or Rust. Optional Agents and Codex models use your existing installations and accounts.
 
@@ -63,7 +63,7 @@ The DMG contains the complete App. Everyday use needs no terminal commands, Node
 
 Backups cover Palboo preferences and optional Palboo-owned data, including terminology import originals. They do not include external note contents, chats, provider logins, environment-variable values, runtime tokens, logs or caches. Backups skip retired credentials, including when restoring older archives. Current connection/program paths, pause state and local consent remain with the destination. Local recovery points are private files in its `backups/` directory. Exported encrypted backups use the age format; keep their password separately. Settings feedback uses one fixed area, so results and errors do not shift the form.
 
-**Startup and exit feedback:** in advanced mode, under **Features → Startup and exit feedback**, choose automatic popups, menu bar only, or hidden. Borderless notifications show real steps, per-step timing and an energy meter. They appear in the center of the usable area on ChatGPT’s display and follow its theme. Before ChatGPT opens, they use the last locally cached colors. Clicking Palboo in the Dock brings back an already running workspace without a startup popup. Associated exit is reported complete only after the background processes have stopped; failures remain available with details. The in-settings preview uses sample steps and does not start or stop apps.
+**Startup and exit feedback:** in advanced mode, under **Features → Startup and exit feedback**, choose automatic popups, menu bar only, or hidden. Borderless notifications show real steps, per-step timing and an energy meter. They appear in the center of the usable area on ChatGPT’s display and follow its theme. Before connecting, Palboo uses the last saved ChatGPT colors or, if unavailable, the macOS appearance. The restart question still appears when progress is hidden. Clicking Palboo in the Dock brings back an already running workspace without a startup popup. Associated exit is reported complete only after the background processes have stopped; failures remain available with details. The in-settings preview uses sample steps and does not start or stop apps.
 
 **Startup display:** under **General → Startup**, restore the last state, start collapsed, or start open. When starting open, choose the chat workspace or desktop window. The choice takes effect the next time Palboo starts; existing settings continue to restore the last state. The sidebar menu waits three seconds before closing when you move away; returning cancels the timer. Chat and desktop animate in both directions, with a short fade and scale transition when spatial motion is unavailable, instead of repeated progress messages.
 

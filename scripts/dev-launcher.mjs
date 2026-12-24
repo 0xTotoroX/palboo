@@ -308,6 +308,11 @@ async function install() {
       '/usr/libexec/PlistBuddy',
       ['-c', 'Print :PalbooWorkbenchMenuVersion', join(destination, 'Contents/Info.plist')],
       { encoding: 'utf8' },
+    ).stdout?.trim() === '1' &&
+    spawnSync(
+      '/usr/libexec/PlistBuddy',
+      ['-c', 'Print :PalbooRestartPromptVersion', join(destination, 'Contents/Info.plist')],
+      { encoding: 'utf8' },
     ).stdout?.trim() === '1';
   if (!supported) command(process.execPath, [join(root, 'scripts/install.mjs')]);
   const active = hasDevelopmentOwner(root);

@@ -1,5 +1,5 @@
 // [INPUT]: Paths、私有 runtime 信息、host/host_launch、系统进程与本地产物。
-// [OUTPUT]: start/stop/status/doctor/launch/update 与可选传输的 LocalApi 认证 JSON/原始术语文件请求；完整 App 核对后台来源并拒绝单文件升级；宿主 App 经 LaunchServices 启动并保留自身权限归属；host-only 仅准备宿主；优先复用已有连接，需要重开时沿用宿主策略。
+// [OUTPUT]: start/stop/status/doctor/launch/update 与可选传输的 LocalApi 认证 JSON/原始术语文件请求；完整 App 核对后台来源并拒绝单文件升级；宿主 App 经 LaunchServices 启动并保留自身权限归属；host-only 仅准备宿主；优先复用已有连接，需要重开时沿用宿主策略，支持启动窗确认。
 // [POS]: CLI 进程管理层，负责复用服务和本地更新回滚；stop_runtime 供完整 App 更新按已核验身份正常停止后台；Dev 设置入口优先使用监督进程地址。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 
@@ -421,6 +421,11 @@ fn confirm_desktop_restart() -> Result<bool> {
 }
 
 fn confirm_restart(message: &str) -> Result<bool> {
+    if let Some(approved) =
+        crate::startup::confirm_restart().context("无法取得启动器确认，ChatGPT 保持运行")?
+    {
+        return Ok(approved);
+    }
     crate::startup::phase("confirmation");
     let cancel = crate::i18n::text("取消", "Cancel");
     let restart = crate::i18n::text("退出并重开", "Quit and reopen");

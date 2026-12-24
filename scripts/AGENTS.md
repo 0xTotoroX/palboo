@@ -1,6 +1,6 @@
 # scripts/ — 开发与分发工具
 
-- `lifecycle-notice.swift`：App 启停与独立预览共用原生提示、语义色解析/末次配色缓存读取、原生材质、仅启动时挂载的 StartupBands 背景、逐格能量槽、每步耗时、按宿主显示器可用区域居中及无弹窗模式；最近观察到的宿主屏幕供退出时使用。可见完成停留两秒后以独立期限收起，隐藏状态立即交接；按实际模式仅显示开发版标记；失败保留未完成步骤。窗口移出后才调用交接/退出回调；新流程或异常取消旧关闭任务。真实流程由调用者推进，不执行模拟播放；认证 startup-progress 接续现有后台事件归属，appearance 只保存原提示偏好。
+- `lifecycle-notice.swift`：App 启停与独立预览共用原生提示、语义色解析/末次配色缓存读取、原生材质、仅启动时挂载的 StartupBands 背景、逐格能量槽、每步耗时、按宿主显示器可用区域居中及无弹窗模式；重开确认在原面板临时接收键盘，答复后恢复提示偏好。最近观察到的宿主屏幕供退出时使用。可见完成停留两秒后以独立期限收起，隐藏状态立即交接；按实际模式仅显示开发版标记；失败保留未完成步骤。窗口移出后才调用交接/退出回调；新流程或异常取消旧关闭任务。真实流程由调用者推进，不执行模拟播放；认证 startup-progress 接续现有后台事件归属，appearance 只保存原提示偏好。
 - `lifecycle-preview.mjs/swift` 与 `lifecycle-preview-checks.swift`：独立驱动和隔离几何/主题/时序检查；不执行真实启停，--report-theme 输出自有绘制颜色，连接信息保存在短期私有目录并在退出清理。
 > L2 | 父级：[AGENTS.md](../AGENTS.md)
 
@@ -19,7 +19,7 @@ npm 命令进入开发、构建、审计、安装和验证编排工具；具体�
 
 - [dev-dock.mjs](dev-dock.mjs)：可选统一目标，将已固定的旧 Dev/Palboo 图标原位指向 Palboo.app，丢弃书签并去重；未固定不新增，其余项目不变。migrateDockItems 在 Foundation 数组上计算替换结果，写入端负责私有备份、并发回读及刷新。
 
-- [dev-launcher.mjs](dev-launcher.mjs)：install:dev 登记源码及稳定 Node 路径（`stableNodePath` 将 Homebrew Cellar 还原为对应 `bin/node` 或 `opt/node@*/bin/node`）到统一 App，入口能力不足时更新完整 App，迁移 Dock 后归档旧 Dev App；保留 open/stop/settings/run 兼容及真实宿主策略、进程身份/租约与焦点目标回读。固定连接不重开宿主，失败仅清理本次在 launcher 锁内创建的会话。
+- [dev-launcher.mjs](dev-launcher.mjs)：install:dev 登记源码及稳定 Node 路径（`stableNodePath` 将 Homebrew Cellar 还原为对应 `bin/node` 或 `opt/node@*/bin/node`）到统一 App，检查窗口、菜单与启动窗重开确认能力，缺少时更新完整 App，迁移 Dock 后归档旧 Dev App；保留 open/stop/settings/run 兼容及真实宿主策略、进程身份/租约与焦点目标回读。固定连接不重开宿主，失败仅清理本次在 launcher 锁内创建的会话。
 - [dev-web.mjs](dev-web.mjs)：启动/原生重建/来源切换前，复用所选工作树 verify-artifacts 的四入口网页产物记录；按实际打包子进程的模式和 Vite 环境计算指纹，避免开发服务器启动后改变同一产物的身份；旧工作树沿用阅读器/共享依赖指纹；失败或构建期间源码变化不登记成功，后台沿用上一版。
 - [dev-native.mjs](dev-native.mjs)：App 准备、Dev 冷启动、热更新和来源切换共用原生构建缓存；核对源码/内嵌资源内容、工具链/构建选项和现有程序摘要，无变化不调用 Cargo；失败、编译期间变化或输出被替换时不登记成功，各 worktree 独立保存。
 - [local-signing.mjs](local-signing.mjs)：仅本机安装选择可用开发签名身份，优先保留已安装签名者；首次无证书保留临时签名，多证书歧义或原证书缺失则停止。替换前校验新版仍满足原签名要求，不改系统授权数据库；公共打包不自动使用本机证书。
@@ -48,9 +48,9 @@ npm 命令进入开发、构建、审计、安装和验证编排工具；具体�
 - [release-api.mjs](release-api.mjs)：固定官方 GitHub REST 边界；GET 有界退避与分页，写请求只执行一次，由上层回读处理不确定响应。
 - [release-candidate.mjs](release-candidate.mjs)：校验官方 main 构建 run、完整门禁、不可变 artifact 的 ID、非空大小与来源（返回的 run ID、分支须与已核验构建一致）、Git 祖先与实际 DMG；仅发布工具/测试/文档变化允许复用，产品、构建、版本说明与 workflow 变化须完整重建。
 - [artifact-audit.mjs](artifact-audit.mjs)：release 编译路径映射及成品字节扫描，包含二进制、常见凭据/个人目录、UTF-16主目录与禁止文件；错误只输出文件和问题类型。它是有限检查，不证明不存在所有敏感内容或漏洞。
-- [package-app.mjs](package-app.mjs)：编译最低 macOS 14 arm64 Swift 入口、复制包内 CLI/资源、清理扩展属性与调用方显式签名（默认临时签名）；校验系统动态库、最低版本和程序摘要，以普通用户权限创建 HFS+ DMG，避免 tar 的属主名称字段和设置 root 引发的授权；挂载读回并复制到新位置验证，成功后卸载镜像。
+- [package-app.mjs](package-app.mjs)：编译最低 macOS 14 arm64 Swift 入口、登记 PalbooRestartPromptVersion、复制包内 CLI/资源、清理扩展属性与调用方显式签名（默认临时签名）；校验系统动态库、最低版本和程序摘要，以普通用户权限创建 HFS+ DMG，避免 tar 的属主名称字段和设置 root 引发的授权；挂载读回并复制到新位置验证，成功后卸载镜像。
 - [startup-progress.mjs](startup-progress.mjs)：向 App 的私有会话事件文件追加固定阶段、时间和自身 PID。开发 App 冷启动按本次监督进程读取宿主重开确认时段，从工作台就绪期限扣除这段等待；宿主实际退出、打开与连接仍计时。不写正文或凭据，文件删除后不重建。
-- [app-launcher.swift](app-launcher.swift)：Bundle CLI 正式/开发启动及原 LaunchServices 窗口身份交接；使用共用提示显示真实阶段，成功后保留 accessory 菜单栏以观察关联退出；已就绪时重新唤起先静默，按构建、宿主重开阶段或失败恢复反馈，重试重置计时但保留会话事件通道。正常关联退出等待后台与已登记监督进程消失后完成，异常保留；后台热更通过认证 startup-progress 重新绑定，不重启宿主。逐条消费阶段、记录实际模式；失败后重开重新启动校验。每步报告写入 startup-last/exit-last.json，进程退出清理私有事件文件；--check 只检查包内版本，--open-window/--palboo-window 沿用原身份与回执。
+- [app-launcher.swift](app-launcher.swift)：Bundle CLI 正式/开发启动及原 LaunchServices 窗口身份交接；通过私有事件文件接收和答复单次重开请求，使用共用提示显示真实阶段，成功后保留 accessory 菜单栏以观察关联退出；已就绪时重新唤起先静默，按构建、宿主重开阶段或失败恢复反馈，重试重置计时但保留会话事件通道。正常关联退出等待后台与已登记监督进程消失后完成，异常保留；后台热更通过认证 startup-progress 重新绑定，不重启宿主。逐条消费阶段、记录实际模式；失败后重开重新启动校验。每步报告写入 startup-last/exit-last.json，进程退出清理私有事件文件；--check 只检查包内版本，--open-window/--palboo-window 沿用原身份与回执。
 - [project-licenses.mjs](project-licenses.mjs)：验证完整 GPL 原文、历史 MIT 原文及授权范围，并为主程序与独立材质工具复制统一许可包。
 - [source-audit.mjs](source-audit.mjs)：Git 与无 Git 源码目录共用文件清单，供审计、打包和测试复用；无 Git 时排除构建目录，拒绝私有文件与符号链接。核对包名、固定 GPL-3.0-only 元数据、完整许可与历史原文，并拒绝历史排除的上游诊断标记、私有文档、运行配置、凭据和个人绝对路径。
 - [license-texts.json](license-texts.json)：依赖包未附带的公开许可、署名原文与固定来源 URL，供许可生成器离线使用。

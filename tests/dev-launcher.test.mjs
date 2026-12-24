@@ -43,7 +43,7 @@ test('install:dev upgrades an incapable app before registration and reuses a cap
   const cli = join(app, 'Contents/MacOS/palboo');
   const root = '/fixture/source';
   const node = '/fixture/node';
-  async function run(available, help, marker, installOk, menu = marker) {
+  async function run(available, help, marker, installOk, menu = marker, prompt = marker) {
     const actions = [];
     const start = runInNewContext(entry + '\nmain', {
       root,
@@ -58,6 +58,12 @@ test('install:dev upgrades an incapable app before registration and reuses a cap
         if (program === cli && args.slice(-2).join(' ') === 'app-mode --help')
           return { status: help ? 0 : 1 };
         if (program === '/usr/libexec/PlistBuddy') {
+          if (args[1] === 'Print :PalbooRestartPromptVersion') {
+            return {
+              status: prompt === null ? 1 : 0,
+              stdout: prompt === null ? '' : prompt + '\n',
+            };
+          }
           if (args[1] === 'Print :PalbooWorkbenchMenuVersion') {
             return { status: menu === null ? 1 : 0, stdout: menu === null ? '' : menu + '\n' };
           }
@@ -83,6 +89,7 @@ test('install:dev upgrades an incapable app before registration and reuses a cap
     else await assert.rejects(start(), /fixture install failed/);
     return actions;
   }
+  assert.deepEqual(await run(true, true, '1', true, '1', null), ['install', 'register']);
   assert.deepEqual(await run(true, true, '1', true, null), ['install', 'register']);
   for (const [available, help] of [
     [false, false],

@@ -1,5 +1,5 @@
 // [INPUT]: 包内 CLI、共享模式记录、各模式既有配置与 AppKit。
-// [OUTPUT]: 原生启停反馈、状态栏工作台菜单、Dock 显隐与已有会话唤起、私有分段计时和失败重试；沿用共享主窗口，旧胶囊才调用 popout；经本 App 登记窗口与回执 PID；--check 只检查包内程序。
+// [OUTPUT]: 原生启停反馈与单次重开答复、状态栏工作台菜单、Dock 显隐与已有会话唤起、私有分段计时和失败重试；沿用共享主窗口，旧胶囊才调用 popout；经本 App 登记窗口与回执 PID；--check 只检查包内程序。
 // [POS]: 统一的可移动 App 入口；正式模式独立运行，开发模式使用已登记的源码与 Node。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 import AppKit
@@ -59,6 +59,7 @@ final class StartupProgress {
     private(set) var exiting = false
     private(set) var stages: [(phase: String, at: Date)] = []
     private var consumed = 0
+    private(set) var restartRequest: String?
     private(set) var outcome: String?
 
     init() throws {
@@ -97,6 +98,10 @@ final class StartupProgress {
                 if phase == "backend" || phase == "exit-backend" { backendPID = pid }
                 if phase == "supervisor" { supervisorPID = pid }
             }
+            if phase == "confirmation", outcome == nil, !exiting,
+               let request = event["request"] as? String, UUID(uuidString: request) != nil {
+                restartRequest = request
+            }
             guard Self.labels[phase] != nil else { continue }
             // A ready app may receive many hot-reload phases; only genuine exit starts a new flow.
             if outcome != nil && !exiting && phase != "exit-start" { continue }
@@ -119,12 +124,23 @@ final class StartupProgress {
         guard Self.labels[phase] != nil || ["mode", "backend", "supervisor"].contains(phase) else { return }
         var event: [String: Any] = ["phase": phase, "atMs": Date().timeIntervalSince1970 * 1000, "pid": ownerPID ?? ProcessInfo.processInfo.processIdentifier]
         if let mode, ["development", "release"].contains(mode) { event["mode"] = mode }
-        guard let data = try? JSONSerialization.data(withJSONObject: event) else { return }
+        _ = append(event)
+    }
+    func answerRestart(_ request: String, approved: Bool) {
+        guard restartRequest == request, outcome == nil, !exiting else { return }
+        restartRequest = nil
+        let sent = append(["phase": "restart-answer", "atMs": Int(Date().timeIntervalSince1970 * 1000),
+                "pid": ProcessInfo.processInfo.processIdentifier, "request": request, "approved": approved])
+        // 写入失败后使原通道失效，让等待方立即停止。
+        if !sent { try? FileManager.default.removeItem(at: file) }
+    }
+    private func append(_ event: [String: Any]) -> Bool {
+        guard let data = try? JSONSerialization.data(withJSONObject: event) else { return false }
         let descriptor = Darwin.open(file.path, O_WRONLY | O_APPEND | O_NOFOLLOW | O_NONBLOCK)
-        guard descriptor >= 0 else { return }
+        guard descriptor >= 0 else { return false }
         defer { Darwin.close(descriptor) }
-        (data + Data([10])).withUnsafeBytes { bytes in
-            _ = Darwin.write(descriptor, bytes.baseAddress, bytes.count)
+        return (data + Data([10])).withUnsafeBytes { bytes in
+            Darwin.write(descriptor, bytes.baseAddress, bytes.count) == bytes.count
         }
     }
     func cancelExit() { exiting = false; outcome = nil }
@@ -132,11 +148,11 @@ final class StartupProgress {
     func observeOwners(backend: pid_t, supervisor: pid_t?, mode: String?) { backendPID = backend; supervisorPID = supervisor; observeMode(mode) }
     func restart() {
         poll(); started = Date(); stages = [("preparing", started)]; outcome = nil; exiting = false
-        backendPID = nil; supervisorPID = nil; mode = nil
+        backendPID = nil; supervisorPID = nil; mode = nil; restartRequest = nil
     }
     func finish(_ result: String) {
         poll()
-        outcome = result
+        restartRequest = nil; outcome = result
         let finished = Date()
         let records: [[String: Any]] = stages.enumerated().map { index, stage in
             let end = index + 1 < stages.count ? stages[index + 1].at : finished
@@ -185,6 +201,9 @@ func command(_ cli: URL, _ arguments: [String]) throws -> String {
     if let progress = startupProgress {
         var environment = ProcessInfo.processInfo.environment
         environment["PALBOO_STARTUP_PROGRESS"] = progress.file.path
+        if arguments == ["app-mode", "launch"] {
+            environment["PALBOO_STARTUP_LAUNCHER_PID"] = String(ProcessInfo.processInfo.processIdentifier)
+        }
         process.environment = environment
     }
     try process.run()
@@ -367,6 +386,9 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 }
                 if index >= notice.completed { notice.liveStage(index, text: StartupProgress.message(stage.phase), at: stage.at) }
             }
+            if let request = progress.restartRequest, !notice.awaitingRestart {
+                notice.askRestart { approved in progress.answerRestart(request, approved: approved) }
+            }
             // 常规唤起也会读取源码和等待工作台，只有实际进入启动准备时才恢复自动弹出。
             if silentReopen && received.contains(where: { Self.restartPhases.contains($0.phase) }) {
                 silentReopen = false
@@ -509,6 +531,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async {
                 startupProgress?.observeMode(launchedMode)
                 self.refresh(); self.starting = false; self.finishedAt = Date()
+                self.notice.clearRestart()
                 startupProgress?.finish(message != nil ? "failed" : wasCancelled ? "cancelled" : "ready")
                 if let message {
                     self.failure = message; self.canRecover = allowsRecovery && self.savedDevelopmentMode()
@@ -681,6 +704,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         #if LAUNCHER_PROPERTY_TEST
         if CommandLine.arguments.dropFirst().elementsEqual(["--window-properties"]) {
             checkWindowProperties()
+            checkRestartNotice()
             return
         }
         #endif

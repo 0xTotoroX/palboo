@@ -47,6 +47,10 @@ pub(crate) async fn launch_desktop(
             command.env_remove(key);
         }
     }
+    // 宿主及其终端不属于本次启动确认链。
+    command
+        .env_remove("PALBOO_STARTUP_LAUNCHER_PID")
+        .env_remove("CODEX_BUDDY_STARTUP_LAUNCHER_PID");
     command.args([
         "--remote-debugging-address=127.0.0.1",
         &format!("--remote-debugging-port={port}"),
