@@ -316,7 +316,10 @@ test(
         for (const id of ['outline', 'next', 'board', 'terms']) {
           await page.locator(`[data-pane-tab="${id}"]`).click();
           await page.waitForFunction(
-            (id) => document.querySelector(`[data-pane="${id}"]`).dataset.compact === 'true',
+            // The next pointer target can still move after the compact flag changes.
+            (id) =>
+              document.querySelector(`[data-pane="${id}"]`).dataset.compact === 'true' &&
+              !document.querySelector('#workbench').getAnimations({ subtree: true }).length,
             id,
           );
         }
