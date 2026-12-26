@@ -6,12 +6,12 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 
 export const hash = (value) => createHash('sha256').update(value).digest('hex');
-export function cacheFile(key) {
+function encodeBase32(bytes) {
   const alphabet = 'abcdefghijklmnopqrstuvwxyz234567';
   let bits = 0,
     value = 0,
     out = '';
-  for (const byte of Buffer.from(key)) {
+  for (const byte of bytes) {
     value = (value << 8) | byte;
     bits += 8;
     while (bits >= 5) {
@@ -20,7 +20,32 @@ export function cacheFile(key) {
     }
   }
   if (bits) out += alphabet[(value << (5 - bits)) & 31];
-  return out + '.blob';
+  return out;
+}
+export function cacheFile(key) {
+  return encodeBase32(Buffer.from(key, 'utf8')) + '.blob';
+}
+export function kblobCacheFile(key) {
+  return encodeBase32(createHash('sha256').update(key, 'utf8').digest()) + '.kblob';
+}
+export function parseKblob(raw, expectedKey) {
+  const newline = raw.indexOf('\n');
+  if (newline === -1) throw Error('roster');
+  let storedKey;
+  try {
+    storedKey = JSON.parse(raw.slice(0, newline));
+  } catch {
+    throw Error('roster');
+  }
+  if (typeof storedKey !== 'string' || storedKey !== expectedKey) throw Error('roster');
+  let body;
+  try {
+    body = JSON.parse(raw.slice(newline + 1));
+  } catch {
+    throw Error('roster');
+  }
+  if (!body || typeof body !== 'object') throw Error('roster');
+  return body;
 }
 
 function running() {
@@ -81,14 +106,32 @@ export function readCatalog({
   now = Date.now(),
 } = {}) {
   const stamps = new Map();
+  const absentKblobs = new Set();
   const stamp = (s) => [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join('/');
+  const statIfExists = (path) => {
+    try {
+      return statSync(path, { bigint: true });
+    } catch (error) {
+      if (error?.code === 'ENOENT') return null;
+      throw error;
+    }
+  };
   function read(key, version) {
-    const path = join(root, cacheFile(key));
-    const stat = statSync(path, { bigint: true });
+    const kblobPath = join(root, kblobCacheFile(key));
+    let path = kblobPath;
+    let isKblob = true;
+    let stat = statIfExists(kblobPath);
+    if (!stat) {
+      isKblob = false;
+      path = join(root, cacheFile(key));
+      stat = statSync(path, { bigint: true });
+    }
     if (!stat.isFile() || stat.size > 2_000_000n) throw Error('roster');
     stamps.set(path, stamp(stat));
-    const body = JSON.parse(readFileSync(path, 'utf8'));
-    if (body.schemaVersion !== version) throw Error('roster');
+    const raw = readFileSync(path, 'utf8');
+    const body = isKblob ? parseKblob(raw, key) : JSON.parse(raw);
+    if (!isKblob) absentKblobs.add(kblobPath);
+    if (!body || typeof body !== 'object' || body.schemaVersion !== version) throw Error('roster');
     return { value: body.value, modified: Number(stat.mtimeMs) };
   }
   const slot = read('sand.client.slice.client-meta.account-slot', 1).value;
@@ -148,8 +191,13 @@ export function readCatalog({
   } catch {
     layout = { sidebarError: '无法读取 Grok Bot 已保存的侧栏，请打开应用同步或更新接入。' };
   }
-  for (const [path, before] of stamps)
-    if (stamp(statSync(path, { bigint: true })) !== before) throw Error('roster changed');
+  for (const [path, before] of stamps) {
+    const current = statIfExists(path);
+    if (!current || stamp(current) !== before) throw Error('roster changed');
+  }
+  for (const path of absentKblobs) {
+    if (statIfExists(path)) throw Error('roster changed');
+  }
   const account = hash(slot);
   return {
     version: 1,

@@ -17,22 +17,8 @@ mod reply;
 
 pub(super) fn active_account(root: &Path) -> Option<String> {
     use sha2::{Digest, Sha256};
-    use std::io::Read;
-    let file = std::fs::File::open(reply::cache_file(
-        root,
-        "sand.client.slice.client-meta.account-slot",
-    ))
-    .ok()?;
-    let mut bytes = Vec::new();
-    file.take(4097).read_to_end(&mut bytes).ok()?;
-    let slot: Value = serde_json::from_slice(&bytes).ok()?;
-    if bytes.len() > 4096 || slot["schemaVersion"] != 1 {
-        return None;
-    }
-    Some(format!(
-        "{:x}",
-        Sha256::digest(slot["value"].as_str().filter(|v| !v.is_empty())?.as_bytes())
-    ))
+    let slot = reply::read_slot(root).ok()?;
+    Some(format!("{:x}", Sha256::digest(slot.as_bytes())))
 }
 
 pub async fn latest_reply(input: Value, auto_sync: bool) -> anyhow::Result<Value> {
@@ -77,13 +63,34 @@ struct RosterWatch {
     _watcher: RecommendedWatcher,
     generation: Arc<AtomicU64>,
     failed: Arc<AtomicBool>,
+    slot: Option<String>,
 }
-fn relevant(path: &Path) -> bool {
-    let Some(name) = path
-        .file_name()
-        .and_then(|v| v.to_str())
-        .and_then(|v| v.strip_suffix(".blob"))
-    else {
+fn watched_kblob_names(slot: Option<&str>) -> std::collections::HashSet<String> {
+    let mut names = std::collections::HashSet::new();
+    names.insert(reply::kblob_filename(reply::ACCOUNT_SLOT_KEY));
+    if let Some(slot) = slot {
+        let prefix = format!(
+            "sand.client.slice.account.{}.",
+            reply::encode_uri_component(slot)
+        );
+        for suffix in [
+            "roster.last-roster",
+            "sidebar.last-sections",
+            "ui-agent-refs",
+        ] {
+            names.insert(reply::kblob_filename(&format!("{prefix}{suffix}")));
+        }
+    }
+    names
+}
+fn relevant_with(path: &Path, kblob_names: &std::collections::HashSet<String>) -> bool {
+    let Some(file_name) = path.file_name().and_then(|v| v.to_str()) else {
+        return false;
+    };
+    if file_name.ends_with(".kblob") {
+        return kblob_names.contains(file_name);
+    }
+    let Some(name) = file_name.strip_suffix(".blob") else {
         return false;
     };
     let mut bits = 0u32;
@@ -103,7 +110,7 @@ fn relevant(path: &Path) -> bool {
         }
     }
     let key = String::from_utf8_lossy(&bytes);
-    key == "sand.client.slice.client-meta.account-slot"
+    key == reply::ACCOUNT_SLOT_KEY
         || (key.starts_with("sand.client.slice.account.")
             && [
                 ".roster.last-roster",
@@ -114,19 +121,28 @@ fn relevant(path: &Path) -> bool {
             .any(|suffix| key.ends_with(suffix)))
 }
 impl RosterWatch {
+    #[cfg(test)]
     fn new(root: &Path) -> notify::Result<Self> {
+        let slot = reply::read_slot(root).ok();
+        Self::new_with_slot(root, slot)
+    }
+    fn new_with_slot(root: &Path, slot: Option<String>) -> notify::Result<Self> {
         let generation = Arc::new(AtomicU64::new(1));
         let failed = Arc::new(AtomicBool::new(false));
         let changed = generation.clone();
         let error = failed.clone();
         let watched = root.to_path_buf();
+        let kblob_names = watched_kblob_names(slot.as_deref());
         let mut watcher =
             notify::recommended_watcher(move |event: notify::Result<notify::Event>| match event {
                 Ok(event)
                     if !matches!(event.kind, notify::EventKind::Access(_))
                         && (event.need_rescan()
                             || event.paths.is_empty()
-                            || event.paths.iter().any(|p| p == &watched || relevant(p))) =>
+                            || event
+                                .paths
+                                .iter()
+                                .any(|p| p == &watched || relevant_with(p, &kblob_names))) =>
                 {
                     changed.fetch_add(1, Ordering::Relaxed);
                 }
@@ -141,6 +157,7 @@ impl RosterWatch {
             _watcher: watcher,
             generation,
             failed,
+            slot,
         })
     }
 }
@@ -211,9 +228,18 @@ pub async fn catalog(force: bool, auto_sync: bool) -> Value {
     {
         return c.value.clone();
     }
-    if auto_sync && (c.watcher.is_none() || failed || c.at.elapsed() >= Duration::from_secs(60)) {
-        // Re-arm after directory replacement, watcher errors or missed OS events.
-        c.watcher = RosterWatch::new(&cache_root()).ok();
+    if auto_sync {
+        let root = cache_root();
+        let current_slot = reply::read_slot(&root).ok();
+        let slot_changed = c.watcher.as_ref().is_some_and(|w| w.slot != current_slot);
+        if c.watcher.is_none()
+            || failed
+            || slot_changed
+            || c.at.elapsed() >= Duration::from_secs(60)
+        {
+            // Re-arm after directory replacement, account change, watcher errors or missed OS events.
+            c.watcher = RosterWatch::new_with_slot(&root, current_slot).ok();
+        }
     }
     // Capture before fetching: an event during HTTP must remain pending for the next read.
     c.generation = c
@@ -481,25 +507,86 @@ mod tests {
     }
     #[test]
     fn only_saved_catalog_keys_invalidate() {
+        let kblobs = watched_kblob_names(Some("fixture|acct"));
         for key in [
             "sand.client.slice.client-meta.account-slot",
-            "sand.client.slice.account.fixture.roster.last-roster",
-            "sand.client.slice.account.fixture.sidebar.last-sections",
-            "sand.client.slice.account.fixture.ui-agent-refs",
+            "sand.client.slice.account.fixture%7Cacct.roster.last-roster",
+            "sand.client.slice.account.fixture%7Cacct.sidebar.last-sections",
+            "sand.client.slice.account.fixture%7Cacct.ui-agent-refs",
         ] {
-            assert!(relevant(Path::new(&filename(key))));
+            assert!(relevant_with(Path::new(&filename(key)), &kblobs));
+            assert!(relevant_with(
+                Path::new(&reply::kblob_filename(key)),
+                &kblobs
+            ));
         }
-        assert!(!relevant(Path::new(&filename(
-            "sand.client.slice.account.fixture.full-chat"
-        ))));
-        assert!(!relevant(Path::new("unknown.blob")));
+        assert!(!relevant_with(
+            Path::new(&filename("sand.client.slice.account.fixture.full-chat")),
+            &kblobs
+        ));
+        assert!(!relevant_with(
+            Path::new(&reply::kblob_filename(
+                "sand.client.slice.account.fixture%7Cacct.transcript.replicas.bot-1"
+            )),
+            &kblobs
+        ));
+        assert!(!relevant_with(Path::new("unknown.blob"), &kblobs));
+        assert!(!relevant_with(Path::new("unknown.kblob"), &kblobs));
+        // Even before any account slot exists, account-slot .kblob invalidates
+        let empty = watched_kblob_names(None);
+        assert!(relevant_with(
+            Path::new(&reply::kblob_filename(reply::ACCOUNT_SLOT_KEY)),
+            &empty
+        ));
+    }
+    #[test]
+    fn active_account_supports_kblob_fallback_and_rejects_malformed_kblob() {
+        use sha2::{Digest, Sha256};
+        let root = tempfile::tempdir().unwrap();
+        let blob_path = reply::cache_file(root.path(), reply::ACCOUNT_SLOT_KEY);
+        std::fs::write(
+            &blob_path,
+            serde_json::to_vec(&json!({"schemaVersion":1,"value":"legacy-slot"})).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            active_account(root.path()),
+            Some(format!("{:x}", Sha256::digest(b"legacy-slot")))
+        );
+
+        let kblob_path = reply::kblob_cache_file(root.path(), reply::ACCOUNT_SLOT_KEY);
+        let mut valid_kblob = serde_json::to_vec(reply::ACCOUNT_SLOT_KEY).unwrap();
+        valid_kblob.push(b'\n');
+        valid_kblob.extend_from_slice(
+            &serde_json::to_vec(&json!({"schemaVersion":1,"value":"kblob-slot"})).unwrap(),
+        );
+        std::fs::write(&kblob_path, valid_kblob).unwrap();
+        assert_eq!(
+            active_account(root.path()),
+            Some(format!("{:x}", Sha256::digest(b"kblob-slot")))
+        );
+
+        // Malformed .kblob must fail rather than falling back to legacy .blob
+        std::fs::write(
+            &kblob_path,
+            b"\"wrong.key\"\n{\"schemaVersion\":1,\"value\":\"x\"}",
+        )
+        .unwrap();
+        assert_eq!(active_account(root.path()), None);
     }
     #[tokio::test]
     async fn watches_atomic_replacement_and_releases_subscription() {
         let root = tempfile::tempdir().unwrap();
-        let target = root.path().join(filename(
-            "sand.client.slice.account.fixture.roster.last-roster",
-        ));
+        let slot = "fixture|acct";
+        std::fs::write(
+            reply::cache_file(root.path(), reply::ACCOUNT_SLOT_KEY),
+            serde_json::to_vec(&json!({"schemaVersion":1,"value":slot})).unwrap(),
+        )
+        .unwrap();
+        let target = root.path().join(reply::kblob_filename(&format!(
+            "sand.client.slice.account.{}.roster.last-roster",
+            reply::encode_uri_component(slot)
+        )));
         std::fs::write(&target, "old").unwrap();
         let watch = RosterWatch::new(root.path()).unwrap();
         let initial = watch.generation.load(Ordering::Relaxed);
@@ -512,7 +599,7 @@ mod tests {
             }
         })
         .await
-        .expect("atomic roster replacement must invalidate");
+        .expect("atomic kblob roster replacement must invalidate");
         let counter = watch.generation.clone();
         drop(watch);
         let stopped = counter.load(Ordering::Relaxed);

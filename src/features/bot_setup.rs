@@ -152,27 +152,34 @@ fn stage_assets(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-// Repair only the exact v1 provider we shipped. Never update an external listener,
+// Repair only the exact v1 provider files we shipped. Never update an external listener,
 // a customized provider, node_modules, login files or the per-account state.
 fn refresh_transport(dir: &Path) -> Result<()> {
     use sha2::{Digest, Sha256};
-    const V1: &str = "fe7c1342bcfb9e7a5c872c655de46be91be6b9b870b1784fd25bf4dc4dc93d39";
+    const V1_GUARD: &str = "fe7c1342bcfb9e7a5c872c655de46be91be6b9b870b1784fd25bf4dc4dc93d39";
+    const V1_CATALOG: &str = "aee10ebb6cf69ee5137a040e50164f5326d5bf0ce1135474664a3ea55959cec2";
     let guard = dir.join("guard.mjs");
-    if !fs::symlink_metadata(&guard)?.is_file()
-        || format!("{:x}", Sha256::digest(fs::read(&guard)?)) != V1
+    if fs::symlink_metadata(&guard)?.is_file()
+        && format!("{:x}", Sha256::digest(fs::read(&guard)?)) == V1_GUARD
     {
-        return Ok(());
-    }
-    let rpc = dir.join("rpc.mjs");
-    let data = include_bytes!("grokbot-provider/rpc.mjs");
-    match fs::symlink_metadata(&rpc) {
-        Ok(meta) if meta.is_file() && fs::read(&rpc)? == data => {}
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            crate::config::write_private(&rpc, data)?;
+        let rpc = dir.join("rpc.mjs");
+        let data = include_bytes!("grokbot-provider/rpc.mjs");
+        match fs::symlink_metadata(&rpc) {
+            Ok(meta) if meta.is_file() && fs::read(&rpc)? == data => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                crate::config::write_private(&rpc, data)?;
+            }
+            _ => anyhow::bail!("Grok Bot transport has local changes"),
         }
-        _ => anyhow::bail!("Grok Bot transport has local changes"),
+        crate::config::write_private(&guard, include_bytes!("grokbot-provider/guard.mjs"))?;
     }
-    crate::config::write_private(&guard, include_bytes!("grokbot-provider/guard.mjs"))
+    let catalog = dir.join("catalog.mjs");
+    if fs::symlink_metadata(&catalog).is_ok_and(|meta| meta.is_file())
+        && format!("{:x}", Sha256::digest(fs::read(&catalog)?)) == V1_CATALOG
+    {
+        crate::config::write_private(&catalog, include_bytes!("grokbot-provider/catalog.mjs"))?;
+    }
+    Ok(())
 }
 
 async fn start(dir: &Path, node: &Path, base: &str, cache: &Path, id: &str) -> Result<Value> {
@@ -340,10 +347,79 @@ mod tests {
             include_bytes!("grokbot-provider/rpc.mjs")
         );
         fs::write(dir.join("guard.mjs"), "custom").unwrap();
+        fs::write(dir.join("catalog.mjs"), "custom-catalog").unwrap();
         fs::remove_file(dir.join("rpc.mjs")).unwrap();
         refresh_transport(dir).unwrap();
         assert_eq!(fs::read(dir.join("guard.mjs")).unwrap(), b"custom");
+        assert_eq!(
+            fs::read(dir.join("catalog.mjs")).unwrap(),
+            b"custom-catalog"
+        );
         assert!(!dir.join("rpc.mjs").exists());
+    }
+
+    #[tokio::test]
+    async fn probe_supports_kblob_account_slot_and_rejects_malformed_kblob() {
+        let cache = tempfile::tempdir().unwrap();
+        let slot_key = "sand.client.slice.client-meta.account-slot";
+        let slot = "kblob-fixture";
+        let account = format!("{:x}", Sha256::digest(slot));
+        let kblob_name = {
+            let alphabet = b"abcdefghijklmnopqrstuvwxyz234567";
+            let (mut bits, mut value) = (0, 0u32);
+            let mut out = String::new();
+            for byte in Sha256::digest(slot_key.as_bytes()) {
+                value = (value << 8) | u32::from(byte);
+                bits += 8;
+                while bits >= 5 {
+                    bits -= 5;
+                    out.push(alphabet[((value >> bits) & 31) as usize] as char);
+                }
+            }
+            if bits > 0 {
+                out.push(alphabet[((value << (5 - bits)) & 31) as usize] as char);
+            }
+            format!("{out}.kblob")
+        };
+        let mut content = serde_json::to_vec(slot_key).unwrap();
+        content.push(b'\n');
+        content.extend_from_slice(
+            &serde_json::to_vec(&json!({"schemaVersion":1,"value":slot})).unwrap(),
+        );
+        fs::write(cache.path().join(&kblob_name), content).unwrap();
+        // Legacy .blob with another account should be overridden by .kblob
+        fs::write(
+            cache
+                .path()
+                .join("onqw4zbomnwgszlooqxhg3djmnss4y3mnfsw45bnnvsxiyjomfrwg33vnz2c243mn52a.blob"),
+            serde_json::to_vec(&json!({"schemaVersion":1,"value":"legacy-other"})).unwrap(),
+        )
+        .unwrap();
+
+        let envelope = json!({"toolName":"grokbot__list","result":{"catalog":{"version":1,"account":account,"revision":"r","stale":false,"bots":[]}}});
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let body = envelope.clone();
+        let router = Router::new().route(
+            "/v1/tools/grokbot__list",
+            post(move || {
+                let body = body.clone();
+                async move { Json(body) }
+            }),
+        );
+        let task = tokio::spawn(async { axum::serve(listener, router).await.unwrap() });
+        let (status, _) = probe(&url, cache.path()).await.unwrap();
+        assert_eq!(status["state"], "ready");
+
+        // Malformed .kblob must yield rosterRequired rather than falling back to legacy .blob
+        fs::write(
+            cache.path().join(&kblob_name),
+            b"\"wrong.slot.key\"\n{\"schemaVersion\":1,\"value\":\"legacy-other\"}",
+        )
+        .unwrap();
+        let (status, _) = probe(&url, cache.path()).await.unwrap();
+        assert_eq!(status["state"], "rosterRequired");
+        task.abort();
     }
 
     #[tokio::test]

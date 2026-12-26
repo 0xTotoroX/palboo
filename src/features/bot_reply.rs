@@ -15,11 +15,13 @@ const SYNC: &str = "请先在 Grok Bot 中打开此 Bot，同步完整回答后�
 const CHANGED: &str = "Bot 资料已变化，请返回最近消息后重试。";
 const FORMAT: &str = "Grok Bot 回答格式已变化，请更新接入。";
 
-pub(super) fn cache_file(root: &Path, key: &str) -> PathBuf {
+pub(super) const ACCOUNT_SLOT_KEY: &str = "sand.client.slice.client-meta.account-slot";
+
+fn encode_base32(bytes: &[u8]) -> String {
     let alphabet = b"abcdefghijklmnopqrstuvwxyz234567";
     let (mut bits, mut value) = (0, 0u32);
     let mut out = String::new();
-    for byte in key.bytes() {
+    for &byte in bytes {
         value = (value << 8) | u32::from(byte);
         bits += 8;
         while bits >= 5 {
@@ -30,10 +32,50 @@ pub(super) fn cache_file(root: &Path, key: &str) -> PathBuf {
     if bits > 0 {
         out.push(alphabet[((value << (5 - bits)) & 31) as usize] as char);
     }
-    root.join(format!("{out}.blob"))
+    out
 }
 
-fn signature(path: &Path) -> Result<(u64, u64, i64, i64, i64, i64)> {
+pub(super) fn encode_uri_component(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+pub(super) fn cache_file(root: &Path, key: &str) -> PathBuf {
+    root.join(format!("{}.blob", encode_base32(key.as_bytes())))
+}
+
+pub(super) fn kblob_filename(key: &str) -> String {
+    format!("{}.kblob", encode_base32(&Sha256::digest(key.as_bytes())))
+}
+
+pub(super) fn kblob_cache_file(root: &Path, key: &str) -> PathBuf {
+    root.join(kblob_filename(key))
+}
+
+pub(super) fn parse_kblob(bytes: &[u8], expected_key: &str) -> Result<Value> {
+    let Some(newline) = bytes.iter().position(|&b| b == b'\n') else {
+        anyhow::bail!(FORMAT);
+    };
+    let stored_key: String =
+        serde_json::from_slice(&bytes[..newline]).map_err(|_| anyhow::anyhow!(FORMAT))?;
+    ensure!(stored_key == expected_key, "{FORMAT}");
+    let data: Value =
+        serde_json::from_slice(&bytes[newline + 1..]).map_err(|_| anyhow::anyhow!(FORMAT))?;
+    ensure!(data.is_object(), "{FORMAT}");
+    Ok(data)
+}
+
+type Stamp = (u64, u64, i64, i64, i64, i64);
+
+fn signature(path: &Path) -> Result<Stamp> {
     let m = fs::metadata(path).context(SYNC)?;
     Ok((
         m.ino(),
@@ -43,6 +85,63 @@ fn signature(path: &Path) -> Result<(u64, u64, i64, i64, i64, i64)> {
         m.ctime(),
         m.ctime_nsec(),
     ))
+}
+
+fn signature_if_exists(path: &Path) -> Result<Option<Stamp>> {
+    match fs::metadata(path) {
+        Ok(m) => Ok(Some((
+            m.ino(),
+            m.len(),
+            m.mtime(),
+            m.mtime_nsec(),
+            m.ctime(),
+            m.ctime_nsec(),
+        ))),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err).context(SYNC),
+    }
+}
+
+fn read_cache_entry(
+    root: &Path,
+    key: &str,
+    version: u64,
+    limit: u64,
+) -> Result<(PathBuf, Option<PathBuf>, Stamp, Value)> {
+    let kblob_path = kblob_cache_file(root, key);
+    let (path, is_kblob, before, absent_kblob) = match signature_if_exists(&kblob_path)? {
+        Some(stamp) => (kblob_path, true, stamp, None),
+        None => {
+            let blob_path = cache_file(root, key);
+            let stamp = signature(&blob_path)?;
+            (blob_path, false, stamp, Some(kblob_path))
+        }
+    };
+    ensure!(before.1 <= limit, "{SYNC}");
+    let mut bytes = Vec::new();
+    fs::File::open(&path)
+        .context(SYNC)?
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .context(SYNC)?;
+    ensure!(bytes.len() as u64 <= limit, "{SYNC}");
+    ensure!(signature(&path)? == before, "{CHANGED}");
+    let data = if is_kblob {
+        parse_kblob(&bytes, key)?
+    } else {
+        serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!(FORMAT))?
+    };
+    ensure!(
+        data.is_object() && data["schemaVersion"] == version,
+        "{FORMAT}"
+    );
+    Ok((path, absent_kblob, before, data["value"].clone()))
+}
+
+pub(super) fn read_slot(root: &Path) -> Result<String> {
+    let (_, _, _, value) = read_cache_entry(root, ACCOUNT_SLOT_KEY, 1, 4096)?;
+    let slot = value.as_str().filter(|v| !v.is_empty()).context(CHANGED)?;
+    Ok(slot.to_owned())
 }
 
 pub fn read(root: &Path, catalog: &Value, input: &Value) -> Result<Value> {
@@ -63,40 +162,23 @@ pub fn read(root: &Path, catalog: &Value, input: &Value) -> Result<Value> {
         .context(CHANGED)?;
     let id = bot["id"].as_str().context(CHANGED)?;
     let mut observed = Vec::new();
+    let mut absent_kblobs = Vec::new();
     let mut read = |key: &str, version: u64, limit: u64| -> Result<Value> {
-        let path = cache_file(root, key);
-        let before = signature(&path)?;
-        ensure!(before.1 <= limit, "{SYNC}");
-        let mut bytes = Vec::new();
-        fs::File::open(&path)
-            .context(SYNC)?
-            .take(limit + 1)
-            .read_to_end(&mut bytes)
-            .context(SYNC)?;
-        ensure!(bytes.len() as u64 <= limit, "{SYNC}");
-        ensure!(signature(&path)? == before, "{CHANGED}");
-        let data: Value = serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!(FORMAT))?;
-        ensure!(data["schemaVersion"] == version, "{FORMAT}");
+        let (path, absent_kblob, before, value) = read_cache_entry(root, key, version, limit)?;
         observed.push((path, before));
-        Ok(data["value"].clone())
+        if let Some(kblob_path) = absent_kblob {
+            absent_kblobs.push(kblob_path);
+        }
+        Ok(value)
     };
-    let slot = read("sand.client.slice.client-meta.account-slot", 1, 4096)?;
+    let slot = read(ACCOUNT_SLOT_KEY, 1, 4096)?;
     let slot = slot.as_str().context(CHANGED)?;
     ensure!(
         catalog["account"] == format!("{:x}", Sha256::digest(slot.as_bytes())),
         "{CHANGED}"
     );
     // Match encodeURIComponent used by the account-scoped application cache.
-    let encoded: String = slot
-        .bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
-                (b as char).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect();
+    let encoded = encode_uri_component(slot);
     let prefix = format!("sand.client.slice.account.{encoded}.");
     let roster = read(&format!("{prefix}roster.last-roster"), 4, 2_000_000)?;
     let row = roster["rows"]
@@ -110,6 +192,9 @@ pub fn read(root: &Path, catalog: &Value, input: &Value) -> Result<Value> {
     let result = latest(&transcript, row)?;
     for (path, stamp) in observed {
         ensure!(signature(&path)? == stamp, "{CHANGED}");
+    }
+    for kblob_path in absent_kblobs {
+        ensure!(signature_if_exists(&kblob_path)?.is_none(), "{CHANGED}");
     }
     Ok(
         json!({"botId":id,"agent":bot["name"],"revision":catalog["revision"],
@@ -236,6 +321,96 @@ mod tests {
             99,
             transcript,
         );
+        assert!(read(root.path(), &catalog, &input).is_err());
+    }
+
+    #[test]
+    fn kblob_reads_prefer_kblob_over_legacy_blob_and_reject_malformed_kblob() {
+        let root = tempfile::tempdir().unwrap();
+        let slot = "grok|user_kblob_fixture";
+        let account = format!("{:x}", Sha256::digest(slot.as_bytes()));
+        let catalog = json!({"revision":"r2","account":account,"stale":false,
+            "bots":[{"id":"bot-1","name":"合成 Bot","available":true}]});
+        let input = json!({"botId":"bot-1","agent":"合成 Bot","revision":"r2"});
+        let prefix = format!("sand.client.slice.account.{}.", encode_uri_component(slot));
+        let write_blob = |key: &str, schema: u64, value: Value| {
+            let path = cache_file(root.path(), key);
+            fs::write(
+                &path,
+                serde_json::to_vec(&json!({"schemaVersion":schema,"value":value})).unwrap(),
+            )
+            .unwrap();
+        };
+        let write_kblob = |key: &str, schema: u64, value: Value| {
+            let path = kblob_cache_file(root.path(), key);
+            let mut content = serde_json::to_vec(key).unwrap();
+            content.push(b'\n');
+            content.extend_from_slice(
+                &serde_json::to_vec(&json!({"schemaVersion":schema,"value":value})).unwrap(),
+            );
+            fs::write(&path, content).unwrap();
+        };
+
+        // Verify real Grok Bot kblob hash naming
+        assert_eq!(
+            kblob_filename(
+                "sand.client.slice.account.grok%7Cuser_01M8N1PM8CZTZAS0JCQE90AFAV.roster.last-roster"
+            ),
+            "w4feshy3sjtfgvxfoeljief6oy3xjdxnnkwdjsm2lmvm6c664dua.kblob"
+        );
+
+        // Mixed cache: account-slot in legacy .blob, roster & transcript in .kblob (plus stale .blob)
+        write_blob(ACCOUNT_SLOT_KEY, 1, json!(slot));
+        let roster_key = format!("{prefix}roster.last-roster");
+        let transcript_key = format!("{prefix}transcript.replicas.bot-1");
+        write_blob(
+            &roster_key,
+            4,
+            json!({"rows":[{"id":"bot-1","name":"合成 Bot","newestEntryId":"e1"}]}),
+        );
+        write_blob(
+            &transcript_key,
+            1,
+            json!({"entries":[delivery(1,"old","旧缓存回复")],"precedingTimestampMs":0}),
+        );
+        write_kblob(
+            &roster_key,
+            4,
+            json!({"rows":[{"id":"bot-1","name":"合成 Bot","newestEntryId":"e2"}]}),
+        );
+        write_kblob(
+            &transcript_key,
+            1,
+            json!({"entries":[delivery(1,"old","旧缓存回复"),delivery(2,"new","新 kblob 回复")],"precedingTimestampMs":0}),
+        );
+
+        let result = read(root.path(), &catalog, &input).unwrap();
+        assert_eq!(result["text"], "新 kblob 回复");
+
+        // All keys in .kblob (including account-slot)
+        fs::remove_file(cache_file(root.path(), ACCOUNT_SLOT_KEY)).unwrap();
+        write_kblob(ACCOUNT_SLOT_KEY, 1, json!(slot));
+        let full = read(root.path(), &catalog, &input).unwrap();
+        assert_eq!(full["text"], "新 kblob 回复");
+
+        // Malformed .kblob (wrong line-1 key) must fail and NOT fall back to valid legacy .blob
+        let mut wrong_header = serde_json::to_vec("sand.client.slice.wrong.key").unwrap();
+        wrong_header.push(b'\n');
+        wrong_header.extend_from_slice(
+            &serde_json::to_vec(
+                &json!({"schemaVersion":1,"value":{"entries":[delivery(2,"new","x")]}}),
+            )
+            .unwrap(),
+        );
+        fs::write(kblob_cache_file(root.path(), &transcript_key), wrong_header).unwrap();
+        assert!(read(root.path(), &catalog, &input).is_err());
+
+        // Malformed .kblob (missing newline) must also fail
+        fs::write(
+            kblob_cache_file(root.path(), &transcript_key),
+            serde_json::to_vec(&transcript_key).unwrap(),
+        )
+        .unwrap();
         assert!(read(root.path(), &catalog, &input).is_err());
     }
 }

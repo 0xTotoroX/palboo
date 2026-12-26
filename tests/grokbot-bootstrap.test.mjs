@@ -18,7 +18,13 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { cacheFile, hash, readCatalog } from '../src/features/grokbot-provider/catalog.mjs';
+import {
+  cacheFile,
+  hash,
+  kblobCacheFile,
+  parseKblob,
+  readCatalog,
+} from '../src/features/grokbot-provider/catalog.mjs';
 import { accountMatches, authorize } from '../src/features/grokbot-provider/guard.mjs';
 
 const project = resolve(import.meta.dirname, '../src/features/grokbot-provider');
@@ -63,6 +69,88 @@ test('account, credential, stale and duplicate-name checks precede every tool', 
   assert.throws(() => authorize('Example', readCatalog({ root, active: true }), binding, 'fp'));
   roster(root, 'other');
   assert.throws(() => authorize('Example', readCatalog({ root, active: true }), binding, 'fp'));
+});
+
+test('provider catalog supports .kblob (preferred), legacy .blob fallback, and rejects malformed .kblob', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'palboo-kblob-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const slot = 'grok|user_fixture';
+  const slotKey = 'sand.client.slice.client-meta.account-slot';
+  const prefix = 'sand.client.slice.account.' + encodeURIComponent(slot) + '.';
+  const rosterKey = prefix + 'roster.last-roster';
+  const sectionsKey = prefix + 'sidebar.last-sections';
+  const refsKey = prefix + 'ui-agent-refs';
+  const putKblob = (key, payload) => {
+    mkdirSync(root, { recursive: true });
+    writeFileSync(
+      join(root, kblobCacheFile(key)),
+      `${JSON.stringify(key)}\n${JSON.stringify(payload)}`,
+      { mode: 0o600 },
+    );
+  };
+  assert.equal(
+    kblobCacheFile(
+      'sand.client.slice.account.grok%7Cuser_01M8N1PM8CZTZAS0JCQE90AFAV.roster.last-roster',
+    ),
+    'w4feshy3sjtfgvxfoeljief6oy3xjdxnnkwdjsm2lmvm6c664dua.kblob',
+  );
+  // Mixed state: account-slot/sidebar in .blob, roster in both (.kblob must win)
+  put(root, cacheFile(slotKey), { schemaVersion: 1, value: slot });
+  put(root, cacheFile(rosterKey), {
+    schemaVersion: 4,
+    value: {
+      rows: [
+        { id: '10000000-0000-4000-8000-000000000001', name: 'LegacyBot', harness: 'temporal' },
+      ],
+    },
+  });
+  putKblob(rosterKey, {
+    schemaVersion: 4,
+    value: {
+      rows: [{ id: '10000000-0000-4000-8000-000000000002', name: 'KblobBot', harness: 'temporal' }],
+    },
+  });
+  put(root, cacheFile(sectionsKey), { schemaVersion: 1, value: { sections: [] } });
+  put(root, cacheFile(refsKey), {
+    schemaVersion: 1,
+    value: { hasJoinedCachedPins: true, pinnedAgentIds: [] },
+  });
+  const mixed = readCatalog({ root, active: true });
+  assert.deepEqual(
+    mixed.bots.map((b) => b.name),
+    ['KblobBot'],
+  );
+  assert.equal(mixed.sidebarError, undefined);
+
+  // Full .kblob migration
+  rmSync(join(root, cacheFile(slotKey)));
+  rmSync(join(root, cacheFile(sectionsKey)));
+  rmSync(join(root, cacheFile(refsKey)));
+  putKblob(slotKey, { schemaVersion: 1, value: slot });
+  putKblob(sectionsKey, { schemaVersion: 1, value: { sections: [] } });
+  putKblob(refsKey, {
+    schemaVersion: 1,
+    value: {
+      hasJoinedCachedPins: true,
+      pinnedAgentIds: ['10000000-0000-4000-8000-000000000002'],
+    },
+  });
+  const full = readCatalog({ root, active: true });
+  assert.equal(full.account, mixed.account);
+  assert.equal(full.revision, mixed.revision);
+  assert.deepEqual(full.sidebar.groups[0].botIds, ['10000000-0000-4000-8000-000000000002']);
+
+  // Malformed .kblob must fail loudly and never fall back to legacy .blob
+  assert.throws(() => parseKblob('no-newline', rosterKey));
+  assert.throws(() =>
+    parseKblob(`${JSON.stringify('wrong.key')}\n{"schemaVersion":4,"value":{}}`, rosterKey),
+  );
+  assert.throws(() => parseKblob(`${JSON.stringify(rosterKey)}\n{bad`, rosterKey));
+  writeFileSync(
+    join(root, kblobCacheFile(rosterKey)),
+    `${JSON.stringify('wrong.key')}\n${JSON.stringify({ schemaVersion: 4, value: { rows: [] } })}`,
+  );
+  assert.throws(() => readCatalog({ root, active: true }));
 });
 
 test('unavailable npm dependency stops before writing an install marker or initiating login', async (t) => {

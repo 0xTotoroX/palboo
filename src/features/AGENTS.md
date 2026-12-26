@@ -22,7 +22,7 @@ bots 使用现有主界面与 owner，本机委派与 grokbotEnabled 共用 bots
 
 - `bot_setup.rs` 与 `grokbot-provider/`：设置专用 `POST /api/grokbot/setup` 接受 `status/install/login/connect`。先核验已有回环服务，再按需暂存安装锁定官方 npm 依赖，官方登录使用独立目录。身份、名单和启动回读通过后，保存本地启用记录；自管进程随 Palboo 退出，下次启动按原绑定恢复。内嵌文件逐项许可，不含 SDK、账号或消息。
 - `grokbot-provider/rpc.mjs` 通过 BDK 校验云端账号和已有 Bot UUID，沿用数字会话 ID、读游标和串行锁。启动自管实例时只替换匹配原版指纹的旧适配文件，外部实例独立维护。
-- `bots.rs`：本机 BDK 名单传输与 OS 文件监听；过滤账号槽/roster/侧栏分组/ui-agent-refs 事件，以原有可见读取节奏消费变化，60秒健康兜底；手动模式回收 watcher，首次/显式刷新/动作时读取；停止时回收缓存；校验账号、修订、stale布尔值及 Bot 身份字段，保留有效的过期目录供展示，过期资料仍禁止填入操作，异常目录显示同步失败；可选 sidebar 校验版本、组 ID、置顶位置与可见身份的唯一完整覆盖，兼容旧目录；不消费回复游标。
+- `bots.rs`：本机 BDK 名单传输与 OS 文件监听；兼容 `.kblob`（按当前账号预计算目标哈希名，事件回调不读正文）与旧 `.blob`，过滤账号槽/roster/侧栏分组/ui-agent-refs 事件，以原有可见读取节奏消费变化，60秒健康兜底；手动模式回收 watcher，首次/显式刷新/动作时读取；停止时回收缓存；校验账号、修订、stale布尔值及 Bot 身份字段，保留有效的过期目录供展示，过期资料仍禁止填入操作，异常目录显示同步失败；可选 sidebar 校验版本、组 ID、置顶位置与可见身份的唯一完整覆盖，兼容旧目录；不消费回复游标。
 
 Bot 的 open-app 动作沿用功能 owner 和开关校验，通过 LaunchServices 按固定 bundle ID 打开 Grok Bot，不接受任意路径或 URL；不依赖 Codex 连接或有效目录，不调用咨询、不改变 stale 状态、不消费回复。
 
@@ -40,7 +40,7 @@ main-placement 对相同目标的在途整组交接返回原快照，不新建 o
 
 LayoutPreset.scope 兼容旧 all/sidebar/overlay/desktop。新建按主界面位置写入 sidebar 或 overlay；旧 all 缺省视为侧栏，旧 desktop 视为悬浮。应用和覆盖校验归属，名称在组内唯一，改名保留归属。应用只替换当前 placement 对应布局。
 
-- `bot_reply.rs`：显式阅读时从本机当前账号的 transcript.replicas 读取所选 Bot，使用已验证目录的账号摘要、稳定 ID、名称和修订核对身份；校验 schema、roster 最新 entry 标记、消息顺序、回答分段边界和文件一致性。同次 request 的 send-message 正文完整拼接，附件单独标记；缓存缺失、过期或不完整时返回同步提示，不用摘要降级冒充全文。目录轮询不读取聊天，正文不写盘、不记录日志、不访问凭据或调用 BDK check。
+- `bot_reply.rs`：显式阅读时从本机当前账号的 transcript.replicas（优先 `.kblob` 并校验首行键，无 `.kblob` 时回退旧 `.blob`）读取所选 Bot，使用已验证目录的账号摘要、稳定 ID、名称和修订核对身份；校验 schema、roster 最新 entry 标记、消息顺序、回答分段边界和文件一致性。同次 request 的 send-message 正文完整拼接，附件单独标记；缓存缺失、过期或不完整时返回同步提示，不用摘要降级冒充全文。目录轮询不读取聊天，正文不写盘、不记录日志、不访问凭据或调用 BDK check。
 
 sites 是默认关闭的第八个固定功能，开关与目录/网站配置由 web_library 独立保存。读取仅投影网站名称/URL与是否配置库；动作沿 owner 校验交给宿主浏览器，不投影笔记正文。支持已有四种承载与启动/关闭状态恢复。
 
