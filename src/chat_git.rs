@@ -1,4 +1,4 @@
-// [INPUT]: 已认证请求中的宿主/聊天身份和 Git 操作、当前 CDP 连接及宿主 thread/read 元数据。
+// [INPUT]: 已认证请求中的宿主/聊天身份和 Git 操作、当前 CDP 连接及宿主线程目录或旧版 thread/read 元数据。
 // [OUTPUT]: 固定窗格的轻量聊天身份、当前聊天的 Git 提交图、提交文件统计、工作树比较或可区分的失败状态。
 // [POS]: HTTP 与桌面 binding 共用的身份边界；Git 操作交给 git_history。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -166,6 +166,9 @@ pub(crate) async fn read(app: &App, sender: Option<&Arc<Client>>, input: Input) 
     }
     match binding["status"].as_str() {
         Some("bound") => {
+            if metadata["source"] == "scope" && metadata["cwd"] != binding["cwd"] {
+                return json!({"status":"noChat"});
+            }
             if snapshot["status"] == "unavailable" {
                 return unavailable();
             }

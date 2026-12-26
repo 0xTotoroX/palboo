@@ -43,7 +43,7 @@
 
 > L2 | 父级：[AGENTS.md](../AGENTS.md)
 
-- [chat-git-route.mjs](chat-git-route.mjs) 在隔离 Chromium、临时 Git 仓库和真实后台上验证 HTTP/CDP、宿主与聊天身份、切换期间的迟到结果及分页上限。它调用 [pinned-git-workbench.mjs](pinned-git-workbench.mjs)，从设置固定 Git 后检查提交详情、跨承载及浮层重排后的实际滚动位置、命名分栏预设和取消固定。重新加载后推进浏览器时钟，真实后台回读并展示新提交。构建后运行 `node tests/chat-git-route.mjs`。
+- [chat-git-route.mjs](chat-git-route.mjs) 在隔离 Chromium、临时 Git 仓库和真实后台上验证 HTTP/CDP、显式及新旧主机查询、新版按需读取目录、同一聊天目录变更时丢弃结果、旧版元数据回读、右侧聊天切换工作树、拒绝失效标签和远程目标、切换期间的迟到结果及分页上限。它调用 [pinned-git-workbench.mjs](pinned-git-workbench.mjs)，从设置固定 Git 后检查当前分支名称、提交详情、跨承载及浮层重排后的实际滚动位置、命名分栏预设和取消固定。重新加载后推进浏览器时钟，真实后台回读并展示新提交。构建后运行 `node tests/chat-git-route.mjs`。
 
 - [workbench-git-history.mjs](workbench-git-history.mjs)：从聊天内工作台进入 Git 图、提交详情和工作树对比，验证共享标题栏、换聊、迟到回执及返回焦点。
 - [git-history-graph.test.mjs](git-history-graph.test.mjs)：验证提交关系、单列布局、提交详情与工作树对比的返回与异步回读，枚举文件回读、显示、节点移动和视口缩放后的实际阅读位置，并用真实工作台布局在 scroll 事件派送前停放与重接，核对滚到 180 和主动回到 0；真实 Git 组件覆盖系统日期调整与 15 秒刷新边界的组合，以及重新显示时延迟回读的成功和失败提示。

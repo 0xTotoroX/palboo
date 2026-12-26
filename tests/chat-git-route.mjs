@@ -1,5 +1,5 @@
 // [INPUT]: 当前构建的 Palboo、独立 Chrome 配置、临时 Git 工作树与合成聊天元数据。
-// [OUTPUT]: 真实 HTTP/CDP 路由、身份切换、分页上限及固定 Git 工作台验收。
+// [OUTPUT]: 真实 HTTP/CDP 路由、新版主机归属、右侧活动标签、身份切换、分页上限及固定 Git 工作台验收。
 // [POS]: verify 的 Git 端到端入口；设置及工作台共用临时数据目录中的真实后台。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 import assert from 'node:assert/strict';
@@ -84,16 +84,72 @@ try {
         row.append(body);
         workspace.append(row);
         const root = body.querySelector('.thread-scroll-container');
+        // Use a different module id from the installed host to catch code tied to bundle ids.
+        const hostKey = Symbol('threadHostId');
+        const executorKey = Symbol('threadExecutor');
+        const runtime = () => {};
+        runtime.m = {};
+        runtime.c = {
+          fixtureChunk: { exports: { threadExecutorTargetByThread$: executorKey } },
+          workspace: {
+            exports: { threadHostId$: 'workspaceHost', threadCwd$: 'workspaceDirectory' },
+          },
+        };
+        const src = 'app://-/assets/git-fixture.js';
+        const map = document.createElement('script');
+        map.type = 'importmap';
+        map.textContent = JSON.stringify({
+          imports: {
+            [src]: 'data:text/javascript,export const __webpack_require__=window.fixture.runtime',
+          },
+        });
+        document.head.append(map);
+        const script = document.createElement('script');
+        script.type = 'application/json';
+        script.src = src;
+        document.head.append(script);
         const scope = {
           node: {},
           scope: {},
-          get() {},
+          get(key, id) {
+            const fixture = window.fixture;
+            if (key === hostKey) return fixture.host;
+            if (key === 'workspaceHost') return 'local';
+            if (key === 'workspaceDirectory') return '/wrong';
+            if (key === executorKey && id?.kind === 'app-server') {
+              const threadId = id.conversationId;
+              return {
+                hostId: fixture.host,
+                fileRootsThreadId: fixture.returnedId ?? threadId,
+                get cwd() {
+                  fixture.directories.push(threadId);
+                  if (fixture.metadata?.id !== threadId) return null;
+                  const first = fixture.metadata.cwd;
+                  if (fixture.switchDirectory) {
+                    fixture.metadata.cwd = fixture.switchDirectory;
+                    fixture.switchDirectory = null;
+                  }
+                  return first;
+                },
+              };
+            }
+            if (key === 'tab' && id === fixture.side?.tabId) return fixture.side;
+            if (key === 'active') return fixture.active;
+          },
           set() {},
-          value: { routeKind: 'local-thread', hostId: 'local', conversationId: 'alpha' },
+          value: { routeKind: 'local-thread', hostId: null, conversationId: 'alpha' },
         };
         root.__reactFiber$fixture = { memoizedProps: { value: scope }, stateNode: {} };
         root.__reactFiber$fixture.stateNode.current = root.__reactFiber$fixture;
-        window.fixture = { scope, metadata: { id: 'alpha', cwd }, reads: [] };
+        window.fixture = {
+          scope,
+          runtime,
+          hostKey,
+          host: 'local',
+          metadata: { id: 'alpha', cwd },
+          reads: [],
+          directories: [],
+        };
         window.electronBridge = {
           sendMessageFromView(message) {
             if (message.type !== 'mcp-request' || message.request.method !== 'thread/read') return;
@@ -194,6 +250,69 @@ try {
     assert.deepEqual((await post(body)).value, { status: 'noChat' });
   }
   assert.equal(await page.evaluate(() => window.fixture.reads.length), 0);
+  const target = () => page.evaluate(() => window.__companionFloatingPanel.gitChatTarget());
+  assert.deepEqual(await target(), payload);
+  assert.deepEqual(
+    await page.evaluate(() => window.fixture.directories),
+    [],
+    'identity polls never fetch directories',
+  );
+  for (const cwd of [null, 'relative', '/invalid\0path']) {
+    await page.evaluate((cwd) => {
+      window.fixture.metadata.cwd = cwd;
+    }, cwd);
+    assert.equal((await post(payload)).value.status, 'unavailable');
+  }
+  await page.evaluate(
+    ({ repo, other }) => {
+      window.fixture.metadata.cwd = repo;
+      window.fixture.switchDirectory = other;
+    },
+    { repo, other: join(directory, 'previous') },
+  );
+  assert.deepEqual(
+    (await post(payload)).value,
+    { status: 'noChat' },
+    'discard a read after the same chat changes worktree',
+  );
+  assert.equal((await post(payload)).value.branch, 'previous');
+  await page.evaluate((cwd) => {
+    window.fixture.metadata.cwd = cwd;
+  }, repo);
+  assert.equal((await post(payload)).value.branch, 'main');
+  assert.equal(
+    await page.evaluate(() => window.fixture.reads.length),
+    0,
+    'modern host has no Electron thread/read',
+  );
+  for (const host of [null, 'remote']) {
+    await page.evaluate((host) => {
+      window.fixture.host = host;
+    }, host);
+    assert.deepEqual((await post(payload)).value, { status: 'noChat' });
+  }
+  assert.equal(await page.evaluate(() => window.fixture.reads.length), 0);
+  await page.evaluate(() => {
+    const f = window.fixture;
+    f.host = 'local';
+    f.returnedId = 'stale';
+  });
+  assert.equal(await target(), null, 'a different file owner cannot provide this chat directory');
+  await page.evaluate(() => {
+    const f = window.fixture;
+    f.returnedId = null;
+    f.scope.value.hostId = 'remote';
+  });
+  assert.equal(await target(), null, 'an explicit remote host cannot be overridden');
+  await page.evaluate(() => {
+    const f = window.fixture;
+    f.scope.value.hostId = null;
+    f.scope.value.routeKind = 'chatgpt-thread';
+  });
+  assert.equal(await target(), null);
+  await page.evaluate(() => {
+    window.fixture.scope.value.routeKind = 'local-thread';
+  });
   for (const limit of [undefined, 100, 500]) {
     const { http, value } = await post({ ...payload, limit });
     assert.equal(http, 200);
@@ -211,6 +330,95 @@ try {
   );
   assert.equal(bridge.status, 'ready');
   assert.equal(bridge.commits.length, 1);
+  assert.equal(await page.evaluate(() => window.fixture.reads.length), 0);
+  // A selected right-hand chat owns its own worktree. A stale tab must not fall
+  // back to the main chat even if both scopes have the same parent conversation.
+  await page.evaluate(
+    (cwd) => {
+      const f = window.fixture;
+      f.metadata = { id: 'side', cwd };
+      const aside = document.createElement('div');
+      aside.dataset.appShellFocusArea = 'right-panel';
+      aside.style.cssText = 'position:fixed;top:0;right:0;width:200px;height:80px';
+      const panel = document.createElement('section');
+      panel.setAttribute('role', 'tabpanel');
+      panel.dataset.tabId = 'sidechat:side';
+      panel.dataset.appShellTabPanelController = 'right';
+      panel.tabIndex = 0;
+      panel.style.height = '70px';
+      const controller = { panelId: 'right', tabById$: 'tab', activeTab$: 'active' };
+      f.active = f.side = {
+        tabId: panel.dataset.tabId,
+        contentInstance: {},
+        props: {
+          content: {
+            kind: 'side-conversation',
+            persistent: true,
+            conversationId: 'side',
+            hostId: 'local',
+          },
+        },
+      };
+      const fiber = { memoizedProps: { value: f.scope, controller, tab: f.side } };
+      fiber.stateNode = { current: fiber };
+      panel.__reactFiber$fixture = fiber;
+      aside.append(panel);
+      document.body.append(aside);
+      panel.focus();
+      f.sidePanel = panel;
+    },
+    join(directory, 'previous'),
+  );
+  const side = { threadId: 'side', hostId: 'local' };
+  assert.deepEqual(await target(), side);
+  assert.equal((await post(side)).value.branch, 'previous');
+  assert.equal(await page.evaluate(() => window.fixture.directories.at(-1)), 'side');
+  assert.deepEqual((await post(payload)).value, { status: 'noChat' });
+  const rejected = await page.evaluate(async () => {
+    const f = window.fixture;
+    const target = () => window.__companionFloatingPanel.gitChatTarget();
+    const results = [];
+    f.active = { ...f.side, contentInstance: {} };
+    results.push(await target());
+    f.active = f.side;
+    const content = f.side.props.content;
+    content.persistent = false;
+    results.push(await target());
+    content.persistent = true;
+    content.hostId = 'remote';
+    results.push(await target());
+    content.hostId = 'local';
+    f.sidePanel.dataset.appShellTabPanelController = 'bottom';
+    results.push(await target());
+    f.sidePanel.dataset.appShellTabPanelController = 'right';
+    f.active = f.side = { ...f.side, contentInstance: {} };
+    results.push(await target());
+    return results;
+  });
+  assert.deepEqual(rejected, Array(5).fill(null));
+  await page.evaluate((cwd) => {
+    const f = window.fixture;
+    f.sidePanel.parentElement.remove();
+    f.metadata = { id: 'alpha', cwd };
+  }, repo);
+  assert.equal((await post(payload)).value.branch, 'main');
+  console.log(
+    'PASS local host discovery, remote rejection and active right-tab worktree selection',
+  );
+  await page.evaluate(() => {
+    const f = window.fixture;
+    f.runtime.c = { tl5a: { exports: { qX: f.hostKey } } };
+    f.scope.value.hostId = 'local';
+  });
+  assert.deepEqual(await target(), payload, 'explicit host on older builds');
+  await page.evaluate(() => {
+    window.fixture.scope.value.hostId = null;
+  });
+  assert.equal(
+    (await post(payload)).value.branch,
+    'main',
+    'legacy lookup and Electron thread/read',
+  );
   assert.deepEqual(await page.evaluate(() => window.fixture.reads[0]), {
     hostId: 'local',
     threadId: 'alpha',
@@ -246,6 +454,7 @@ try {
     { id: 'beta', cwd: repo },
     { id: 'alpha', cwd: 'relative' },
     { id: 'alpha', cwd: repo, hostId: 'remote' },
+    { id: 'alpha', cwd: repo, ephemeral: true },
   ]) {
     await page.evaluate((m) => {
       window.fixture.metadata = m;

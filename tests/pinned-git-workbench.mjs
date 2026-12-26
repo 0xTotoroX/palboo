@@ -154,6 +154,12 @@ export async function pinnedGitWorkbench({
     settings.off('console', onConsole);
     settings.off('response', onMove);
   }
+  await expect(pinned.locator('.branch-name')).toHaveText('main');
+  assert.equal(
+    await page.evaluate(() => window.fixture.reads.length),
+    0,
+    'no legacy bridge on the new host',
+  );
   const rows = pinned.locator('button[data-commit]');
   await rows.nth(49).waitFor({ state: 'attached' });
   assert.equal(await rows.count(), 50);

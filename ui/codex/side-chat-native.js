@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 已加载 Rspack 模块、已提交 React 树、两版右侧专用、分区或统一标签控制器和 side-chat-attachment 适配。
- * [OUTPUT]: 已加载的宿主运行时、已提交节点路径、原生 scope 与本机路由归属 及独立主聊天接力接口。
+ * [OUTPUT]: 已加载的宿主运行时、已提交节点路径、原生 scope、右侧活动标签与本机路由归属 及独立主聊天接力接口。
  * [POS]: ChatGPT 私有接口兼容边界；未知结构拒绝，不修改 App 包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
  */
@@ -163,28 +163,29 @@ function compactRightPanel(runtime) {
   return !panels?.W3 && typeof panels?.W === 'function' && !!runtime.c.ZU27?.exports?.I;
 }
 
+export function activeRightTab(target, scope, controller) {
+  if (
+    controller.panelId !== 'right' ||
+    target.panel.dataset.appShellTabPanelController !== 'right' ||
+    target.panel.closest('[data-app-shell-focus-area]')?.dataset.appShellFocusArea !== 'right-panel'
+  )
+    return null;
+  const tab = scope.get(controller.tabById$, target.tabId);
+  const active = scope.get(controller.activeTab$);
+  return tab?.tabId === target.tabId &&
+    active?.tabId === target.tabId &&
+    active.contentInstance === tab.contentInstance
+    ? tab
+    : null;
+}
+
 function sidePanel(target, scope, runtime, panels, compact) {
   const getController = compact ? null : (panels.getThreadPanelTabController ?? panels.A0);
   if (typeof getController !== 'function') {
     const right = runtime.c.ZU27?.exports;
     const controller = compact ? right?.I : right?.It;
     if (!controller?.tabById$ || !controller.activeTab$) throw unsupported();
-    const rightTab = () => {
-      if (
-        controller.panelId !== 'right' ||
-        target.panel.dataset.appShellTabPanelController !== 'right' ||
-        target.panel.closest('[data-app-shell-focus-area]')?.dataset.appShellFocusArea !==
-          'right-panel'
-      )
-        return null;
-      const tab = scope.get(controller.tabById$, target.tabId);
-      const active = scope.get(controller.activeTab$);
-      return tab?.tabId === target.tabId &&
-        active?.tabId === target.tabId &&
-        active.contentInstance === tab.contentInstance
-        ? tab
-        : null;
-    };
+    const rightTab = () => activeRightTab(target, scope, controller);
     return { controller, rightTab };
   }
   const controller = getController('right');
