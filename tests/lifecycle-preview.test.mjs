@@ -1,5 +1,5 @@
 /* [INPUT]: Real settings preview, host styles, isolated revisioned API and Chromium.
- * [OUTPUT]: Persistence, no-popup modes, startup-only bands, centered placement, language, geometry and playback acceptance.
+ * [OUTPUT]: Persistence, no-popup modes, plain startup and exit surfaces, centered placement, language, geometry and playback acceptance.
  * [POS]: Synthetic preview only; never connects to the user's apps or takes screenshots. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -179,25 +179,23 @@ test(
       for (const mark of colors.marks) assert.equal(mark, starting ? colors.accent : colors.label);
     };
     await checkCompletionColors(true);
-    const bands = page.locator('.lifecycle-bands');
-    const sampleBands = () =>
-      bands.evaluate((canvas) => {
-        const context = canvas.getContext('2d');
-        return Array.from({ length: 7 }, (_, i) => {
-          const x = Math.floor(((canvas.width - 1) * (i + 1)) / 8);
-          const y = Math.floor(((canvas.height - 1) * (i + 1)) / 8);
-          return [...context.getImageData(x, y, 1, 1).data].slice(0, 3);
-        });
+    const plainBackground = async () => {
+      const result = await page.locator('.lifecycle-notification').evaluate((notice) => {
+        const style = getComputedStyle(notice);
+        return {
+          canvas: !!notice.querySelector('canvas'),
+          image: style.backgroundImage,
+          color: style.backgroundColor,
+        };
       });
-    await bands.waitFor();
-    const first = await sampleBands();
+      assert.equal(result.canvas, false);
+      assert.equal(result.image, 'none');
+      assert.notEqual(result.color, 'rgba(0, 0, 0, 0)');
+      return result.color;
+    };
+    const initial = await plainBackground();
     await page.clock.runFor(500);
-    assert.notDeepEqual(await sampleBands(), first);
-    await page.evaluate(() => (document.documentElement.dataset.settingsReducedMotion = 'true'));
-    const still = await sampleBands();
-    await page.clock.runFor(500);
-    assert.deepEqual(await sampleBands(), still);
-    await page.evaluate(() => delete document.documentElement.dataset.settingsReducedMotion);
+    assert.equal(await plainBackground(), initial);
     assert.equal(writes.length, 0);
     assert.equal(
       await page.locator('.lifecycle-notification .lifecycle-bar').getAttribute('data-style'),
@@ -260,11 +258,12 @@ test(
       `Progress jumped: ${cells}`,
     );
     await assertCentered();
+    const startupBackground = await plainBackground();
     await pausePageClock(page);
     try {
       await page.getByRole('button', { name: '播放退出', exact: true }).click();
       await page.getByText('正在退出 Palboo', { exact: true }).waitFor();
-      assert.equal(await bands.count(), 0);
+      assert.equal(await plainBackground(), startupBackground);
       const finished = () =>
         document.querySelector('.lifecycle-notification strong').textContent ===
         'Palboo 已完全退出';
@@ -287,7 +286,7 @@ test(
     assert.equal(await page.locator('.lifecycle-menubar button').count(), 0);
     await choose('#lifecycle-display', 'popup');
     await page.getByRole('button', { name: '模拟卡住', exact: true }).click();
-    assert.equal(await bands.count(), 0);
+    assert.equal(await plainBackground(), startupBackground);
     assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '2');
     await assertCentered();
     await page.getByRole('button', { name: '收起提示', exact: true }).press('Escape');
@@ -299,6 +298,7 @@ test(
     await page.getByRole('button', { name: '重试保存', exact: true }).click();
     await page.waitForFunction(() => !document.querySelector('#lifecycle-display').disabled);
     assert.equal(prefs.lifecyclePreview.material, 'frosted');
+    let lightBackground;
     for (const lang of ['zh-CN', 'en'])
       for (const width of [375, 800])
         for (const colorScheme of ['light', 'dark']) {
@@ -309,23 +309,11 @@ test(
             .locator('button[aria-controls="lifecycle-demo"][aria-expanded="true"]')
             .waitFor();
           await header.waitFor();
-          await page.clock.runFor(16);
-          const pixels = await sampleBands();
-          await checkCompletionColors(true);
-          if (colorScheme === 'dark') {
-            // 与原生 checkStartupBands 核对同一条对角线。
-            assert.deepEqual(pixels, [
-              [105, 31, 33],
-              [125, 56, 28],
-              [109, 80, 26],
-              [53, 80, 33],
-              [26, 70, 63],
-              [29, 53, 84],
-              [56, 35, 71],
-            ]);
-          } else assert(pixels.every((rgb) => rgb.every((value) => value > 120)));
           await page.clock.runFor(200);
-          assert.deepEqual(await sampleBands(), pixels);
+          await checkCompletionColors(true);
+          const background = await plainBackground();
+          if (colorScheme === 'light') lightBackground = background;
+          else assert.notEqual(background, lightBackground);
           const geometry = await page.evaluate(() => {
             const n = document.querySelector('.lifecycle-notification').getBoundingClientRect(),
               s = document.querySelector('.lifecycle-scene').getBoundingClientRect();

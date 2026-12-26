@@ -262,8 +262,11 @@ func checkRestartNotice() {
             notice.loadCache()
             notice.beginLive(exiting: false)
             precondition(notice.palette.theme == theme && notice.panel.appearance?.name == (theme == "dark" ? .darkAqua : .aqua))
-            precondition(notice.startupBands?.dark == (i == 0 ? (theme == "dark") : nil))
+            precondition(notice.count.textColor == notice.palette.muted)
+            let surface = notice.surface
             try! checkRestartAnswer(progress, notice, approve: i == 1, escape: i == 2)
+            precondition(notice.surface === surface && surface != nil)
+            precondition(!notice.content.subviews.contains { $0.frame == notice.content.bounds })
             precondition(notice.restartButton.title == (language == "en" ? "Quit and reopen" : "退出并重开"))
         }
     }

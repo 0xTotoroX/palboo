@@ -1,5 +1,5 @@
 // [INPUT]: 启停阶段、提示偏好、宿主配色与系统辅助功能。
-// [OUTPUT]: 原生启停提示及启动窗内的重开选择，只有可见的启动窗绘制流动色带。
+// [OUTPUT]: 原生启停提示及启动窗内的重开选择，启停共用所选材质和纯色背景。
 // [POS]: App 启动器和独立预览共享的窗口。
 // [PROTOCOL]: 与 scripts/AGENTS.md 及设置页的启动预览同步。
 import AppKit
@@ -82,91 +82,6 @@ private func L(_ text: String) -> String {
 // [POS]: Palboo App launcher and standalone preview; private cache reads and authenticated appearance/event attachment.
 // [PROTOCOL]: Keep scripts/AGENTS.md in sync.
 final class Canvas: NSView { override var isFlipped: Bool { true } }
-
-// 低分辨率背景由 Core Animation 平滑放大，前景仍由 AppKit 按屏幕分辨率绘制。
-// 与 lifecycle-preview.tsx 共用相同的七色采样、对角线位移和十秒周期。
-final class StartupBands: NSView {
-    static let width = 112, height = 89
-    private let colors: [SIMD3<Double>]
-    private let base: SIMD3<Double>
-    let dark: Bool
-    private var timer: Timer?
-    private let origin = CACurrentMediaTime()
-    var animating: Bool { timer != nil }
-
-    init(frame: NSRect, dark: Bool) {
-        self.dark = dark
-        base = dark ? [28,28,30] : [250,249,248]
-        let stops: [SIMD3<Double>] = dark
-            ? [[128,29,35], [138,61,26], [112,85,25], [39,79,32], [20,69,77], [31,49,99], [85,32,85]]
-            : [[229,171,174], [239,188,142], [236,216,146], [170,206,158], [149,205,203], [149,173,218], [198,172,219]]
-        colors = (0...511).map { index in
-            let u = Double(index) / 511 * 8 - 1
-            var rgb = SIMD3<Double>.zero, sum = 0.0
-            for (k, stop) in stops.enumerated() {
-                let d = u - Double(k), weight = exp(-1.86 * d * d)
-                rgb += stop * weight
-                sum += weight
-            }
-            return rgb / sum
-        }
-        super.init(frame: frame)
-        layer = CALayer()
-        wantsLayer = true
-        autoresizingMask = [.width, .height]
-        paint(elapsed: 0)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    func pixels(elapsed: Double) -> Data {
-        let t = elapsed.truncatingRemainder(dividingBy: 10) * .pi / 5
-        let drift = 0.012 * sin(t + 0.6)
-        var data = Data(count: Self.width * Self.height * 4)
-        data.withUnsafeMutableBytes { (buffer: UnsafeMutableRawBufferPointer) in
-            for j in 0..<Self.height {
-                let y = (Double(j) + 0.5) / Double(Self.height)
-                for i in 0..<Self.width {
-                    let x = (Double(i) + 0.5) / Double(Self.width)
-                    let s = 0.56*x + 0.44*y, v = 0.5*(x-y)
-                    let shift = 0.065*sin(7.2*v-t-0.9) + 0.025*sin(11*v+3.8*s+t+0.4) + 0.012*sin(5*s-7.8*v-2*t)
-                    let hue = s + 4*s*(1-s)*(shift + drift)
-                    let color = colors[min(511, max(0, Int((511*hue).rounded())))]
-                    let d = (x-0.46)*(x-0.46) + (y-0.5)*(y-0.5)
-                    let rgb = base + (color-base) * (1 - 0.65*d - 1.1*d*d)
-                    let offset = (j * Self.width + i) * 4
-                    buffer[offset] = UInt8(rgb.x.rounded())
-                    buffer[offset+1] = UInt8(rgb.y.rounded())
-                    buffer[offset+2] = UInt8(rgb.z.rounded())
-                    buffer[offset+3] = 255
-                }
-            }
-        }
-        return data
-    }
-    private func paint(elapsed: Double) {
-        guard let provider = CGDataProvider(data: pixels(elapsed: elapsed) as CFData) else { return }
-        let image = CGImage(width: Self.width, height: Self.height, bitsPerComponent: 8, bitsPerPixel: 32,
-                            bytesPerRow: Self.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
-                            provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer?.contents = image
-        CATransaction.commit()
-    }
-    func animate(_ enabled: Bool) {
-        guard enabled != animating else { return }
-        timer?.invalidate()
-        timer = nil
-        if enabled {
-            timer = Timer.scheduledTimer(withTimeInterval: 1.0/30, repeats: true) { [weak self] timer in
-                guard let self else { timer.invalidate(); return }
-                self.paint(elapsed: CACurrentMediaTime() - self.origin)
-            }
-        }
-    }
-}
 
 struct HostPalette: Equatable {
     let theme: String
@@ -254,12 +169,12 @@ final class StepRow: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
-    func update(_ title: String, done: Bool, failed: Bool, exiting: Bool, reduce: Bool, palette: HostPalette, muted: NSColor) {
+    func update(_ title: String, done: Bool, failed: Bool, exiting: Bool, reduce: Bool, palette: HostPalette) {
         text.stringValue = L(title); text.toolTip = text.stringValue; active = !done && !failed
-        text.textColor = done ? muted : palette.text; duration.textColor = muted
+        text.textColor = done ? palette.muted : palette.text; duration.textColor = palette.muted
         let symbol = failed ? "exclamationmark.circle.fill" : done ? "checkmark" : "arrow.right"
         mark.image = NSImage(systemSymbolName: symbol, accessibilityDescription: failed ? "尚未完成" : done ? "已完成" : "进行中")
-        mark.contentTintColor = failed ? palette.danger : (done && exiting ? muted : palette.accent)
+        mark.contentTintColor = failed ? palette.danger : (done && exiting ? palette.muted : palette.accent)
         mark.wantsLayer = true; mark.layer?.removeAnimation(forKey: "working")
         if active && !reduce {
             let pulse = CABasicAnimation(keyPath: "opacity"); pulse.fromValue = 1; pulse.toValue = 0.35
@@ -339,7 +254,6 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var started = Date(), phaseStarted = Date(), failedAt: Date?, ticker: Timer?, dismissalTimer: Timer?, localMonitor: Any?
     var playbackActivity: NSObjectProtocol?
     var materialName = "", reportedSize = NSSize.zero
-    private(set) var startupBands: StartupBands?
     var reduce: Bool { motion.state == .on || hostReducedMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     var palette: HostPalette {
         let mode = theme.selectedSegment == 1 ? "light" : theme.selectedSegment == 2 ? "dark" : hostTheme ?? (NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? "dark" : "light")
@@ -465,35 +379,16 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
         shell.addSubview(surface!); content.frame = shell.bounds; content.autoresizingMask = [.width, .height]
         updateColors()
     }
-    private func removeStartupBands() {
-        startupBands?.animate(false)
-        startupBands?.removeFromSuperview()
-        startupBands = nil
-    }
-    private func syncStartupBands(visible: Bool) {
-        guard !exiting, visible else { removeStartupBands(); return }
-        if startupBands?.dark != palette.dark {
-            removeStartupBands()
-            let bands = StartupBands(frame: content.bounds, dark: palette.dark)
-            content.addSubview(bands, positioned: .below, relativeTo: nil)
-            startupBands = bands
-        }
-        startupBands?.alphaValue = materialName == "matte" ? 1 : 0.96
-        startupBands?.animate(!reduce && !failed)
-    }
     func updateColors() {
-        syncStartupBands(visible: panel.isVisible)
         let colors = palette
-        // 彩色背景下保持已完成步骤和计时可读，退出仍沿用原语义色。
-        let muted = exiting ? colors.muted : (colors.text.blended(withFraction: 0.14, of: colors.background) ?? colors.muted)
         eyes.color = colors.text; eyes.needsDisplay = true
-        heading.textColor = colors.text; count.textColor = muted; closeButton?.contentTintColor = muted; retryButton?.contentTintColor = colors.accent
-        modeLabel.textColor = muted; restartWarning.textColor = colors.text
+        heading.textColor = colors.text; count.textColor = colors.muted; closeButton?.contentTintColor = colors.muted; retryButton?.contentTintColor = colors.accent
+        modeLabel.textColor = colors.muted; restartWarning.textColor = colors.text
         progress.accent = colors.accent; progress.danger = colors.danger; progress.needsDisplay = true
         for (i, row) in rows.enumerated() where i < steps.count {
             let title = live && i == completed ? (liveStepText ?? steps[i]) : failed && i == completed ? "兼容服务仍在退出" : steps[i]
             row.update(title, done: i < completed, failed: failed && i == completed, exiting: exiting,
-                       reduce: reduce, palette: colors, muted: muted)
+                       reduce: reduce, palette: colors)
         }
         if CommandLine.arguments.contains("--report-theme") {
             func rgba(_ value: NSColor) -> [Double] {
@@ -507,7 +402,6 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc func changeAppearance() { makeSurface(); render(animate: false, rebuild: false) }
     func reset(exiting value: Bool) {
-        removeStartupBands()
         generation += 1; ticker?.invalidate(); ticker = nil
         afterLiveDismissal = nil
         dismissalTimer?.invalidate(); dismissalTimer = nil
@@ -678,7 +572,6 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func show() {
         guard awaitingRestart || displayPicker.indexOfSelectedItem != 2 else { return }
         centerNotice()
-        syncStartupBands(visible: true)
         #if LAUNCHER_PROPERTY_TEST
         return // 只在离屏面板检查实际布局，不向系统请求显示或键盘焦点。
         #else
@@ -693,7 +586,6 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
             ProcessInfo.processInfo.endActivity(activity); playbackActivity = nil
         }
         panel.orderOut(nil); panel.alphaValue = 1
-        removeStartupBands()
         let after = afterLiveDismissal; afterLiveDismissal = nil
         after?()
     }
@@ -712,7 +604,6 @@ final class LifecycleNotice: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool { NSApp.terminate(nil); return false }
     func applicationWillTerminate(_ notification: Notification) {
-        removeStartupBands()
         ticker?.invalidate(); dismissalTimer?.invalidate(); preferenceTimer?.invalidate(); if let item = statusItem { NSStatusBar.system.removeStatusItem(item) }
         if let monitor = localMonitor { NSEvent.removeMonitor(monitor) }
         if !live, let dir = dataDirectory, dir.lastPathComponent.hasPrefix("palboo-notice-") {
