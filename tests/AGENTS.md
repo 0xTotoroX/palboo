@@ -83,7 +83,7 @@ settings-theme 覆盖两种模式固定使用 ChatGPT 配色、旧配色偏好�
 
 - [local-work.test.mjs](local-work.test.mjs)、[workbench-local-work.mjs](workbench-local-work.mjs)：本机最新问答的来源与分页边界、新版原生路由省略 hostId、上一轮快照和中断拒绝、停止控件缺失时自动与手动等待同轮完成、切换后旧回读不再触发新聊天扫描、屏外 Markdown、历史与增补标题导航、锁定及取消、云端交付时的完整问题复核。e2e 的延迟模型夹具在两次旧轮询间隔内检查阶段校验次数保持不变。
 
-- `performance.test.mjs`：隔离验证监测默认零计时器、短租约与嵌套计时；设置可见性/保存失败、历史点数/时间上限、缺测断线/进程重启、320/680/1100px监视窗与减少动态效果、相同宿主心跳零重绘、工具关闭清理与重启。候选按钮/编辑器增长时全页查询保持有界，并验证新模态窗口使旧范围失效；Rust assets/state/performance 单测覆盖 Mach CPU 换算及 getrusage 实测一致、文件替换缓存、持久暂停/修订冲突/冷启动和采样合并；lifecycle 验证暂停 launch 不准备宿主，dev-launcher 验证重开不自动连接；不操作真实聊天。
+- `performance.test.mjs`：隔离验证监测默认零计时器、短租约与嵌套计时；设置可见性/保存失败、历史点数/时间上限、缺测断线/进程重启、320/680/1100px监视窗与减少动态效果、相同宿主心跳零重绘、工具关闭清理与重启。候选按钮/编辑器增长时全页查询保持有界，并验证新模态窗口使旧范围失效。持续生成复用已核验的停止按钮，替换、隐藏、改标记、移出范围及换消息区时当次重新查找；Rust assets/state/performance 单测覆盖 Mach CPU 换算及 getrusage 实测一致、文件替换缓存、持久暂停/修订冲突/冷启动和采样合并；lifecycle 验证暂停 launch 不准备宿主，dev-launcher 验证重开不自动连接；不操作真实聊天。
 
 宿主启动回归由 Rust host_launch 合成命令覆盖 -600 的有限重试、新实例出现、身份歧义、其他错误及独立 profile 不重试；lifecycle 隔离原生 App 覆盖正常退出后立即重开、权限归属和重复唤起。distribution 的合成 CLI 验证启动器清理重复 Error 前缀且保留具体原因。
 

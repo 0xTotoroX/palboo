@@ -47,6 +47,15 @@ window.contextApi={chatBusy,composerCandidates,mainComposerCandidate};`,
     const measure = (operation) =>
       page.evaluate((operation) => {
         let queries = 0;
+        let historyScans = 0;
+        const scope = document.querySelector('main');
+        const historyButton = scope.querySelector('#actions button');
+        const queryScope = scope.querySelectorAll;
+        scope.querySelectorAll = function (selector) {
+          const nodes = queryScope.call(this, selector);
+          if (Array.prototype.includes.call(nodes, historyButton)) historyScans++;
+          return nodes;
+        };
         const original = Document.prototype.querySelectorAll;
         Document.prototype.querySelectorAll = function (selector) {
           if (selector === '[role="dialog"],dialog[open]') queries++;
@@ -56,11 +65,12 @@ window.contextApi={chatBusy,composerCandidates,mainComposerCandidate};`,
           const api = window.contextApi;
           const root = document.querySelector('.thread-scroll-container');
           const value =
-            operation === 'busy'
-              ? api.chatBusy()
-              : !!api.mainComposerCandidate(api.composerCandidates(root), root);
-          return { value, queries };
+            operation === 'composer'
+              ? !!api.mainComposerCandidate(api.composerCandidates(root), root)
+              : api.chatBusy(operation === 'busy-root' ? root : null);
+          return { value, queries, historyScans };
         } finally {
+          delete scope.querySelectorAll;
           Document.prototype.querySelectorAll = original;
         }
       }, operation);
@@ -107,6 +117,19 @@ window.contextApi={chatBusy,composerCandidates,mainComposerCandidate};`,
       stop.textContent = 'Stop generating';
       document.querySelector('.ProseMirror').after(stop);
     });
+    const readStop = async () => {
+      const { value, historyScans } = await measure('busy-root');
+      return [value, historyScans];
+    };
+    assert.deepEqual(
+      [await readStop(), await readStop(), await readStop()],
+      [
+        [true, 1],
+        [true, 0],
+        [true, 0],
+      ],
+      'continuous generation needs just one enumeration of historical buttons',
+    );
     assert.equal((await measure('busy')).value, true);
     await page.evaluate(() => {
       const modal = document.createElement('div');
@@ -117,10 +140,47 @@ window.contextApi={chatBusy,composerCandidates,mainComposerCandidate};`,
       document.body.append(modal);
     });
     assert.equal((await measure('busy')).value, false, 'a new modal invalidates the prior scope');
+    assert.deepEqual(await readStop(), [false, 1], 'foreground also gates explicit root reads');
     assert.equal((await measure('composer')).value, false);
     await page.locator('#blocking-dialog').evaluate((node) => node.remove());
     assert.equal((await measure('busy')).value, true, 'closing the modal restores the real stop');
-    await page.locator('#official-stop').evaluate((node) => node.remove());
+    const stop = page.locator('#official-stop');
+    await stop.evaluate((node) => node.replaceWith(node.cloneNode(true)));
+    assert.deepEqual(await readStop(), [true, 1], 'find the connected replacement immediately');
+    await stop.evaluate((node) => {
+      node.hidden = true;
+      node.insertAdjacentHTML('afterend', '<span id="alternate" role="button">停止生成</span>');
+    });
+    assert.deepEqual(await readStop(), [true, 1], 'a hidden stop yields to the visible alternate');
+    assert.deepEqual(await readStop(), [true, 0]);
+    const alternate = page.locator('#alternate');
+    await alternate.evaluate((node) => node.removeAttribute('role'));
+    assert.deepEqual(await readStop(), [false, 1], 'stop text alone does not make a button');
+    assert.deepEqual(await readStop(), [false, 1], 'a negative result is never reused');
+    await stop.evaluate((node) => {
+      node.hidden = false;
+      node.ariaLabel = 'Send';
+    });
+    assert.deepEqual(await readStop(), [false, 1]);
+    await stop.evaluate((node) => node.removeAttribute('aria-label'));
+    assert.deepEqual(await readStop(), [true, 1], 'the native text label is live');
+    await stop.evaluate((node) => node.setAttribute('aria-label', 'Send'));
+    assert.deepEqual(await readStop(), [false, 1], 'the cached button lost its stop marker');
+    await alternate.evaluate((node) => node.setAttribute('role', 'button'));
+    assert.deepEqual(await readStop(), [true, 1]);
+    await alternate.evaluate((node) => document.body.append(node));
+    assert.deepEqual(await readStop(), [false, 1], 'the visible button left this composer scope');
+    await stop.evaluate((node) => node.removeAttribute('aria-label'));
+    assert.deepEqual(await readStop(), [true, 1]);
+    await page.locator('.thread-scroll-container').evaluate((node) => {
+      const replacement = node.cloneNode(true);
+      replacement.dataset.sessionId = 'next';
+      node.replaceWith(replacement);
+    });
+    assert.deepEqual(await readStop(), [true, 1], 'a new root rediscovers even a shared composer');
+    assert.deepEqual(await readStop(), [true, 0]);
+    await stop.evaluate((node) => node.remove());
+    assert.deepEqual(await readStop(), [false, 1]);
     assert.equal((await measure('busy')).value, false);
   } finally {
     await browser.close();
