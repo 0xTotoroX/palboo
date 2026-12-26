@@ -1,5 +1,5 @@
 // [INPUT]: Private mode preferences, bundled release CLI, registered Dev supervisor and app_transition.
-// [OUTPUT]: Unified App launch, connection-confirmed mode handover, verified active development data routing and revision-checked preference recovery with Homebrew formula identity.
+// [OUTPUT]: Unified App launch, connection-confirmed mode handover, verified active development data and supervisor session routing and revision-checked preference recovery with Homebrew formula identity.
 // [POS]: One-shot mode worker; shares launch/install lock and preference helpers with App updates; keeps release and per-source Dev data in place.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 use crate::{
@@ -490,6 +490,14 @@ fn development_path(record: &Value, key: &str, path: &Path) -> Result<Option<Pat
 }
 
 pub(crate) fn active_development_data(source: &Path) -> Result<Option<PathBuf>> {
+    Ok(active_development_session(source)?.map(|(data, _)| data))
+}
+
+pub(crate) fn development_settings_session(source: &Path) -> Result<(PathBuf, Value)> {
+    active_development_session(source)?.context("Palboo 开发后台未运行")
+}
+
+fn active_development_session(source: &Path) -> Result<Option<(PathBuf, Value)>> {
     let source = source.canonicalize().context("无法确认开发源码目录")?;
     let owner_path = source.join("target/dev/owner.json");
     let Some(owner) = development_record(&owner_path)? else {
@@ -524,7 +532,7 @@ pub(crate) fn active_development_data(source: &Path) -> Result<Option<PathBuf>> 
             && runtime_data.is_dir(),
         "无法确认当前开发后台数据目录，请稍后重试"
     );
-    Ok(Some(runtime_data))
+    Ok(Some((runtime_data, session)))
 }
 
 pub(crate) async fn development_running(prefs: &Preferences) -> Result<bool> {

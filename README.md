@@ -316,6 +316,9 @@ Use the CLI bundled with the App you are running. With Palboo open:
 PALBOO_BIN="/Applications/Palboo.app/Contents/MacOS/palboo"
 "$PALBOO_BIN" config --help
 "$PALBOO_BIN" config schema
+"$PALBOO_BIN" config pages
+"$PALBOO_BIN" config action --help
+"$PALBOO_BIN" config reminders status
 "$PALBOO_BIN" backup status
 "$PALBOO_BIN" backup export --output palboo-settings.palboo
 "$PALBOO_BIN" backup preview --file palboo-settings.palboo --sections appearance,layout
@@ -327,6 +330,8 @@ PALBOO_BIN="/Applications/Palboo.app/Contents/MacOS/palboo"
 "$PALBOO_BIN" config set appearance --json '{"settingsTheme":"codex"}'
 "$PALBOO_BIN" config set settings --file - < settings-patch.json
 ```
+
+Use `config pages` offline to find the commands for each settings page. `config action test-model --feature next` makes a real model request. Other choices are `prompt-enhancement` and `terminology`. Switching modes or development sources, installing an update, requesting Reminders access and creating a list require `--confirm`. Check the iCloud account before passing its ID with `--source`.
 
 For source installations, set `PALBOO_BIN="$HOME/.local/bin/palboo"`. These examples describe the current source; check `config --help` for commands supported by your installed version.
 

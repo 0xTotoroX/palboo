@@ -1,5 +1,5 @@
 /* [INPUT]: Current CLI binary, isolated service and synthetic settings/tasks/glossary files.
- * [OUTPUT]: Settings discovery, task relocation and completion, CLI-scoped model organization and deletion guards, imports, exports and persistence checks.
+ * [OUTPUT]: Page discovery, authenticated actions, transition results, task relocation and completion, CLI-scoped model organization and deletion guards, imports, exports and persistence checks.
  * [POS]: Never reads installed configuration or connects to a real host or reminders account.
  * [PROTOCOL]: Keep tests/AGENTS.md in sync. */
 import assert from 'node:assert/strict';
@@ -111,14 +111,35 @@ try {
   assert.ok(schemaFor('layout').workbench.includes('config workbench show'));
   assert.ok(schemaFor('layout').workbench.includes('config workbench builtin two-column'));
   assert.ok(schemaFor('terminology').operations.includes('reset-library'));
+  assert.ok(schemaFor('tasks').readCommands.includes('config reminders status'));
+  assert.ok(
+    schemaFor('settings').commands.includes('config action test-model --feature terminology'),
+  );
+  assert.ok(schemaFor('model-control').commands.includes('config action refresh-models'));
+  assert.ok(schemaFor('performance').commands.includes('config action connection'));
   assert.ok(schemaFor('tasks').fields.includes('target'));
   assert.ok(schemaFor('tasks').fields.includes('collapsed'));
   assert.ok(schemaFor('tasks').operations.includes('deleteColumn'));
   assert.ok(schemaFor('tasks').operations.includes('collapse'));
   assert.ok(schemaFor('tasks').nestedFields.fields.includes('parentId'));
-  const help = (await exec(binary, ['config', '--help'])).stdout;
+  const help = (await exec(binary, ['--data-dir', data, 'config', '--help'])).stdout;
   for (const command of ['catalog', 'import', 'export']) assert.ok(help.includes(command));
-  assert.ok(!help.includes('reminders'), 'retired integration stays out of normal discovery');
+  for (const name of ['pages', 'action', 'reminders']) assert.ok(help.includes(name));
+  const pages = await auto('pages');
+  const outline = await readFile(
+    new URL('../ui/settings/settings-outline.tsx', import.meta.url),
+    'utf8',
+  );
+  const keysInUI = outline
+    .split('export const pageTitles = {')[1]
+    .split('export type SettingsPage')[0];
+  const ids = [...keysInUI.matchAll(/^  (?:get ['"]?([a-z-]+)['"]?\(\)|([a-z-]+):)/gm)].map(
+    (m) => m[1] || m[2],
+  );
+  assert.deepEqual(pages.map((p) => p.page).sort(), ids.sort());
+  assert.ok(pages.every((p) => p.commands.length > 0));
+  assert.ok(pages.find((p) => p.page === 'board').commands.includes('config reminders status'));
+  await assert.rejects(() => cli('action', 'test-model', '--feature', 'unknown'), /invalid value/);
   await assert.rejects(() => cli('get', 'settings'), /后台未运行/);
   const baseTerm = (id) => ({
     id,
@@ -141,6 +162,16 @@ try {
     }),
   );
   await start();
+  assert.equal((await cli('action', 'connection')).status, 'disconnected');
+  await assert.rejects(() => cli('action', 'switch-mode', 'release'), /--confirm/);
+  await assert.rejects(
+    () => cli('action', 'install-update', '1.0.0', '--sha256', 'test'),
+    /--confirm/,
+  );
+  await assert.rejects(() => cli('reminders', 'authorize'), /--confirm/);
+  await assert.rejects(() => cli('reminders', 'create-list', '--confirm'), /--source/);
+  await assert.rejects(() => cli('reminders', 'create-list', '--source', 'fixture'), /--confirm/);
+  await assert.rejects(() => cli('reminders', 'status', '--source', 'fixture'), /--source/);
   await writeFile(modeFile, JSON.stringify({ mode: 'release', releaseData: data }));
   const bundle = join(fixtureRoot, 'Palboo.app/Contents');
   const bundleBinary = join(bundle, 'MacOS/palboo');
@@ -158,6 +189,10 @@ try {
     }),
   );
   await writeFile(modeFile, JSON.stringify({ mode: 'development', source: fixtureRoot }));
+  await assert.rejects(
+    () => exec(binary, ['--data-dir', fixtureRoot, 'config', 'action', 'dev-sources'], { env }),
+    /数据目录与当前开发来源不一致/,
+  );
   // A pending stdin patch lets us check exec handoff before the command exits.
   const pending = exec(bundleBinary, ['config', 'set', 'settings', '--file', '-', '--dry-run'], {
     env,
@@ -982,6 +1017,9 @@ try {
   assert.deepEqual(offlineCollapsed.store.collapsedTasks, [offlineParentId]);
   // Catalog transport is checked with synthetic responses, never real BDK profiles or a model API.
   const requests = [];
+  const handoverPath = '/switch/' + 'a'.repeat(32);
+  let phase = 'done';
+  let invalidRoute = false;
   const catalogServer = createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -992,6 +1030,32 @@ try {
       body: chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null,
     });
     res.writeHead(200, { 'Content-Type': 'application/json' });
+    const local = 'http://127.0.0.1:' + catalogServer.address().port;
+    if (req.url === '/api/settings') return res.end(JSON.stringify({ configurationRevision: 8 }));
+    if (req.url === '/api/settings/test') await new Promise((resolve) => setTimeout(resolve, 2100));
+    if (req.url === '/api/app-mode' && req.method === 'GET')
+      return res.end(JSON.stringify({ revision: 4 }));
+    if (req.url === '/api/app-update/check')
+      return res.end(
+        JSON.stringify({
+          revision: 4,
+          currentVersion: '1.0.0',
+          hasUpdate: true,
+          canInstall: true,
+          release: { version: '1.0.1', asset: { sha256: 'fixture' } },
+        }),
+      );
+    if (req.url === '/api/app-mode' || req.url === '/api/app-update')
+      return res.end(JSON.stringify({ url: local + (invalidRoute ? '/api/other' : handoverPath) }));
+    if (req.url === handoverPath + '/state/start') return res.end(JSON.stringify({ ok: true }));
+    if (req.url === handoverPath + '/state')
+      return res.end(
+        JSON.stringify({
+          phase,
+          message: 'fixture handover failed',
+          url: local + '/#token=private-return',
+        }),
+      );
     res.end(JSON.stringify({ fixture: true }));
   });
   await new Promise((resolve) => catalogServer.listen(0, '127.0.0.1', resolve));
@@ -1024,6 +1088,92 @@ try {
         body: { op: 'bots-catalog', refresh: true },
       },
     ]);
+    requests.length = 0;
+    assert.equal((await cli('action', 'test-model', '--feature', 'terminology')).fixture, true);
+    await cli('reminders', 'status');
+    await cli('reminders', 'create-list', '--source', 'fixture', '--confirm');
+    await cli('action', 'connect', '--endpoint', 'http://127.0.0.1:9', '--target', 'fixture');
+    await cli('action', 'disconnect');
+    await cli('action', 'refresh-models');
+    await cli('action', 'update-status');
+    assert.deepEqual(
+      requests.map((r) => [r.path, r.body]),
+      [
+        ['/api/settings', null],
+        ['/api/settings/test', { feature: 'terminology', expectedRevision: 8 }],
+        ['/api/tasks/command', { op: 'remindersStatus' }],
+        ['/api/tasks/command', { op: 'createLists', source: 'fixture', iCloudConfirmed: true }],
+        ['/api/connect', { endpoint: 'http://127.0.0.1:9', targetId: 'fixture' }],
+        ['/api/disconnect', {}],
+        ['/api/model-control/refresh', {}],
+        ['/api/app-update', null],
+      ],
+    );
+    assert.ok(requests.every((r) => r.authorized));
+    requests.length = 0;
+    assert.deepEqual(await cli('action', 'switch-mode', 'release', '--confirm'), {
+      started: true,
+      phase: 'done',
+    });
+    assert.deepEqual(requests[1].body, {
+      mode: 'release',
+      node: null,
+      source: null,
+      expectedRevision: 4,
+    });
+    assert.deepEqual(
+      requests.slice(2).map((r) => [r.method, r.path, r.authorized]),
+      [
+        ['POST', handoverPath + '/state/start', false],
+        ['GET', handoverPath + '/state', false],
+      ],
+    );
+    requests.length = 0;
+    await assert.rejects(
+      () => cli('action', 'install-update', '1.0.1', '--sha256', 'mismatch', '--confirm'),
+      /版本和摘要/,
+    );
+    assert.equal(requests.length, 1);
+    phase = 'failed';
+    await assert.rejects(
+      () => cli('action', 'install-update', '1.0.1', '--sha256', 'fixture', '--confirm'),
+      (e) => e.stderr.includes('fixture handover failed') && !e.stderr.includes('private-return'),
+    );
+    assert.deepEqual(requests[2].body, {
+      version: '1.0.1',
+      currentVersion: '1.0.0',
+      expectedRevision: 4,
+      sha256: 'fixture',
+    });
+    invalidRoute = true;
+    await assert.rejects(
+      () => cli('action', 'switch-mode', 'release', '--confirm'),
+      /交接地址无效/,
+    );
+    assert.equal(requests.at(-1).path, '/api/app-mode');
+    const session = {
+      controller: fixtureRoot,
+      source: fixtureRoot,
+      runtime: data,
+      supervisorPid: process.pid,
+      url: 'http://127.0.0.1:' + catalogServer.address().port,
+      token: 'fixture-catalog-token',
+    };
+    await writeFile(join(dev, 'session.json'), JSON.stringify(session));
+    await writeFile(modeFile, JSON.stringify({ mode: 'development', source: fixtureRoot }));
+    const devAction = async (...args) =>
+      exec(binary, ['--data-dir', data, 'config', 'action', ...args], { env });
+    await devAction('dev-sources');
+    assert.equal(requests.at(-1).path, '/api/dev/sources');
+    assert.equal(requests.at(-1).authorized, true);
+    await assert.rejects(() => devAction('switch-dev-source', fixtureRoot), /--confirm/);
+    await devAction('switch-dev-source', fixtureRoot, '--confirm');
+    assert.deepEqual(requests.at(-1).body, { path: fixtureRoot });
+    await writeFile(
+      join(dev, 'session.json'),
+      JSON.stringify({ ...session, url: 'https://example.invalid' }),
+    );
+    await assert.rejects(() => devAction('dev-sources'), /本机回环/);
   } finally {
     await new Promise((resolve) => catalogServer.close(resolve));
   }

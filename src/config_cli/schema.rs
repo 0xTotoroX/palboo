@@ -337,7 +337,8 @@ pub(super) fn schema(scope: Scope) -> Value {
                 "quickPromptClickMode":["fill","direct","hybrid"],
                 "directionSource":["auto","manual"]
             },
-            "readCommands":["config catalog models","config get settings"],
+            "readCommands":["config catalog models","config get settings","config pages","config action mode","config action update-status","config action dev-sources"],
+            "commands":["config action test-model --feature next","config action test-model --feature prompt-enhancement","config action test-model --feature terminology","config action switch-mode <release|development> --confirm","config action switch-dev-source <path> --confirm","config action check-update","config action install-update <version> --sha256 <digest> --confirm"],
             "notes":{
                 "directions":"get 返回 builtInDirections 和 directionLibrary；内置与个人条目通过 id 区分，selectedDirections 数组即顺序",
                 "nextCodexModel":"下一步建议：空字符串跟随当前 Codex 会话，固定 ID 来自 config catalog models",
@@ -401,12 +402,15 @@ pub(super) fn schema(scope: Scope) -> Value {
             "examples":[{"op":"main-preset-save","placement":"sidebar","name":"阅读","scope":"sidebar","layout":{"axis":"vertical","groups":[{"ids":["outline"],"active":"outline","weight":1}],"visible":["outline"]}},{"op":"main-preset-apply","placement":"sidebar","id":"<preset-id>"},{"op":"main-preset-update","id":"<preset-id>","name":"新名称"},{"op":"main-preset-rename","id":"<preset-id>","name":"新名称"},{"op":"main-preset-delete","id":"<preset-id>"},{"op":"edge-tabs","tabs":{"order":["model","board"],"selected":"board"}},{"op":"main-layout","placement":"sidebar","layout":{"axis":"vertical","groups":[{"ids":["outline","next"],"active":"next","weight":1,"collapsed":true},{"ids":["terms"],"active":"terms","weight":1}]}}],
         }),
         Scope::ModelControl => json!({
+            "commands":["config action refresh-models"],
             "nestedFields":{"patch":keys(crate::model_control::Preferences::default()),"patch.presets[]":["id","name","selection","agent","catalogPin"],"patch.agentOrganizations.<agent>":["modelColumnWidth","pinned","modelOrder","groups","modelOverrides","groupOrder","expandedGroups"],"patch.presets[].selection":["model","reasoning","speed"],"patch.groups[]":["id","name"],"patch.modelOverrides.<model-id>":["manufacturer","groupId"]},
             "choices":{"patch.presets[].selection.speed":crate::model_control::Selection::SPEEDS},
             "notes":{"models":"实际模型/推理档来自 config get model-control 的 snapshot；未连接时可能为空，不使用示例名称代替真实模型 id","showPersistent":"默认显示持续模式入口，仅对支持的模型生效。关闭后隐藏快切末列和开发版拨盘的 ∞，保留当前选择和预设。","showUsage":"旧版额度显示字段，仅用于配置兼容","collections":"pinned/pinnedAgents/modelOrder/groups/groupOrder/presets/expandedGroups 为完整列表；modelOverrides 与 agentOrganizations 为完整字典，非 Codex 的分组按 CLI 标识独立保存；删除常用、分组、预设需 --confirm"},
             "examples":[{"patch":{"modelColumnWidth":240}},{"patch":{"showPersistent":false}}],
         }),
         Scope::Tasks => json!({
+            "readCommands":["config reminders status","config reminders calendars"],
+            "commands":["config reminders authorize --confirm","config reminders create-list --source <SOURCE_ID> --confirm"],
             "choices":{"viewMode":["merged","expanded"],"displayMode":["board","list"],"target":["column","task"]},
             "nestedFields":{"fields":["title","notes","priority","due","column","completed","parentId","calendarId"],"fields.due":["year","month","day","hour","minute","timeZone"]},
             "notes":{"undoCreation":"deleteBoth 的可选附加保护，仅限已核实本机创建、没有附件与子项的提醒。","recompleteParent":"仅用于撤销单个子项的恢复。update 需带原父项 id 和原先随父完成的子项编号 children，且其他子项必须仍已完成。","relocate":"id 指定待办。parentId 为目标主任务，或 null 提升为根任务。可指定 listId 与 sectionId，或本地 column、同级 anchorId 和 after。已同步事项原地移动并核对同一账户。","editHierarchy":"createList/createSection 提供 listId、title、requestId。createList 可选 targetGroupId：缺省跟随列表，null 在账户顶层。群组操作需全部列表和同账户可写参考列表 listId。createGroup 需 title、requestId、可写 iCloud 账户和连接器 1.3.0 或更新版本。renameGroup 支持连接器 1.0.0 起。deleteGroup 需 1.3.0 或更新版本且仅删除空群组。已有群组需 groupId。改名需 expectedTitle/title，deleteGroup/deleteList/deleteSection 需 expectedTitle 和 --confirm。已有分区需 sectionId。refreshHierarchy 回读 Apple 目录。","fields":"create/update 支持局部字段；due 可为 null；parentId 可为 null 或一级任务 ID（子任务不能再嵌套）；priority 0/1/5/9 对应无/高/中/低，保留旧 0–9","collapse":"target 为 column 或 task，collapsed 为布尔值","deleteColumn":"删除自定义分组并保留 todo/done，原有任务移回默认分组，需 --confirm","guards":"update/remove/archive 自动携带 expectedTask，避免覆盖并发任务修改","syncScope":"allLists=true 包含全部实际列表，默认列表用于未指定列表的新建任务。新任务可用 fields.calendarId 指定原生列表；已关联事项在所属列表更新。普通读取不申请 Apple 权限"},
@@ -454,7 +458,7 @@ pub(super) fn schema(scope: Scope) -> Value {
         }),
         Scope::Performance => {
             json!({
-                "commands":["config archive-local-chats", "config archive-local-chats --list", "config archive-local-chats --all --list", "config archive-local-chats --all --keep-pinned --sessions", "config archive-local-chats --cloud --list", "config archive-local-chats --chatgpt --list", "config archive-local-chats --chatgpt-work --list", "config archive-local-chats --chatgpt-work --keep-pinned --sessions", "config archive-local-chats --chatgpt --keep-pinned --sessions", "config archive-local-chats --cloud --project projectless --keep-pinned --sessions", "config archive-local-chats --project projectless --keep-pinned", "config archive-local-chats --cli antigravity", "config archive-local-chats --cli antigravity --sessions", "config archive-local-chats --project <id> --date-field created --from 2026-01-01 --through 2026-03-31", "config archive-local-chats --cli codex --inactive-days 7 --keep-recent 3 --protect", "config archive-local-chats --confirm <preview-id>"],
+                "commands":["config action connection","config action connect","config action disconnect","config archive-local-chats", "config archive-local-chats --list", "config archive-local-chats --all --list", "config archive-local-chats --all --keep-pinned --sessions", "config archive-local-chats --cloud --list", "config archive-local-chats --chatgpt --list", "config archive-local-chats --chatgpt-work --list", "config archive-local-chats --chatgpt-work --keep-pinned --sessions", "config archive-local-chats --chatgpt --keep-pinned --sessions", "config archive-local-chats --cloud --project projectless --keep-pinned --sessions", "config archive-local-chats --project projectless --keep-pinned", "config archive-local-chats --cli antigravity", "config archive-local-chats --cli antigravity --sessions", "config archive-local-chats --project <id> --date-field created --from 2026-01-01 --through 2026-03-31", "config archive-local-chats --cli codex --inactive-days 7 --keep-recent 3 --protect", "config archive-local-chats --confirm <preview-id>"],
                 "notes":{
                     "integrationEnabled":"暂停/恢复连接，保留配置与本地任务，不重启 Codex",
                     "monitoringEnabled":"启用可见性能页的低频采样",

@@ -316,6 +316,9 @@ GitHub CI 在每次 main 推送及 PR 中完成检查，并在同一台 Mac 上�
 PALBOO_BIN="/Applications/Palboo.app/Contents/MacOS/palboo"
 "$PALBOO_BIN" config --help
 "$PALBOO_BIN" config schema
+"$PALBOO_BIN" config pages
+"$PALBOO_BIN" config action --help
+"$PALBOO_BIN" config reminders status
 "$PALBOO_BIN" backup status
 "$PALBOO_BIN" backup export --output palboo-settings.palboo
 "$PALBOO_BIN" backup preview --file palboo-settings.palboo --sections appearance,layout
@@ -327,6 +330,8 @@ PALBOO_BIN="/Applications/Palboo.app/Contents/MacOS/palboo"
 "$PALBOO_BIN" config set appearance --json '{"settingsTheme":"codex"}'
 "$PALBOO_BIN" config set settings --file - < settings-patch.json
 ```
+
+用 `config pages` 离线查询各设置页对应的命令。`config action test-model --feature next` 会实际请求模型，也可指定 `prompt-enhancement` 或 `terminology`。切换运行模式或开发来源、安装更新、申请提醒事项权限和创建列表均需 `--confirm`。创建列表前先核对 iCloud 账户，再用 `--source` 指定账户 ID。
 
 源码安装时，将 `PALBOO_BIN` 设为 `"$HOME/.local/bin/palboo"`。以下示例对应当前源码，已安装版本支持哪些命令，以 `config --help` 为准。
 

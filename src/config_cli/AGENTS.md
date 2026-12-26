@@ -6,6 +6,7 @@ appearance.lifecyclePreview 支持提示偏好局部补丁，沿用 appearance �
 > L2 | 父级：[src/AGENTS.md](../AGENTS.md)
 
 - `../config_cli.rs`：仅向支持原生桌面的开发后台转交配置命令；命令路由、局部补丁展开、并发保护、确认和脱敏输出；显式 expectedLayout 按后台布局类型核对，兼容客户端的整数量值与缺省折叠状态；业务验证由原后台执行。
+- `actions.rs`：离线列出设置页和命令。连接、分功能模型测试、运行模式和更新沿用现有服务。模式和更新由命令行接收一次性交接并等到终态，不输出进度地址。开发来源复核监督进程及数据目录后使用本机认证接口。
 - `schema.rs`：离线配置域、字段/操作白名单、嵌套结构、枚举与实例；优先从后端序列化类型提取字段。model-control 的 patch.showPersistent 控制快切和开发版拨盘的持续入口。
 - `ipc.rs`：发布实例专用配置套接字并读取私有运行记录；新 CLI 走同用户 Unix 套接字，旧后台沿用 TCP，认证与设置页共用。
 - `transfer.rs`：只读目录查询、最多 8 MB 的原样术语文件上传、个人术语 JSON/Markdown 导出；输出文件不覆盖，CLI 不调用聊天 Agent。
@@ -38,7 +39,7 @@ web-library 支持多个文件夹授权、网站增删/排序及开关，与设�
 
 `config archive-local-chats` 通过 `--list` 发现本地 CLI 和项目 ID，不替换现有预览。查询和预览可加 `--cloud` 选择 Codex 云端 Agent，也可用 `--chatgpt` 选择普通 ChatGPT 对话、`--chatgpt-work` 选择 Work 对话，两者均支持项目、日期、保留最近条数和置顶。`--all` 合并上述四个范围，各自清点、保留项目最近聊天及置顶，共用一次确认；项目和 CLI 标识限于单来源。确认沿用预览来源。projectless 包含归属不明的会话；unresolvedProjects 是该组的子计数。可叠加 `--cli`、`--project`、`--from` / `--through` / `--date-field` 或 `--inactive-days`，以及 `--keep-recent` 与 `--protect`（组合保护）或 `--keep-pinned`（单独保留置顶）。`--sessions` 为只读预览附上候选会话资料。`--confirm <preview-id>` 执行已绑定的范围。保护模式逐条复核、失败停止并报告实际归档和必留状态。
 
-在线配置命令按保存的运行模式选择正式数据目录或经监督进程核验的活动 worktree；App 包内的默认 config 入口在参数解析前识别活动开发 CLI 的固定路径和进程身份。显式 `--data-dir` 或 `PALBOO_HOME` 优先。开发会话缺失或交接不一致时报告错误。schema 可离线查询。已声明套接字的请求失败时不切换传输重放。
+在线配置命令按保存的运行模式选择正式数据目录或经监督进程核验的活动 worktree；App 包内的默认 config 入口在参数解析前识别活动开发 CLI 的固定路径和进程身份。显式 `--data-dir` 或 `PALBOO_HOME` 优先。开发会话缺失或交接不一致时报告错误。schema 和 pages 可离线查询。reminders 提供状态、列表、授权和按账户创建列表，授权和创建均需确认。已声明套接字的请求失败时不切换传输重放。
 
 `config workbench state` 读取运行中的工作台位置、显隐状态、预设和选项。用 `show`、`hide`、`placement <id>`、`builtin <id>` 或 `custom <id>` 操作。选择时默认读取当前修订，可显式提供 `--expected-revision` 拒绝过时选择。
 

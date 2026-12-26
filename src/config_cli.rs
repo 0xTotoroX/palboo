@@ -1,7 +1,8 @@
 // [INPUT]: CLI JSON patches, existing authenticated Runtime and backend revision snapshots.
-// [OUTPUT]: Discoverable settings, catalogs, glossary transfer, guarded task relocation and writes and authenticated configuration of the current App mode.
+// [OUTPUT]: Offline page index, explicit settings actions, catalogs, glossary transfer, guarded task relocation and writes and authenticated configuration of the current App mode.
 // [POS]: Thin local service client; no direct config-file edits, host launch or MCP server.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
+mod actions;
 pub(crate) mod ipc;
 mod schema;
 mod transfer;
@@ -49,20 +50,30 @@ const SCOPES: [Scope; 13] = [
 ];
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub enum RemindersAction {
+    Status,
     Calendars,
     Authorize,
+    CreateList,
 }
 #[derive(Subcommand)]
 pub enum Command {
-    /// 读取 Apple 提醒事项列表或显式申请系统授权
-    #[command(hide = true)]
+    /// 核对 Apple 提醒事项状态和列表，或显式申请授权和创建列表
     Reminders {
         action: RemindersAction,
+        #[arg(long, value_name = "SOURCE_ID")]
+        source: Option<String>,
         #[arg(long)]
         confirm: bool,
     },
     /// 显示配置域、写入字段和JSON示例；无需启动后台
     Schema { scope: Option<Scope> },
+    /// 列出设置页 ID 与对应的终端命令（离线可查）
+    Pages,
+    /// 连接、模型测试、运行模式、应用更新和开发来源
+    Action {
+        #[command(subcommand)]
+        action: actions::Action,
+    },
     /// 读取配置和修订号；不回读密钥原文
     Get { scope: Option<Scope> },
     /// 在 ChatGPT 内打开已保存的网站；obsidian 表示本地阅读器
@@ -650,6 +661,12 @@ pub(crate) fn connection_error(error: anyhow::Error) -> anyhow::Error {
 
 pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
     let output = match command {
+        Command::Pages => actions::pages(),
+        Command::Action { action } if action.is_development() => {
+            let requested =
+                data_dir.or_else(|| crate::brand::env_os("PALBOO_HOME").map(PathBuf::from));
+            action.development(requested.as_deref()).await?
+        }
         Command::Schema { scope } => scope
             .map(schema)
             .unwrap_or_else(|| Value::Array(SCOPES.into_iter().map(schema).collect())),
@@ -659,16 +676,40 @@ pub async fn run(data_dir: Option<PathBuf>, command: Command) -> Result<()> {
             let endpoint = ipc::Endpoint::read(&paths)?;
             let runtime = endpoint.runtime.api(endpoint.client()?);
             match command {
-                Command::Reminders { action, confirm } => {
+                Command::Action { action } => action.run(&runtime).await?,
+                Command::Reminders {
+                    action,
+                    source,
+                    confirm,
+                } => {
                     let op = match action {
+                        RemindersAction::Status => "remindersStatus",
                         RemindersAction::Calendars => "calendars",
                         RemindersAction::Authorize => {
                             ensure!(confirm, "系统授权需要添加 --confirm");
                             "authorize"
                         }
+                        RemindersAction::CreateList => {
+                            ensure!(
+                                confirm && source.as_deref().is_some_and(|s| !s.trim().is_empty()),
+                                "请先核对 iCloud 账户并传入 --source 和 --confirm"
+                            );
+                            "createLists"
+                        }
                     };
+                    let mut body = json!({"op":op});
+                    if op == "createLists" {
+                        body["source"] = json!(source);
+                        body["iCloudConfirmed"] = json!(true);
+                    } else {
+                        ensure!(source.is_none(), "--source 仅适用于 create-list");
+                    }
                     runtime
-                        .request("tasks/command", Some(json!({"op":op})))
+                        .request_with_timeout(
+                            "tasks/command",
+                            Some(body),
+                            Some(crate::tasks::CLI_TIMEOUT),
+                        )
                         .await?
                 }
                 Command::Get { scope } => {
