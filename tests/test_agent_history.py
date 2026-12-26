@@ -234,6 +234,81 @@ class HistoryTest(unittest.TestCase):
         self.run_cli("read", "host-1")
         self.assertEqual(before, snapshot())
 
+    def test_sessions_lists_and_filters_native_grok_codex_and_antigravity_without_writes(self):
+        # 1. Native Grok summaries + updates.jsonl (--merge check)
+        proj_a = self.root / "proj-a"
+        proj_b = self.root / "proj-b"
+        proj_a.mkdir()
+        proj_b.mkdir()
+        self.write(self.root / "grok/sessions/projA/grok-1/summary.json", dict(
+            info=dict(id="grok-1", cwd=str(proj_a)), session_summary="Fix auth flow",
+            created_at="2026-12-20T10:00:00Z", last_active_at="2026-12-21T10:00:00Z",
+            current_model_id="grok-4.7", num_chat_messages=4,
+        ))
+        self.write(self.root / "grok/sessions/projB/grok-2/summary.json", dict(
+            info=dict(id="grok-2", cwd=str(proj_b)), session_summary="Design sidebar",
+            created_at="2026-12-22T10:00:00Z", last_active_at="2026-12-23T10:00:00Z",
+            current_model_id="grok-4.7", num_chat_messages=2,
+        ))
+        self.write(self.root / "grok/sessions/projA/grok-1/updates.jsonl", [
+            dict(method="session/update", params=dict(sessionId="grok-1", update=dict(
+                sessionUpdate="user_message_chunk", content=dict(type="text", text="hi")))),
+            dict(method="session/update", params=dict(sessionId="grok-1", update=dict(
+                sessionUpdate="agent_message_chunk", content=dict(type="text", text="hel")))),
+            dict(method="session/update", params=dict(sessionId="grok-1", update=dict(
+                sessionUpdate="agent_message_chunk", content=dict(type="text", text="lo")))),
+        ], lines=True)
+        # Symlink outside root must be ignored.
+        outside = self.write(self.root / "outside/summary.json", dict(info=dict(id="evil", cwd=str(proj_a))))
+        (self.root / "grok/sessions/projA/evil").mkdir(parents=True)
+        (self.root / "grok/sessions/projA/evil/summary.json").symlink_to(outside)
+
+        # 2. Native Codex session_index.jsonl (with duplicate ID updated later)
+        self.write(self.root / "codex/session_index.jsonl", [
+            dict(id="cx-1", thread_name="Old title", updated_at="2026-12-20T00:00:00Z"),
+            dict(id="cx-2", thread_name="Refactor router", updated_at="2026-12-21T00:00:00Z"),
+            dict(id="cx-1", thread_name="Auth audit final", updated_at="2026-12-22T00:00:00Z"),
+        ], lines=True)
+
+        # 3. Native Antigravity conversation_summaries.db
+        agy_db = self.root / "agy/conversation_summaries.db"
+        agy_db.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(agy_db)
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE conversation_summaries(
+                conversation_id TEXT, title TEXT, preview TEXT, last_modified_time TEXT, workspace_uris TEXT
+            );
+            INSERT INTO conversation_summaries VALUES
+                ('ag-1', 'Auth review', 'preview text', '2026-12-21T00:00:00Z', '["file:///proj-a"]'),
+                ('ag-2', 'UI polish', 'other', '2026-12-23T00:00:00Z', '["file:///proj-b"]');
+        """)
+        db.commit()
+        db.close()
+
+        def snapshot():
+            return {str(p): (p.stat().st_mtime_ns, p.stat().st_size) for p in self.root.rglob("*") if not p.is_symlink()}
+        before = snapshot()
+
+        all_grok = self.run_cli("sessions", "--source", "grok")
+        self.assertEqual([r["id"] for r in all_grok["sessions"]], ["grok-2", "grok-1"])
+        self.assertEqual([r["id"] for r in self.run_cli("sessions", "--source", "grok", "--cwd", str(proj_a))["sessions"]], ["grok-1"])
+        self.assertEqual([r["id"] for r in self.run_cli("sessions", "--source", "grok", "--query", "auth")["sessions"]], ["grok-1"])
+
+        merged = self.run_cli("read", "grok-1", "--source", "grok", "--merge")
+        self.assertEqual(merged["messages"], [dict(role="user", text="hi"), dict(role="assistant", text="hello")])
+
+        all_codex = self.run_cli("sessions", "--source", "codex")
+        self.assertEqual([(r["id"], r["title"]) for r in all_codex["sessions"]],
+                         [("cx-1", "Auth audit final"), ("cx-2", "Refactor router")])
+        self.assertEqual([r["id"] for r in self.run_cli("sessions", "--source", "codex", "--query", "router")["sessions"]], ["cx-2"])
+
+        all_agy = self.run_cli("sessions", "--source", "antigravity")
+        self.assertEqual([r["id"] for r in all_agy["sessions"]], ["ag-2", "ag-1"])
+        self.assertEqual([r["id"] for r in self.run_cli("sessions", "--source", "antigravity", "--query", "auth")["sessions"]], ["ag-1"])
+
+        self.assertEqual(before, snapshot())
+
 
 if __name__ == "__main__":
     unittest.main()

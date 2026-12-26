@@ -7,11 +7,17 @@ palboo agent history summary
 palboo agent history list
 palboo agent history relations
 palboo agent history relations PARENT_OR_CHILD_ID
+palboo agent history sessions --source grok --cwd /path/to/repo --query 关键词 --limit 10
+palboo agent history sessions --source codex --query 关键词 --limit 10
+palboo agent history --agy-home ~/.gemini/antigravity sessions --source antigravity --query 关键词
 palboo agent history read HOST_THREAD_ID
 palboo agent history read NATIVE_SESSION_ID
+palboo agent history read NATIVE_SESSION_ID --source grok --merge
 palboo agent history read NATIVE_SESSION_ID --source antigravity
 palboo agent history --zcode-home /path/to/archived/.zcode read NATIVE_SESSION_ID --source zcode
 ```
+
+- `sessions` 直接按需检索本机原生会话索引而不读正文：`--source grok` 读取 `~/.grok/sessions/*/*/summary.json`（支持 `--cwd`、`--query`），`--source codex` 读取 `~/.codex/session_index.jsonl`（按 ID 去重取最新），`--source antigravity` 只读查询 `<agy-home>/conversation_summaries.db`（桌面端可传 `--agy-home ~/.gemini/antigravity`）。`read` 可加 `--merge` 合并连续同角色分片文本。
 
 - `summary` 报告索引目录是否存在、各入口的会话数、委派边数及索引异常计数。它和 `list` 都只读映射文件及缓存文件名。正文可用性在 `read` 时核实。
 - `list` 的 `origin` 字段标明会话来自线程映射、孤立缓存文件名或仅见于委派关系。可用字段包括 Host ID、供应商、原生 ID、归档标记和分叉来源。归档聊天也可按 ID 读取。标题、预览、任务摘要和工作目录均省略。

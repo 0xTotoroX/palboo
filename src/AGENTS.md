@@ -4,7 +4,7 @@
 > L2 | 父级：[AGENTS.md](../AGENTS.md)
 
 - [agent_skill.rs](agent_skill.rs) 按适配器保存本机 Agent 委派开关，兼容旧的统一开关。[agent_plugin.rs](agent_plugin.rs) 检查签名包或开发源码的市场，通过 Codex 管理启用插件的安装与升级。[agent_plan.rs](agent_plan.rs) 同步步骤清单开关，管理两段独立的用户级指令，优先处理非空覆盖文件，支持启动迁移、冲突保护与失败回退。[agent_memory.rs](agent_memory.rs) 检查跨 Agent 记忆技能入口和禁用策略，开启时通过 Codex 核验插件聚合技能或旧独立技能，关闭无需技能在场。[agent_plugin_rpc.rs](agent_plugin_rpc.rs) 处理 Palboo 插件注册及原生设置读写。CLI 每次开始和续问前仅读取委派开关。设置与原生工作台共用认证安装接口，工作台请求另带当前面板归属和预期安装状态。
-- [agent_cli.rs](agent_cli.rs) 内嵌并运行 [Agent 委派脚本](agent_runtime/AGENTS.md)，`palboo agent` 沿用聊天身份与原任务数据目录，并提供按需只读历史。
+- [agent_cli.rs](agent_cli.rs) 内嵌并运行 [Agent 委派脚本](agent_runtime/AGENTS.md)，`palboo agent` 支持 Codex（`CODEX_THREAD_ID`，沿用原目录）、Antigravity（`ANTIGRAVITY_CONVERSATION_ID`）与本机 Grok（`GROK_SESSION_ID` 或 `--origin grok:<id>`）三方互派（内置 Antigravity、Codex app-server 与 Grok 适配器），并提供三方原生会话只读检索与历史读取。
 - [backup/AGENTS.md](backup/AGENTS.md)：本地配置归档、选择性恢复、本机来源复制与撤销；认证 `/api/backup` 和 `backup` CLI 共享预览/提交边界。server 保留监听地址与凭据，停止旧活动后执行恢复并重建 App；不重启宿主。
 - [chat_archive_tests.rs](chat_archive_tests.rs)：合成桌面忽略开关同步，验证归档事务、快速关开后的旧确认、查询不替换预览及显式单次执行。
 - [chat_archive.rs](chat_archive.rs)：设置和 `config archive-local-chats` 共用的认证归档入口。`chatArchiveEnabled` 默认开启，关闭时立即递增归档代数并撤销后台签收的单次预览 ID。旧代数的查询和预览回执丢弃，已投递的确认保留宿主实际结果。再次开启须重新预览。支持单独保留置顶或沿用组合保护。可合并四个来源或按本地 Codex、云端 Codex、普通 ChatGPT 或 ChatGPT Work 范围只对当前桌面投递数量查询、范围预览（按需返回会话资料）或确认；会话枚举、短时确认、原生归档与结果统计由 renderer 负责。

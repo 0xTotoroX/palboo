@@ -1,0 +1,4 @@
+{
+  "protocol": "codex-app-server",
+  "command": ["codex", "app-server", "--listen", "stdio://"]
+}

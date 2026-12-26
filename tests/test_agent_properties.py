@@ -218,6 +218,54 @@ class RecoveryProperties(unittest.TestCase):
             saved = json.loads((data / chat / request_id / "request.json").read_text())
             self.assertEqual(saved["prompt"], prompts[chat])
 
+    def test_same_uuid_and_request_id_stay_isolated_across_codex_antigravity_and_grok_hosts(self):
+        shared_chat = str(uuid.UUID(int=10))
+        request_id = str(uuid.UUID(int=11))
+        hosts = (
+            ("codex", "CODEX_THREAD_ID"),
+            ("antigravity", "ANTIGRAVITY_CONVERSATION_ID"),
+            ("grok", "GROK_SESSION_ID"),
+        )
+        prompts = {"codex": "来自 Codex", "antigravity": "来自 Antigravity", "grok": "来自 Grok"}
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"HOME": folder}, clear=True):
+            adapter = Path(folder) / ".config/palboo/agent-adapters/fixture.json"
+            adapter.parent.mkdir(parents=True)
+            adapter.write_text(json.dumps({"command": [sys.executable]}))
+            for cancelled_host in ("codex", "antigravity", "grok"):
+                with self.subTest(cancelled_host=cancelled_host), tempfile.TemporaryDirectory(dir=folder) as data:
+                    def call(env_key, *args, prompt=""):
+                        env = {"HOME": folder, "PALBOO_AGENT_DATA": data, env_key: shared_chat}
+                        with patch.dict(os.environ, env, clear=True), patch.object(
+                            sys, "argv", ["delegate", *args]
+                        ), patch.object(sys, "stdin", io.StringIO(prompt)):
+                            return delegate.cli()
+
+                    with ExitStack() as workers:
+                        def hold_leases(*args, pass_fds, **kwargs):
+                            for fd in pass_fds:
+                                workers.callback(os.close, os.dup(fd))
+
+                        with patch.object(delegate.subprocess, "Popen", side_effect=hold_leases) as spawn:
+                            for host, env_key in hosts:
+                                rec = call(env_key, "start", "fixture", "--request-id", request_id,
+                                           prompt=prompts[host])
+                                self.assertEqual((rec["job"], rec["status"]), (request_id, "starting"))
+                            self.assertEqual(spawn.call_count, 3)
+                            cancel_env = dict(hosts)[cancelled_host]
+                            call(cancel_env, "cancel", request_id)
+                            for host, env_key in hosts:
+                                other_prompt = next(p for h, p in prompts.items() if h != host)
+                                with self.assertRaisesRegex(ValueError, "different task"):
+                                    call(env_key, "start", "fixture", "--request-id", request_id, prompt=other_prompt)
+
+                    for host, env_key in hosts:
+                        expected = "cancelled" if host == cancelled_host else "interrupted"
+                        self.assertEqual(call(env_key, "status", request_id)["status"], expected)
+                        expected_dir = (Path(data) / host / shared_chat if host != "codex"
+                                        else Path(data) / shared_chat)
+                        self.assertEqual(json.loads((expected_dir / request_id / "request.json").read_text())["prompt"],
+                                         prompts[host])
+
     def test_spawn_error_and_retries_observe_accepted_cancellation(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
             "PALBOO_AGENT_DATA": folder, "CODEX_THREAD_ID": str(uuid.uuid4())

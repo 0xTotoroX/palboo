@@ -23,6 +23,10 @@ const FILES: &[(&str, &[u8])] = &[
         include_bytes!("agent_runtime/scripts/acp.py"),
     ),
     (
+        "scripts/codex_turn.py",
+        include_bytes!("agent_runtime/scripts/codex_turn.py"),
+    ),
+    (
         "scripts/jobs.py",
         include_bytes!("agent_runtime/scripts/jobs.py"),
     ),
@@ -37,6 +41,10 @@ const FILES: &[(&str, &[u8])] = &[
     (
         "adapters/antigravity.json",
         include_bytes!("agent_runtime/adapters/antigravity.json"),
+    ),
+    (
+        "adapters/codex.json",
+        include_bytes!("agent_runtime/adapters/codex.json"),
     ),
     (
         "adapters/grok.json",

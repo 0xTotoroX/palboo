@@ -1,4 +1,4 @@
-"""Dispatch, resume and inspect external agent turns from their originating Codex chat."""
+"""Dispatch, resume and inspect external agent turns from their originating chat."""
 
 import argparse
 from contextlib import ExitStack, nullcontext
@@ -12,7 +12,10 @@ import tempfile
 import time
 from pathlib import Path
 
-from jobs import ACTIVE, TERMINAL, adapter, control, directory_events, identifier, lease, load, record_terminal, save, state, targets, thread_root
+from jobs import (
+    ACTIVE, TERMINAL, adapter, adapter_protocol, control, directory_events, identifier, lease,
+    load, record_terminal, save, state, targets, thread_root,
+)
 
 
 def submit(root, args, *, model=None, effort=None):
@@ -57,7 +60,7 @@ def submit(root, args, *, model=None, effort=None):
     if job.exists():
         return existing()
     with ExitStack() as worker_leases:
-        # Serialize publication within this Codex chat. Only the two worker leases survive it.
+        # Serialize publication within this originating chat. Only the two worker leases survive it.
         with control(locks):
             if job.exists():
                 return existing()
@@ -66,22 +69,29 @@ def submit(root, args, *, model=None, effort=None):
                 raise ValueError("This agent conversation already has a turn in progress.")
             worker_leases.enter_context(guard)
             command = adapter(agent)
+            protocol = adapter_protocol(agent)
             stage = Path(tempfile.mkdtemp(dir=root, prefix=".staging-"))
             try:
                 record = dict(job=job_id, agent=agent, cwd=cwd, conversation=conversation,
                               session=parent["session"] if parent else None, status="starting", created=time.time())
-                save(stage / "request.json", dict(prompt=prompt, command=command, follow=follow,
-                                                 timeout=args.timeout, sessionOptions=options))
+                req_body = dict(prompt=prompt, command=command, follow=follow,
+                                timeout=args.timeout, sessionOptions=options)
+                if protocol != "acp":
+                    req_body["protocol"] = protocol
+                save(stage / "request.json", req_body)
                 save(stage / "state.json", record)
                 worker = worker_leases.enter_context(lease(stage / "worker.lock"))
                 stage.rename(job)
             finally:
                 if stage.exists():
                     shutil.rmtree(stage)
+        worker_cmd = [sys.executable, "-B", __file__, "_worker", job_id,
+                      str(guard.fileno()), str(worker.fileno())]
+        if getattr(args, "origin", None) is not None:
+            worker_cmd.extend(["--origin", args.origin])
         try:
             subprocess.Popen(
-                [sys.executable, "-B", __file__, "_worker", job_id,
-                 str(guard.fileno()), str(worker.fileno())],
+                worker_cmd,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 start_new_session=True, pass_fds=(guard.fileno(), worker.fileno()),
             )
@@ -101,7 +111,12 @@ def worker_main(job, locks):
         os.path.samestat(os.fstat(fd), path.stat()) for fd, path in zip(locks, expected)
     ):
         raise ValueError("Worker is missing its original turn leases.")
-    turn = Turn(job, load(job / "request.json"), record, locks)
+    request = load(job / "request.json")
+    if request.get("protocol") == "codex-app-server":
+        from codex_turn import CodexTurn
+        turn = CodexTurn(job, request, record, locks)
+    else:
+        turn = Turn(job, request, record, locks)
     def cancel(_sig, _frame):
         (job / "cancel").touch()
     signal.signal(signal.SIGTERM, cancel)
@@ -118,12 +133,15 @@ def worker_main(job, locks):
         record_terminal(job, record, status, error)
 
 
-def chat_can_review():
+def chat_can_review(origin=None):
     # Read the calling tool's profile each time. A detached worker's environment is stale.
-    return os.environ.get("CODEX_PERMISSION_PROFILE") == ":danger-full-access"
+    # Only Codex chats carry CODEX_PERMISSION_PROFILE; other hosts stay on user review.
+    if origin is not None:
+        return False
+    return bool(os.environ.get("CODEX_THREAD_ID")) and os.environ.get("CODEX_PERMISSION_PROFILE") == ":danger-full-access"
 
 
-def inspect(job, seconds):
+def inspect(job, seconds, *, origin=None):
     end = time.monotonic() + seconds
     with directory_events(job) if seconds else nullcontext(None) as events:
         while True:
@@ -134,7 +152,7 @@ def inspect(job, seconds):
                     record.pop("permission")
                     record["status"] = "running"
                 else:
-                    record["permission"]["reviewBy"] = "origin-chat" if chat_can_review() else "user"
+                    record["permission"]["reviewBy"] = "origin-chat" if chat_can_review(origin) else "user"
             pending_choice = record["status"] == "permission"
             if record["status"] in TERMINAL or pending_choice or time.monotonic() >= end:
                 if record["status"] in TERMINAL and (job / "answer.txt").exists():
@@ -158,8 +176,9 @@ def cli():
         p.add_argument("follow" if name == "follow" else "agent")
         p.add_argument("--request-id", required=True, help="fresh UUID; reuse for retries of this turn")
         p.add_argument("--timeout", default=1800, type=int)
-        p.add_argument("--model", help="ACP session model value ID")
-        p.add_argument("--effort", help="ACP session thought_level value ID")
+        p.add_argument("--model", help="session model value ID")
+        p.add_argument("--effort", help="session reasoning effort / thought_level value ID")
+        p.add_argument("--origin", help="explicit origin for hosts without a session env var (grok:<id> only)")
         p.set_defaults(**({"agent": None} if name == "follow" else {"follow": None}))
     for name in ("status", "wait", "cancel", "decide", "_worker"):
         p = cmds.add_parser(name)
@@ -173,12 +192,15 @@ def cli():
             p.add_argument("option")
             p.add_argument("--from-chat", action="store_true",
                            help="the full-access originating chat reviewed this in-scope action")
-    cmds.add_parser("list")
-    cmds.add_parser("targets", help="list local ACP adapters without starting an agent")
+        p.add_argument("--origin", help="explicit origin for hosts without a session env var (grok:<id> only)")
+    list_cmd = cmds.add_parser("list")
+    list_cmd.add_argument("--origin", help="explicit origin for hosts without a session env var (grok:<id> only)")
+    cmds.add_parser("targets", help="list local adapters without starting an agent")
     args = parser.parse_args()
     if args.action == "targets":
         return targets()
-    root = thread_root()
+    origin = getattr(args, "origin", None)
+    root = thread_root(origin)
     if args.action in ("start", "follow"):
         if not 1 <= args.timeout <= 86400:
             raise ValueError("Timeout must be between 1 and 86400 seconds.")
@@ -192,20 +214,20 @@ def cli():
         worker_main(job, args.leases)
         return
     if args.action in ("status", "wait"):
-        return inspect(job, min(60, max(0, getattr(args, "seconds", 0))))
+        return inspect(job, min(60, max(0, getattr(args, "seconds", 0))), origin=origin)
     if args.action == "cancel":
         with control(job):
             if state(job, control_held=True)["status"] in ACTIVE:
                 (job / "cancel").touch()
-        return inspect(job, 0)
+        return inspect(job, 0, origin=origin)
     with control(job):
         permission = state(job, control_held=True).get("permission", {})
         if (job / "cancel").exists() or permission.get("token") != args.token:
             raise ValueError("Permission expired or task was cancelled.")
         if args.option not in [o["optionId"] for o in permission["options"]]:
             raise ValueError("Permission option is unavailable.")
-        if args.from_chat and not chat_can_review():
-            raise ValueError("The current Codex chat cannot approve this action on the user's behalf.")
+        if args.from_chat and not chat_can_review(origin):
+            raise ValueError("The current chat cannot approve this action on the user's behalf.")
         with tempfile.NamedTemporaryFile(dir=job, mode="w") as tmp:
             json.dump(args.option, tmp)
             tmp.flush()

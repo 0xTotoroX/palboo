@@ -12,6 +12,15 @@ import uuid
 
 from jobs import control, directory_events, load, save
 
+STRIPPED_ENV_PREFIXES = ("CODEX_", "CODEXHOST_", "CODEX_HOST_", "PALBOO_", "ANTIGRAVITY_", "GROK_")
+
+
+def vendor_env(source=None):
+    return {
+        k: v for k, v in (os.environ if source is None else source).items()
+        if not k.startswith(STRIPPED_ENV_PREFIXES)
+    }
+
 
 def use_system_proxy(env):
     if sys.platform != "darwin" or any(env.get(key) for key in (
@@ -212,10 +221,14 @@ class Turn:
         while await self.proc.stderr.read(65536):
             pass
 
+    def send_cancel(self):
+        if self.prompting and self.session and self.proc.returncode is None:
+            self.write(method="session/cancel", params={"sessionId": self.session})
+
     async def run(self):
         self.deadline = asyncio.get_running_loop().time() + self.request["timeout"]
         self.check_stop()
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("CODEX_", "CODEXHOST_", "CODEX_HOST_", "PALBOO_"))}
+        env = vendor_env()
         if self.record["agent"] == "antigravity":
             use_system_proxy(env)
         reader, lifetime = os.pipe()
@@ -237,11 +250,10 @@ class Turn:
                 await self.exchange()
         finally:
             try:
-                if self.prompting and self.session and self.proc.returncode is None:
-                    try:
-                        self.write(method="session/cancel", params={"sessionId": self.session})
-                    except OSError:
-                        pass
+                try:
+                    self.send_cancel()
+                except OSError:
+                    pass
                 self.proc.stdin.close()
                 try:
                     await asyncio.wait_for(self.proc.wait(), 2)

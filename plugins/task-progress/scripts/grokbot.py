@@ -40,7 +40,7 @@ MENTIONS = {
 
 def mention_catalog():
     app = Path("/Applications/Palboo.app/Contents/MacOS/palboo")
-    cli = os.environ.get("PALBOO_BIN") or (str(app) if app.is_file() else shutil.which("palboo"))
+    cli = (os.environ.get("PALBOO_BIN") or "").strip() or (str(app) if app.is_file() else shutil.which("palboo"))
     if not cli:
         return {}
     try:
@@ -90,7 +90,11 @@ def read_mention(uri):
 
 
 def provider(action, data):
-    connection = http.client.HTTPConnection("127.0.0.1", 3417, timeout=55)
+    wait = data.get("wait_seconds") if isinstance(data, dict) else None
+    timeout = 55
+    if isinstance(wait, (int, float)) and not isinstance(wait, bool) and wait > 0:
+        timeout = max(55, min(int(wait) + 15, 315))
+    connection = http.client.HTTPConnection("127.0.0.1", 3417, timeout=timeout)
     try:
         connection.request("POST", "/v1/tools/" + action, json.dumps({"input": data}),
                            {"Content-Type": "application/json"})
@@ -109,7 +113,8 @@ def provider(action, data):
 
 
 def require_delegation_enabled():
-    codex = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    codex_env = (os.environ.get("CODEX_HOME") or "").strip()
+    codex = Path(codex_env).expanduser() if codex_env else Path.home() / ".codex"
     try:
         enabled = json.loads((codex / "palboo" / "delegation-master.json").read_bytes())
     except FileNotFoundError:
@@ -148,29 +153,50 @@ def execute(arguments):
     return provider(action, data)
 
 
-def reply(message):
-    method, params = message.get("method"), message.get("params", {})
+def mentions_enabled(argv=None):
+    args = sys.argv[1:] if argv is None else argv
+    if "--no-mentions" in args:
+        return False
+    flag = (os.environ.get("PALBOO_GROKBOT_NO_MENTIONS") or "").strip().lower()
+    return flag not in {"1", "true", "yes"}
+
+
+def reply(message, mentions=True):
+    method = message.get("method")
+    raw_params = message.get("params")
+    if raw_params is None:
+        params = {}
+    elif isinstance(raw_params, dict):
+        params = raw_params
+    else:
+        return {"error": {"code": -32602, "message": "Expected params object"}}
     result = {}
     if method == "initialize":
         versions = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
         version = params.get("protocolVersion")
+        capabilities = {"tools": {}}
+        if mentions:
+            capabilities["resources"] = {}
+            capabilities["extensions"] = {"openai/mentions": {"searchTool": MENTIONS["name"]}}
         result = {"protocolVersion": version if version in versions else versions[0],
                   "serverInfo": {"name": "palboo-grokbot", "version": "0.5.1"},
-                  "capabilities": {"tools": {}, "resources": {},
-                                   "extensions": {"openai/mentions": {"searchTool": MENTIONS["name"]}}}}
+                  "capabilities": capabilities}
     elif method == "tools/list":
-        result = {"tools": [TOOL, MENTIONS]}
-    elif method == "resources/list":
+        result = {"tools": [TOOL, MENTIONS] if mentions else [TOOL]}
+    elif mentions and method == "resources/list":
         result = {"resources": []}
-    elif method == "resources/templates/list":
+    elif mentions and method == "resources/templates/list":
         result = {"resourceTemplates": []}
-    elif method == "resources/read":
+    elif mentions and method == "resources/read":
         result = read_mention(params.get("uri"))
         if result is None:
             return {"error": {"code": -32002, "message": "Palboo target is unavailable"}}
     elif method == "tools/call":
-        args = params.get("arguments", {})
-        if params.get("name") == MENTIONS["name"]:
+        raw_args = params.get("arguments")
+        args = {} if raw_args is None else raw_args
+        if not isinstance(args, dict):
+            return {"error": {"code": -32602, "message": "Expected tool arguments object"}}
+        if mentions and params.get("name") == MENTIONS["name"]:
             query = args.get("query")
             if not isinstance(query, str):
                 return {"error": {"code": -32602, "message": "Expected a search query"}}
@@ -190,11 +216,15 @@ def reply(message):
 
 
 if __name__ == "__main__":
+    with_mentions = mentions_enabled()
     for line in sys.stdin.buffer:
+        if not line.strip():
+            continue
         try:
             request = json.loads(line)
             if isinstance(request, dict) and "id" in request:
-                print(json.dumps({"jsonrpc": "2.0", "id": request["id"], **reply(request)}), flush=True)
+                print(json.dumps({"jsonrpc": "2.0", "id": request["id"],
+                                  **reply(request, mentions=with_mentions)}), flush=True)
         except (ValueError, AttributeError, TypeError):
             print(json.dumps({"jsonrpc": "2.0", "id": None,
                               "error": {"code": -32600, "message": "Invalid request"}}), flush=True)

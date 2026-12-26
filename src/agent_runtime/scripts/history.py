@@ -294,7 +294,132 @@ def codex_messages(root, native):
     return "codex_rollout", messages
 
 
-def read_body(catalog, row, roots):
+def merge_messages(messages):
+    merged = []
+    for item in messages:
+        if merged and merged[-1]["role"] == item["role"]:
+            merged[-1]["text"] += item["text"]
+        else:
+            merged.append(dict(item))
+    return merged
+
+
+def grok_sessions(root, *, query=None, cwd=None, limit=10):
+    sessions_dir = root / "sessions"
+    if not sessions_dir.is_dir() or sessions_dir.resolve() != sessions_dir:
+        return []
+    want_cwd = str(Path(cwd).expanduser().resolve()) if cwd else None
+    needle = query.casefold() if query else None
+    rows = []
+    for path in sessions_dir.glob("*/*/summary.json"):
+        if not regular(root, path):
+            continue
+        try:
+            data = object_json(path.read_bytes())
+        except (ValueError, OSError, HistoryError):
+            continue
+        info = data.get("info") if isinstance(data.get("info"), dict) else {}
+        sid = info.get("id") or path.parent.name
+        if not file_id(sid):
+            continue
+        session_cwd = info.get("cwd") if isinstance(info.get("cwd"), str) else ""
+        title = data.get("session_summary") if isinstance(data.get("session_summary"), str) else ""
+        updated = (data.get("last_active_at") if isinstance(data.get("last_active_at"), str)
+                   else data.get("updated_at") if isinstance(data.get("updated_at"), str)
+                   else data.get("created_at") if isinstance(data.get("created_at"), str) else "")
+        created = data.get("created_at") if isinstance(data.get("created_at"), str) else ""
+        model = data.get("current_model_id") if isinstance(data.get("current_model_id"), str) else None
+        count = data.get("num_chat_messages") if isinstance(data.get("num_chat_messages"), int) else data.get("num_messages")
+        if want_cwd:
+            try:
+                norm_cwd = str(Path(session_cwd).resolve()) if session_cwd.startswith("/") else session_cwd
+            except OSError:
+                norm_cwd = session_cwd
+            norm_cwd = norm_cwd.rstrip("/") or "/"
+            norm_want = want_cwd.rstrip("/") or "/"
+            if norm_want != "/" and norm_cwd != norm_want and not norm_cwd.startswith(norm_want + "/"):
+                continue
+        if needle and not any(needle in field.casefold() for field in (sid, title, session_cwd)):
+            continue
+        row = dict(id=sid, cwd=session_cwd, title=title, updatedAt=updated)
+        if created:
+            row["createdAt"] = created
+        if model:
+            row["model"] = model
+        if isinstance(count, int):
+            row["messageCount"] = count
+        rows.append(row)
+    rows.sort(key=lambda r: (r["updatedAt"], r["id"]), reverse=True)
+    return rows[:limit]
+
+
+def codex_sessions(root, *, query=None, limit=10):
+    index = root / "session_index.jsonl"
+    if not regular(root, index):
+        return []
+    needle = query.casefold() if query else None
+    latest = {}
+    with index.open("rb") as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            try:
+                data = object_json(line)
+            except (ValueError, HistoryError):
+                continue
+            sid = data.get("id")
+            if not file_id(sid):
+                continue
+            title = data.get("thread_name") if isinstance(data.get("thread_name"), str) else ""
+            updated = data.get("updated_at") if isinstance(data.get("updated_at"), str) else ""
+            prev = latest.get(sid)
+            if prev is None or updated >= prev["updatedAt"]:
+                latest[sid] = dict(id=sid, title=title, updatedAt=updated)
+    rows = [
+        row for row in latest.values()
+        if not needle or needle in row["id"].casefold() or needle in row["title"].casefold()
+    ]
+    rows.sort(key=lambda r: (r["updatedAt"], r["id"]), reverse=True)
+    return rows[:limit]
+
+
+def antigravity_sessions(root, *, query=None, cwd=None, limit=10):
+    db_path = root / "conversation_summaries.db"
+    if not regular(root, db_path):
+        return []
+    clauses, params = [], []
+    if query:
+        clauses.append(
+            "(instr(lower(conversation_id), lower(?)) OR instr(lower(title), lower(?)) "
+            "OR instr(lower(preview), lower(?)) OR instr(lower(workspace_uris), lower(?)))"
+        )
+        params.extend([query] * 4)
+    if cwd:
+        resolved = str(Path(cwd).expanduser().resolve())
+        clauses.append("instr(lower(workspace_uris), lower(?))")
+        params.append(resolved)
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    try:
+        with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as db:
+            rows = db.execute(
+                f"SELECT conversation_id, title, last_modified_time, workspace_uris "
+                f"FROM conversation_summaries{where} ORDER BY last_modified_time DESC LIMIT ?",
+                (*params, limit),
+            ).fetchall()
+    except sqlite3.Error as error:
+        raise HistoryError("unreadable_antigravity_index") from error
+    result = []
+    for cid, title, updated, workspaces in rows:
+        if not file_id(cid):
+            continue
+        item = dict(id=cid, title=title or "", updatedAt=updated or "")
+        if isinstance(workspaces, str) and workspaces:
+            item["workspaces"] = workspaces
+        result.append(item)
+    return result
+
+
+def read_body(catalog, row, roots, *, merge=False):
     key, provider = row["id"], row["provider"]
     native = row.get("nativeId")
     if row.get("refIssue"):
@@ -316,6 +441,8 @@ def read_body(catalog, row, roots):
         readers = {"antigravity": antigravity_messages, "grok": grok_messages, "codex": codex_messages,
                    "zcode": zcode_messages}
         source, messages = readers[provider](roots[provider], native)
+    if merge:
+        messages = merge_messages(messages)
     roles = Counter(m["role"] for m in messages)
     availability = "available" if len(roles) == 2 else "partial" if roles else "unavailable"
     result = dict(id=key, nativeId=native, provider=provider, source=source, availability=availability,
@@ -327,9 +454,9 @@ def read_body(catalog, row, roots):
     return result
 
 
-def read_result(catalog, row, roots):
+def read_result(catalog, row, roots, *, merge=False):
     try:
-        return read_body(catalog, row, roots)
+        return read_body(catalog, row, roots, merge=merge)
     except (HistoryError, OSError, ValueError, RecursionError) as error:
         reason = str(error) if isinstance(error, HistoryError) else "unreadable_or_invalid_data"
         return dict(id=row["id"], provider=row["provider"], source=None, availability="unavailable", reason=reason)
@@ -355,14 +482,29 @@ def cli():
     read = sub.add_parser("read", help="print conversational text for one thread")
     read.add_argument("id")
     read.add_argument("--source", choices=("antigravity", "grok", "codex", "zcode"), help="read an explicit native ID directly")
+    read.add_argument("--merge", action="store_true", help="merge consecutive same-role text chunks")
+    sessions = sub.add_parser("sessions", help="list or search native local sessions without reading message bodies")
+    sessions.add_argument("--source", required=True, choices=("antigravity", "grok", "codex"))
+    sessions.add_argument("--query", help="case-insensitive filter on session ID, title, or workspace")
+    sessions.add_argument("--cwd", help="filter sessions by working directory (grok, antigravity)")
+    sessions.add_argument("--limit", type=int, default=10, help="maximum sessions to return (1-100, default 10)")
     args = parser.parse_args()
     host = args.host_dir.expanduser().resolve()
     roots = {k: p.expanduser().resolve() for k, p in (
         ("antigravity", args.agy_home), ("grok", args.grok_home), ("codex", args.codex_home),
         ("zcode", args.zcode_home))}
+    if args.command == "sessions":
+        limit = min(100, max(1, args.limit))
+        if args.source == "grok":
+            rows = grok_sessions(roots["grok"], query=args.query, cwd=args.cwd, limit=limit)
+        elif args.source == "codex":
+            rows = codex_sessions(roots["codex"], query=args.query, limit=limit)
+        else:
+            rows = antigravity_sessions(roots["antigravity"], query=args.query, cwd=args.cwd, limit=limit)
+        return dict(source=args.source, sessions=rows)
     if args.command == "read" and args.source:
         row = dict(id=args.id, nativeId=args.id, origin="native", provider=args.source)
-        return read_result(None, row, roots)
+        return read_result(None, row, roots, merge=args.merge)
     catalog = Catalog(host)
     if args.command == "list":
         return dict(threads=list(catalog.rows.values()), issues=catalog.issues)
@@ -370,7 +512,7 @@ def cli():
         return dict(relations=[e for e in catalog.edges if args.id is None or args.id in (e["parent"], e["child"])],
                     issues=catalog.issues)
     if args.command == "read":
-        return read_result(catalog, catalog.lookup(args.id), roots)
+        return read_result(catalog, catalog.lookup(args.id), roots, merge=args.merge)
     return catalog.summary()
 
 
